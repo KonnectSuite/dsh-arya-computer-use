@@ -111,9 +111,32 @@ Gate 2 evidence (all five):
 Published via `node ../dsh-arya-market/scripts/release-plugin.mjs --dir ../dsh-arya-computer-use`
 (npm publish → index.json regen → v1.0.16 tag → GitHub release → catalogue reconcile + parity).
 The earlier hot-copy into the main profile is superseded by the published 1.0.16; the main AryaCode
-still needs a restart to load it (adapter is in-process). Optional: live drive of FactoryTalk View
-Studio (C:\Program Files (x86)\Common Files\Rockwell\VStudio.exe) to re-confirm the audited
-modifier-combo + tree-expand cases against the fixed adapter.
+still needs a restart to load it (adapter is in-process).
+
+### Live drive of FactoryTalk View Studio on the RELEASED 1.0.16 bytes (2026-11-27, user request)
+Ran the released `mcp/adapter-server.mjs` (= 1.0.16) against the real pinned engine, elevated, via a
+persistent stdio→HTTP bridge (`.tmp-e2e-harness/ftview-bridge.mjs`, one session so refs stay valid).
+Launched `C:\Program Files (x86)\Rockwell Software\RSView Enterprise\VStudio.exe` (pid 39044) and drove
+the real industrial WPF/Win32 app — the audited session's actual target. **No project opened or
+modified** (New/Open dialog cancelled; only the startup dialog + display-editor toolbox driven; settings
+restored afterwards). Results, all on real FTView:
+- `select` "View Machine Edition" → SelectionItemPattern.Select, semantic_api, **verified:true**.
+- `click` Continue → semantic click opened the New/Open Machine Edition Application dialog.
+- `expand`/`collapse` the application combobox → ExpandCollapsePattern, **verified:true** — the audited
+  AMBIGUOUS_TARGET tree/combobox problem area, clean here.
+- `set_value` toolbox search field = "Button" → `get value` read-back "Button" (headless value_pattern
+  typing works on FTView; the PascalCase→kebab normalizeAction fix in action).
+- `right_click`(physical:true) → posted could not deliver → **native headed escalation opened a real
+  "Context" menu (w-5246560, type=menu, 11 items: Undo/Cut/Copy/Paste/Delete/Select All/…)**. The fix
+  works on real industrial software, not just the WinForms fixture.
+- `press ctrl+a`(physical:true) → **headed escalation delivered** (modifier chord — the audited failure
+  area where headless press to a background window died).
+- `double_click`(physical:true) → posted could not deliver → **native headed SendInput.click succeeded**.
+- `toggle` "Highlighting on" checkbox → TogglePattern.Toggle, **verified:true**; toggled back; `clear`
+  search field → delivered_verified, value "".
+Screenshot: `.tmp-e2e-harness/ftview-localappdata/dsh-plugin-arya-desktop/screenshots/shot-1795837938635.png`
+(main shell, toolbox restored, status "Ready"). Snapshot dumps ftview-snap1/2/3.json. This re-confirms
+the audited modifier-combo + tree-expand + right-click cases against the fixed, released adapter.
 
 ---
 
