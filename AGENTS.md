@@ -58,9 +58,13 @@ is not listed ships nothing at all.
    `mcp/browser-launcher.mjs` (the engine-anchored `createRequire`), which is also what
    `index.js` uses for `mcp.engines`.
 5. **Verify by re-reading, not by trusting the return value.** A stateful action is
-   confirmed by a following snapshot; `delivered_verified` is confirmation,
-   `delivered_unverified` may be retried, and a post-action verification failure means
-   the action landed — read the new state instead of repeating it.
+   confirmed by a following snapshot; `delivered_verified` is confirmation, and
+   `delivered_unverified` is not a licence to retry — the engine reports it with
+   `retry: unsafe` because the effect may already have landed. A post-action
+   verification failure means the action landed; read the new state instead of
+   repeating it. The one delivery that may be retried is the one that provably did
+   nothing: `not_delivered` with `retry: safe`, which is what the next rule's
+   posted-input judge answers when it can see no effect.
 6. **Never claim a capability from a mode switch alone.** The takeover overlay and the
    ghost cursor are presentation; the engine doing the work is what makes a step real.
 7. **No physical input without consent — and no reasoning that needs it.** The user's
@@ -71,9 +75,9 @@ is not listed ships nothing at all.
    `expand`/`collapse`) → a background `WM_*` posted click (`mcp/quiet-input.mjs`,
    no cursor movement, no foreground change) — and reports which rung it used in
    `data.mechanism`. Physical stays the **last** rung even when consent is present: a
-   consented call only skips to it once the posted rung is the one that failed (the
-   `postedRecently` repeat is that signal), because a real click is the one thing the
-   user asked us to stop doing by default. `press` posts `WM_KEYDOWN`/`WM_KEYUP` to the
+   consented call reaches it only after the posted rung provably did nothing (judged
+   against the app) or could not be posted at all, because a real click is the one
+   thing the user asked us to stop doing by default. `press` posts `WM_KEYDOWN`/`WM_KEYUP` to the
    control that window already has focused when the engine cannot confirm focus, and
    `expand`/`collapse`/`toggle` fall back to a posted click — as does a `select` the engine refuses for want of a SelectionItem pattern, because the intent of `select` IS to select and the posted click is the quiet rung — never a blind `check`/
    `uncheck` click, which would flip whatever state exists. Do not add a rung that
@@ -81,6 +85,22 @@ is not listed ships nothing at all.
    a window that is already foreground, so raising it is precisely the defect this
    contract removes (that is why `type` promotes with `focus-window --headed`, never a
    click at the element centre).
+   Because a posted message proves only that the queue took it, the posted rung must
+   never answer for itself: `finishPosted`/`finishKey`/`finishSelection` judge it by
+   asking the app — the element's `states`, its `selected`, the window title, and the
+   containers (window/tab/document/pane) whose name contains the item's name, captured
+   on both sides so an already-open tab cannot pass for a new one. That judge runs only
+   for **activation roles** (`treeitem`, `listitem`, `option`, `documentitem`,
+   `tabitem`, `dataitem`), because those are the roles whose effect is "something
+   opened"; any other control keeps the engine's `delivered_unverified` rather than
+   being called a failure the judge cannot see. A provable no-op is
+   `ok: false` / `ACTION_FAILED` / `details.kind: posted_no_effect` (or
+   `selection_no_effect` for `select`, `posted_ignored` when the control that received
+   a posted key has no keyboard input, `posted_input_unavailable` when the helper could
+   not start) with `not_delivered` / `retry: safe` — nothing landed, so retrying is
+   correct. Consent still gates the physical rung: with `physical: true` a no-op
+   escalates in the same call to the engine's own headed command, which is the only
+   path that reaches a WinUI/XAML control with no live bounding rectangle.
 8. **One engine action drives the desktop at a time.** The interaction lease is exclusive
    for the whole of `launch` (up to its `timeout_ms`, 30 s default) and a refused call
    comes back `TIMEOUT` / `details.kind: "lock_timeout"`. That is contention, not a

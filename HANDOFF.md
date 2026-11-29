@@ -1,3 +1,93 @@
+# Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
+
+Scope: the delivery-honesty work 1.0.16 started, carried to the point where the adapter can
+say "the app did nothing" on the apps this user actually drives. Prompted by the 1.0.16 report
+(`docs/ftview-tree-activation-report.md`): a posted double-click on a FactoryTalk display item
+returned `delivered_unverified / retry:unsafe` while the display never opened, and `select`
+returned success while the item stayed unselected.
+
+## What changed (mcp/adapter-server.mjs)
+
+**Activation-role judge.** `ACTIVATION_ROLES = treeitem | listitem | option | documentitem |
+tabitem | dataitem`; `CONTAINER_ROLES = window | tab | document | pane`. `elementProbe` reads
+the item's `states`, its `selected`, the window title, and `namedContainers` (containers whose
+name contains the item's name) — captured before and after the post, and after a consented
+physical delivery. `judgeActivation` classifies verified / provable no-op / unobservable;
+`finishPosted`, `finishSelection` and `finishKey` are the three setters, and `probeDetail`
+records which probe was readable in `data.judge`. Non-activation controls keep the engine's own
+answer.
+
+**Verdicts, all `not_delivered` / `retry: safe`** because nothing landed and retrying is
+correct: `posted_no_effect`, `selection_no_effect`, `posted_ignored` (the control that received
+a posted key has no `WS_TABSTOP` and is not a dialog box — `details.target_class`),
+`posted_input_unavailable` (the helper could not start at all — the measured case is `Add-Type`
+failing when the profile lives under a path this PowerShell cannot compile from; previously
+this surfaced as the misleading "needs physical input").
+
+**Consent escalation.** With `physical: true`, a provable no-op continues in the same call into
+the engine's own headed command (`right-click` / `double-click` / `press` / `type`), and the
+result is re-judged so a real delivery the app shows is `delivered_verified`. Without consent
+nothing physical happens and the refusal names `physical:true`.
+
+**Waits.** `waitPreflight` answers an already-settled wait at once (`data.already`): a
+`window-closed` for a window that is gone, a `window-opened` for one that is open. Anything
+else goes to the engine unchanged.
+
+**Sheet reads.** `sheetFallbackRead` retries a refused `surface: "sheet"` read against the
+dialog window `list_surfaces` named (`data.sheet_fallback`), and says so when no modal is up.
+
+**Smaller.** `surface` no longer offers `menubar` (the engine refuses it on Windows); an
+`AMBIGUOUS_TARGET` / `identity_not_unique` refusal suggests narrowing the read; `press` judges
+only when the last touched ref lives in the window the key is aimed at, and skips the judgement
+for keys that can act elsewhere.
+
+## Live evidence (real engine, real apps, elevated host)
+
+Harness: `.tmp-e2e-harness/desktop-bridge.mjs` (HTTP on :3999 → the workspace adapter in one
+session, `LOCALAPPDATA=%TEMP%\dsh-arya-e2e\localappdata`), `.tmp-e2e-harness/matrix.mjs`
+(identical case IDs per app).
+
+| Case | FactoryTalk View Studio | Explorer (XAML) | Studio 5000 Logix Designer |
+|---|---|---|---|
+| double-click, headless | `posted_no_effect` (11.1 s) | `delivered_verified` — title changed (6.7 s) | `delivered_verified` — state changed (7.2 s) |
+| select | `selection_no_effect` (12.7 s) | `not_delivered` | `not_delivered` |
+| press Enter | `posted_no_effect` (11.7 s) | `posted_no_effect` (4.2 s) | `posted_no_effect` (6.2 s) |
+| press Down | `posted_no_effect` (10.9 s) | `posted_no_effect` (5.8 s) | `posted_no_effect` (5.8 s) |
+| right-click, headless | `posted_no_effect` (10.2 s) | `posted_no_effect` (2.4 s) | `posted_no_effect` (5.8 s) |
+| right-click, `physical:true` | `physical_synthetic` (4.4 s) | — | `physical_synthetic` (5.3 s) |
+| double-click, `physical:true` | `delivered_verified` — display opens (13.9 s) | stale ref → honest `not_delivered` | — |
+| tree expand / collapse | — | `posted_no_effect` (15.5 s / 8.8 s) | — |
+
+Before the fix the same FactoryTalk case answered `delivered_unverified` with no effect, and
+`press` answered `delivered_unverified` for a key that changed nothing. Waits: an already-gone
+window answered `already:true` immediately, an already-open one the same, while a genuine
+`window-closed` still timed out at 1504 ms of a 1500 ms budget — the pre-flight does not
+swallow real waits. FactoryTalk's sheet read with no modal answered `WINDOW_NOT_FOUND` plus the
+new "no modal sheet is up" hint.
+
+Mock harness: `.tmp-e2e-harness/run-tests.mjs` — **59 cases, 0 failed** (47 before this
+release; the added cases cover settled waits both ways, a wait that must still block, and the
+sheet fallback reading the dialog window directly).
+
+## Judgement calls and limits
+
+- Only the activation roles are judged. A `button`'s effect is too varied to prove absent
+  cheaply, so it keeps `delivered_unverified` rather than risk a false `not_delivered`.
+- The judge costs four engine reads before and four after: 10–15 s on a large MFC tree such as
+  FactoryTalk View Studio, 2–7 s on Explorer and Studio 5000. This is the price of an honest
+  answer on the roles where silence is the failure mode; it applies to those roles only.
+- A name-correlated container check can be fooled by an item whose same-named tab was already
+  open before the action; capturing the before set removes that, and the adapter does so. The
+  matrix therefore drives displays/items that are not already open.
+- Closing an MDI display tab is still unsolved: `press ctrl+f4` `physical:true` delivered but did
+  not close it, and the toolbar `Close Display` item clicked semantically did not either.
+
+## Not touched
+
+User's real project (FactoryTalk `AryaMachine`) — read-only drive, nothing saved; the Studio
+5000 project driven was a copy (`.tmp-e2e-harness/app3-scratch/LadderReliability.ACD`), never
+saved; the user's Explorer windows, Chrome and the AryaCode window were never driven. The
+user's earlier `DisplaysImport.txt` Notepad window was never touched.
 # Arya Computer Use — Handoff Notes (2026-11-27 desktop-lane review + delivery-honesty fix)
 
 Scope: full review of the desktop lane requested by the user ("desktop use is still not
@@ -11,43 +101,43 @@ from Vercel's delivery contract.
 ## Root cause (what disrupted the Vercel design)
 Vercel's interaction reference: "The app is observed to judge delivery, not the accessibility
 return code" + fail-closed when no semantic path exists. The adapter instead:
-1. Judged posted delivery by `PostMessage`'s queue-accept return → reported `ok:true /
+1. Judged posted delivery by `PostMessage`'s queue-accept return â†’ reported `ok:true /
    delivered_unverified / retry:unsafe` even when the app IGNORED the message (WinUI/XAML/
    Electron swallow WM_*). This masked failure as success and trapped the model (may not
    repeat an unsafe delivery, yet nothing happened).
-2. `press` had NO `--headed` physical rung and ignored per-call `physical:true` → modifier
+2. `press` had NO `--headed` physical rung and ignored per-call `physical:true` â†’ modifier
    chords to a background window always died (audited FactoryTalk session: STALE_REF "exact
    focus could not be confirmed", hint "Retry with --headed", but the adapter never did).
 3. `type` returned `ok:true` even when the WM_CHAR value read-back was EMPTY.
 4. Action-name casing mismatch: the engine emits `available_actions` in PascalCase UIA names
    ("SetValue","Select","Toggle","Expand","Collapse","ScrollTo") but every adapter gate compared
    kebab lowercase ('set-value', …). On real apps the headless value-pattern typing rung and the
-   click semantic-alternative rung NEVER matched → typing silently fell through to WM_CHAR
-   (mangled "Typed E2E"→"Typed EEE" on Win11 Notepad) and pattern fallbacks were dead.
+   click semantic-alternative rung NEVER matched â†’ typing silently fell through to WM_CHAR
+   (mangled "Typed E2E"â†’"Typed EEE" on Win11 Notepad) and pattern fallbacks were dead.
 5. `right_click`/`double_click` physical rung used `mouse-click --xy` at adapter-computed bounds;
-   WinUI textfields expose no live adapter-readable rectangle → `no_live_element_bounds` failure.
+   WinUI textfields expose no live adapter-readable rectangle â†’ `no_live_element_bounds` failure.
 
 ## Fixes (mcp/adapter-server.mjs unless noted; all `node --check` OK)
 - normalizeAction() before indexNode (~:567); indexNode actions `.map(normalizeAction)`
-  (PascalCase→kebab; already-kebab passes through). Restores headless value-pattern typing +
+  (PascalCaseâ†’kebab; already-kebab passes through). Restores headless value-pattern typing +
   semantic alternatives on real apps.
 - Posted delivery verification helpers (~:1051-1130): appOfWindow, menuSurfaceIds (matches surface
   type OR title `/menu|popup|context/i` so WinUI "PopupHost" window counts), surfaceIds, newKeys,
-  markPostedVerified (→delivered_verified), postedNoEffect (ok:false ACTION_FAILED kind
+  markPostedVerified (â†’delivered_verified), postedNoEffect (ok:false ACTION_FAILED kind
   posted_no_effect, not_delivered/retry:safe, names physical:true remedy).
 - enginePointer(name,args,headed) + physicalClick(name,args) (~:1092): physical rung now uses the
-  engine's OWN headed `right-click`/`double-click` (resolves clickable point internally → works on
+  engine's OWN headed `right-click`/`double-click` (resolves clickable point internally â†’ works on
   WinUI with no adapter bounds), falls back to coordinate click; uncertain delivery stops the ladder.
-- press dispatch (~:2318): headless engineAction first → ok confirmKeyOnDialog / uncertain stop /
-  disabled stop → consent engineAction {headed:true} (physical_synthetic) → postedKey plain keys →
+- press dispatch (~:2318): headless engineAction first â†’ ok confirmKeyOnDialog / uncertain stop /
+  disabled stop â†’ consent engineAction {headed:true} (physical_synthetic) â†’ postedKey plain keys â†’
   combo+no-consent honest hint naming physical:true. physical:true now honored.
 - type dispatch (~:2190): rung1 set-value (value_pattern); rung2 WM_CHAR + value read-back:
-  landed→delivered_verified; !landed→no-consent postedNoEffect / consent fall-through to headed type.
+  landedâ†’delivered_verified; !landedâ†’no-consent postedNoEffect / consent fall-through to headed type.
 - double_click/right_click dispatch (~:2090-2206): posted-first + effect verification (right: new
-  menu surface; double: new window/surface) → markPostedVerified; no-effect+consent→physicalClick;
-  no-consent→postedNoEffect; three physicalPointer call sites replaced with physicalClick + guards.
+  menu surface; double: new window/surface) â†’ markPostedVerified; no-effect+consentâ†’physicalClick;
+  no-consentâ†’postedNoEffect; three physicalPointer call sites replaced with physicalClick + guards.
 - SURFACE_VALUES (~:1629): removed 'menubar' (engine refuses it on Windows INVALID_ARGS).
-- annotateRefusal (~:1145): AMBIGUOUS_TARGET/identity_not_unique hint → narrow the read
+- annotateRefusal (~:1145): AMBIGUOUS_TARGET/identity_not_unique hint â†’ narrow the read
   (root/find exact:true/longer timeout_ms), not a blind re-snapshot.
 - TOOLS descriptions (press gained physical:bool schema; double/right/type/click name the
   observe-to-judge + same-call headed escalation) and INSTRUCTIONS updated to match.
@@ -57,21 +147,21 @@ return code" + fail-closed when no semantic path exists. The adapter instead:
 ## Verification
 - MOCK-engine e2e harness `.tmp-e2e-harness/run-tests.mjs` (fake agent-desktop + mock
   quiet-input.ps1, JSON-RPC drive of the edited adapter): **47 passed / 0 failed**. Covers
-  press headless-fail+consent→headed, combo+no-consent→honest refusal, plain Enter→post_message;
-  type value_pattern / WM_CHAR-landed verified / ignored+consent→headed / ignored+no-consent→
-  posted_no_effect; right_click posted+menu→verified, no-menu+consent→headed right-click,
-  no-menu+no-consent→posted_no_effect, NO-bounds+consent→native headed; double_click posted+window→
-  verified, nothing-observable→honest unverified, NO-bounds+consent→native headed; click regression.
+  press headless-fail+consentâ†’headed, combo+no-consentâ†’honest refusal, plain Enterâ†’post_message;
+  type value_pattern / WM_CHAR-landed verified / ignored+consentâ†’headed / ignored+no-consentâ†’
+  posted_no_effect; right_click posted+menuâ†’verified, no-menu+consentâ†’headed right-click,
+  no-menu+no-consentâ†’posted_no_effect, NO-bounds+consentâ†’native headed; double_click posted+windowâ†’
+  verified, nothing-observableâ†’honest unverified, NO-bounds+consentâ†’native headed; click regression.
 - LIVE e2e on REAL Win11 Notepad (elevated; pwsh now High IL under danger-full-access so the real
-  engine lease validates directly). `.tmp-e2e-harness/live-driver.mjs`→live-result.json and
-  live-driver2.mjs→live-result2.json: set_value→"Hello E2E 123" delivered_verified; clear verified;
-  type→value_pattern delivered_verified post_state.value="ABC 123 xyz" (ValuePattern.SetValue
+  engine lease validates directly). `.tmp-e2e-harness/live-driver.mjs`â†’live-result.json and
+  live-driver2.mjsâ†’live-result2.json: set_valueâ†’"Hello E2E 123" delivered_verified; clear verified;
+  typeâ†’value_pattern delivered_verified post_state.value="ABC 123 xyz" (ValuePattern.SetValue
   semantic_api verified:true); press enter posted + ctrl+a consent headed ok; click File menuitem
-  semantic ok; **right_click consent→physical_synthetic AND opened "PopupHost" context-menu window**;
-  **double_click consent→physical_synthetic delivered** (no more no_live_element_bounds).
-- `.tmp-e2e-harness/probe-rightclick.mjs`→probe-rightclick.json (real engine, authoritative):
+  semantic ok; **right_click consentâ†’physical_synthetic AND opened "PopupHost" context-menu window**;
+  **double_click consentâ†’physical_synthetic delivered** (no more no_live_element_bounds).
+- `.tmp-e2e-harness/probe-rightclick.mjs`â†’probe-rightclick.json (real engine, authoritative):
   right-click HEADLESS semantic on WinUI textfield = POLICY_DENIED supported_action (no semantic
-  context-menu action) → posted-first correct; double-click --headed = ok physical_synthetic
+  context-menu action) â†’ posted-first correct; double-click --headed = ok physical_synthetic
   SendInput.click; right-click --headed = ok physical_synthetic + PopupHost menu. Confirms the
   native-headed redesign is the faithful Vercel delivery path.
 - Disposable target was a NEW "Untitled/ABC 123 xyz - Notepad" window (w-10618122). Win11 Notepad is
@@ -86,54 +176,54 @@ index.js host wiring clean (mountMcpServers, ensureEngines, toolCallTimeoutMs 31
 was concentrated in the adapter posted-input ladder + press, not host/client/browser.
 
 ## Release 1.0.16 — Gate 2 verified on Dev AryaCode (2026-11-27)
-Version bumped 1.0.15 → **1.0.16**; CHANGELOG.md entry added; `npm pack --ignore-scripts` →
+Version bumped 1.0.15 â†’ **1.0.16**; CHANGELOG.md entry added; `npm pack --ignore-scripts` â†’
 `.tmp-e2e-harness/aryacode-dsh-plugin-arya-computer-use-1.0.16.tgz` (187203 bytes, 23 files,
 **sha256 788f7998c0d730cae8f362f9c1074aa8861ba94774d8a80ae80be80633b6288a**).
 Dev build: C:\Users\KNPhu\AryaCode\KonnectSuite\AryaCode (start:desktop, --skip-build); dev home
 %LOCALAPPDATA%\AryaCode-dev\home (signed in). Installed via pnpm remove + add file:<tarball> into
 profiles\desktop (natives reused from store: agent-desktop-win32-x64.exe + @agent-browser/cli-win32-x64-msvc).
 Gate 2 evidence (all five):
-1. GET http://127.0.0.1:3081/dsh-market/installed → activation.state **live**, diagnostics.findings **[]**,
-   brokenPlugins {}. /plugins/arya/status → version 1.0.16, mcp.mounted true, desktop toolsExposed 30,
+1. GET http://127.0.0.1:3081/dsh-market/installed â†’ activation.state **live**, diagnostics.findings **[]**,
+   brokenPlugins {}. /plugins/arya/status â†’ version 1.0.16, mcp.mounted true, desktop toolsExposed 30,
    engineVersion 1.3.1, browser nativeMode platform-package.
-2. Surface rendered + screenshot: drove dev window to Plugins → Computer Use → settings page showing
+2. Surface rendered + screenshot: drove dev window to Plugins â†’ Computer Use â†’ settings page showing
    **Arya Computer Use v1.0.16** (Desktop lane / Takeover / Progress overlay / Web lane / Status tabs;
-   tool preset "lite · all 30"). Screenshots shot-1795834792246 / -828495 / -858758.png.
-3. Feature e2e on the INSTALLED bytes (`.tmp-e2e-harness/live-driver3.mjs` → gate2-result.json):
-   desktop set_value "Release 1.0.16 OK" → delivered_verified (read-back matches); right_click(physical)
-   → physical_synthetic AND opened "PopupHost" context-menu window; press ctrl+a(physical) headed ok.
-   Browser lane agent_browser_open https://example.com → browserLaunched, get_title "Example Domain".
+   tool preset "lite Â· all 30"). Screenshots shot-1795834792246 / -828495 / -858758.png.
+3. Feature e2e on the INSTALLED bytes (`.tmp-e2e-harness/live-driver3.mjs` â†’ gate2-result.json):
+   desktop set_value "Release 1.0.16 OK" â†’ delivered_verified (read-back matches); right_click(physical)
+   â†’ physical_synthetic AND opened "PopupHost" context-menu window; press ctrl+a(physical) headed ok.
+   Browser lane agent_browser_open https://example.com â†’ browserLaunched, get_title "Example Domain".
    Esc-stop takeover code UNCHANGED this release (prior run-21 Esc-stop evidence stands).
 4. Dev stderr free of 'did not activate' / 'import failed' / 'duplicate factory' / 'failed to load'
    (only the benign boot-time 'dsh-desktop:mandatory-status' IPC timing notice).
-5. Restart clean: stopped dev electron (checkout electron.exe only), relaunched same profile →
+5. Restart clean: stopped dev electron (checkout electron.exe only), relaunched same profile â†’
    activation.state live, diagnostics.findings [], status version 1.0.16 / 30 tools again.
 Published via `node ../dsh-arya-market/scripts/release-plugin.mjs --dir ../dsh-arya-computer-use`
-(npm publish → index.json regen → v1.0.16 tag → GitHub release → catalogue reconcile + parity).
+(npm publish â†’ index.json regen â†’ v1.0.16 tag â†’ GitHub release â†’ catalogue reconcile + parity).
 The earlier hot-copy into the main profile is superseded by the published 1.0.16; the main AryaCode
 still needs a restart to load it (adapter is in-process).
 
 ### Live drive of FactoryTalk View Studio on the RELEASED 1.0.16 bytes (2026-11-27, user request)
 Ran the released `mcp/adapter-server.mjs` (= 1.0.16) against the real pinned engine, elevated, via a
-persistent stdio→HTTP bridge (`.tmp-e2e-harness/ftview-bridge.mjs`, one session so refs stay valid).
+persistent stdioâ†’HTTP bridge (`.tmp-e2e-harness/ftview-bridge.mjs`, one session so refs stay valid).
 Launched `C:\Program Files (x86)\Rockwell Software\RSView Enterprise\VStudio.exe` (pid 39044) and drove
 the real industrial WPF/Win32 app — the audited session's actual target. **No project opened or
 modified** (New/Open dialog cancelled; only the startup dialog + display-editor toolbox driven; settings
 restored afterwards). Results, all on real FTView:
-- `select` "View Machine Edition" → SelectionItemPattern.Select, semantic_api, **verified:true**.
-- `click` Continue → semantic click opened the New/Open Machine Edition Application dialog.
-- `expand`/`collapse` the application combobox → ExpandCollapsePattern, **verified:true** — the audited
+- `select` "View Machine Edition" â†’ SelectionItemPattern.Select, semantic_api, **verified:true**.
+- `click` Continue â†’ semantic click opened the New/Open Machine Edition Application dialog.
+- `expand`/`collapse` the application combobox â†’ ExpandCollapsePattern, **verified:true** — the audited
   AMBIGUOUS_TARGET tree/combobox problem area, clean here.
-- `set_value` toolbox search field = "Button" → `get value` read-back "Button" (headless value_pattern
-  typing works on FTView; the PascalCase→kebab normalizeAction fix in action).
-- `right_click`(physical:true) → posted could not deliver → **native headed escalation opened a real
+- `set_value` toolbox search field = "Button" â†’ `get value` read-back "Button" (headless value_pattern
+  typing works on FTView; the PascalCaseâ†’kebab normalizeAction fix in action).
+- `right_click`(physical:true) â†’ posted could not deliver â†’ **native headed escalation opened a real
   "Context" menu (w-5246560, type=menu, 11 items: Undo/Cut/Copy/Paste/Delete/Select All/…)**. The fix
   works on real industrial software, not just the WinForms fixture.
-- `press ctrl+a`(physical:true) → **headed escalation delivered** (modifier chord — the audited failure
+- `press ctrl+a`(physical:true) â†’ **headed escalation delivered** (modifier chord — the audited failure
   area where headless press to a background window died).
-- `double_click`(physical:true) → posted could not deliver → **native headed SendInput.click succeeded**.
-- `toggle` "Highlighting on" checkbox → TogglePattern.Toggle, **verified:true**; toggled back; `clear`
-  search field → delivered_verified, value "".
+- `double_click`(physical:true) â†’ posted could not deliver â†’ **native headed SendInput.click succeeded**.
+- `toggle` "Highlighting on" checkbox â†’ TogglePattern.Toggle, **verified:true**; toggled back; `clear`
+  search field â†’ delivered_verified, value "".
 Screenshot: `.tmp-e2e-harness/ftview-localappdata/dsh-plugin-arya-desktop/screenshots/shot-1795837938635.png`
 (main shell, toolbox restored, status "Ready"). Snapshot dumps ftview-snap1/2/3.json. This re-confirms
 the audited modifier-combo + tree-expand + right-click cases against the fixed, released adapter.
@@ -146,12 +236,12 @@ Repo: C:\Users\KNPhu\AryaCode\KonnectSuite\dsh-arya-computer-use (git main, push
 Bundle: @aryacode/dsh-plugin-arya-computer-use 0.1.0, installed via plugin_manager install_bundle (link: source — keep checkout in place). Restart required to apply row changes.
 
 ## Goal (evolution)
-Replace dsh-computer-use-win (wincu) fully (user decision m00113): agent-desktop UIA engine behind a Lite-16 MCP adapter + agent-browser web lane + wincu-parity takeover UI, published as KonnectSuite package. Headless default → flipped to headedDefault:true per user Phase-0 acceptance. NO subagents ever (user m01014: "No subagents. you are a local LLM and we dont have the resources").
+Replace dsh-computer-use-win (wincu) fully (user decision m00113): agent-desktop UIA engine behind a Lite-16 MCP adapter + agent-browser web lane + wincu-parity takeover UI, published as KonnectSuite package. Headless default â†’ flipped to headedDefault:true per user Phase-0 acceptance. NO subagents ever (user m01014: "No subagents. you are a local LLM and we dont have the resources").
 
 ## Hard constraints
-- Host MUST run elevated (Administrator) — interaction lease C:\ProgramData\agent-desktop\<SID>\interaction.lock needs protected DACL; non-elevated → INTERNAL 'lock directory is not trustworthy: Access is denied. (os error 5)' kind=lease_directory_untrusted.
+- Host MUST run elevated (Administrator) — interaction lease C:\ProgramData\agent-desktop\<SID>\interaction.lock needs protected DACL; non-elevated â†’ INTERNAL 'lock directory is not trustworthy: Access is denied. (os error 5)' kind=lease_directory_untrusted.
 - No AGENT_DESKTOP_HOME override to %LOCALAPPDATA% (AppContainer ACEs fail engine private-DACL check 'private file DACL grants an untrusted principal'); use engine default ~/.agent-desktop. Adapter's own dir %LOCALAPPDATA%\dsh-plugin-arya-desktop\screenshots is fine.
-- MCP stdio rows must NOT use npx (.cmd shim → Connection closed). Use node + absolute bin path (agent-browser.js) — fixed commit 8fc93ab.
+- MCP stdio rows must NOT use npx (.cmd shim â†’ Connection closed). Use node + absolute bin path (agent-browser.js) — fixed commit 8fc93ab.
 - Windows foreground lock: SetForegroundWindow/AppActivate from background CLI fails; headed mouse-click at window center promotes the window (ensureForeground in adapter). Headed type needs frontmost.
 - Snapshots are session-scoped: runCli sets env AGENT_DESKTOP_SESSION after `session start --cursor` (id run-<ts>-<rand>).
 - MCP tool results MUST be {content:[{type:'text',text:JSON.stringify(envelope)}]} — raw envelopes render as '(tool returned no model-visible content)' — fixed commit 16b940a (.then out.content check in dispatch).
@@ -159,24 +249,24 @@ Replace dsh-computer-use-win (wincu) fully (user decision m00113): agent-desktop
 - wincu row mcp-dsh-computer-use-win stays enabled until Phase 3 retirement (user decisions in b8/b48).
 
 ## File status (all node --check verified unless noted)
-- mcp/adapter-server.mjs ~485L ✅ — Lite-16 MCP stdio adapter; serial enqueue; polls %LOCALAPPDATA%\dsh-plugin-arya-desktop\control\settings.json 1s (headedDefault/overlayDefault); effectiveHeaded()=override??default; tools {operation:'headed'|'overlay'} toggles per-conversation; ensureForeground promote; ocr; session_end = session end + gc.
-- mcp/settings.mjs ~85L ✅ trimmed wincu settings (progressOverlay*+indicator*+shortcuts+tokens + headedDefault/overlayDefault/driverLockEnabled:true).
-- mcp/takeover.mjs ✅ renamed: env ARYA_CONFIG_FILE/ARYA_STATE_FILE/ARYA_ACTIVITY_FILE/ARYA_LAYOUT_FILE, eventName Local\DSH-ARYA-<uuid>; spawns powershell scripts/windows-takeover.ps1 (copied wincu .ps1+.cs 86562B unmodified — edge glow/banner/progress/Esc kill).
-- mcp/activity.mjs ✅ NEW ~250L: host-side publisher; hooks tools/execute+session/event+assistant-stream; DRIVER LOCK (driverLockEnabled → throw COMPUTER_USE_BUSY for non-driver session); writes activity.json {active,sessionId,turn,indicator,expiresAt:now+5000,progress,lingerUntil}; readableAbort → COMPUTER_USE_STOPPED_IN_DSH.
-- index.js ~430L ✅ rewritten: skill provider (rank 350) + Config volatile schema (~standard repair wrapper) + settings.register('arya-computer-use',{applies:'live'}) modern+legacy paths + control dir files + TakeoverControl wiring + installActivity + applySettings→atomicJson(settings.json) (NO connection.update needed — adapter polls) + 250ms overlay-layout poll + entry-options drift sync + webServer GET /plugins/arya/status loopback-only.
-- client.js REWRITTEN fresh slim (~430L, arya- prefix, NS 'aryaComputerUse.settings', kind 'arya-series', prefixes mcp__arya_desktop__, Lite-16 actionKeys, sections: indicator/progress/behavior(headedDefault/overlayDefault/driverLockEnabled)/stop; slots settings.section 'computer-use' order 16 + plugins.item/settings.plugin.item id 'arya-computer-use'; configForms.get('arya-computer-use') + settingsScope.bind namespace 'arya-computer-use'; mount() 4-path savePatch). âš ï¸ node --check FAILS at client.js:369 (MouseToolRow return) 'SyntaxError: missing ) after argument list' — caret at `inspect && h('button'`. FIX PENDING: paren balance in MouseToolRow return; intended tree = details>[style,summary(mouseIcon,label,state),activityBody, inspect?button]. Restructure into multi-line, re-check.
-- package.json ✅ dsh.client{platform:'web',inject:['@deepseek-ai/dsh-client-locale','@deepseek-ai/dsh-client-ui-settings']} + ./client export + files list updated; takeover.ps1 stub deleted.
+- mcp/adapter-server.mjs ~485L âœ… — Lite-16 MCP stdio adapter; serial enqueue; polls %LOCALAPPDATA%\dsh-plugin-arya-desktop\control\settings.json 1s (headedDefault/overlayDefault); effectiveHeaded()=override??default; tools {operation:'headed'|'overlay'} toggles per-conversation; ensureForeground promote; ocr; session_end = session end + gc.
+- mcp/settings.mjs ~85L âœ… trimmed wincu settings (progressOverlay*+indicator*+shortcuts+tokens + headedDefault/overlayDefault/driverLockEnabled:true).
+- mcp/takeover.mjs âœ… renamed: env ARYA_CONFIG_FILE/ARYA_STATE_FILE/ARYA_ACTIVITY_FILE/ARYA_LAYOUT_FILE, eventName Local\DSH-ARYA-<uuid>; spawns powershell scripts/windows-takeover.ps1 (copied wincu .ps1+.cs 86562B unmodified — edge glow/banner/progress/Esc kill).
+- mcp/activity.mjs âœ… NEW ~250L: host-side publisher; hooks tools/execute+session/event+assistant-stream; DRIVER LOCK (driverLockEnabled â†’ throw COMPUTER_USE_BUSY for non-driver session); writes activity.json {active,sessionId,turn,indicator,expiresAt:now+5000,progress,lingerUntil}; readableAbort â†’ COMPUTER_USE_STOPPED_IN_DSH.
+- index.js ~430L âœ… rewritten: skill provider (rank 350) + Config volatile schema (~standard repair wrapper) + settings.register('arya-computer-use',{applies:'live'}) modern+legacy paths + control dir files + TakeoverControl wiring + installActivity + applySettingsâ†’atomicJson(settings.json) (NO connection.update needed — adapter polls) + 250ms overlay-layout poll + entry-options drift sync + webServer GET /plugins/arya/status loopback-only.
+- client.js REWRITTEN fresh slim (~430L, arya- prefix, NS 'aryaComputerUse.settings', kind 'arya-series', prefixes mcp__arya_desktop__, Lite-16 actionKeys, sections: indicator/progress/behavior(headedDefault/overlayDefault/driverLockEnabled)/stop; slots settings.section 'computer-use' order 16 + plugins.item/settings.plugin.item id 'arya-computer-use'; configForms.get('arya-computer-use') + settingsScope.bind namespace 'arya-computer-use'; mount() 4-path savePatch). Ã¢Å¡ Ã¯Â¸Â node --check FAILS at client.js:369 (MouseToolRow return) 'SyntaxError: missing ) after argument list' — caret at `inspect && h('button'`. FIX PENDING: paren balance in MouseToolRow return; intended tree = details>[style,summary(mouseIcon,label,state),activityBody, inspect?button]. Restructure into multi-line, re-check.
+- package.json âœ… dsh.client{platform:'web',inject:['@deepseek-ai/dsh-client-locale','@deepseek-ai/dsh-client-ui-settings']} + ./client export + files list updated; takeover.ps1 stub deleted.
 - cordis.patch.yml: row1 arya-computer-use plugin, row2 mcp-arya-desktop (node adapter abs path), row3 mcp-arya-browser (node agent-browser.js mcp) — DEV rows, replace with npx after publish.
 
 ## Done & verified earlier
-Phase 0 eval battery accepted (m00220 'proceed'), spike removed. Phase 1 in-host drive test PASSED both lanes: Notepad type delivered_verified, ocr word rects, save-dialog Don't Save click; example.com open/snapshot/screenshot; batch 3-step; Lite-16 registered. Skill provider works in NEW sessions (this session predates install — 'skill arya-desktop unknown' expected). Overlay rendered:true needs unconfined host parent (sandbox pwsh named-pipe EPERM → rendered:false is boundary, not bug) — verify Phase 2.
+Phase 0 eval battery accepted (m00220 'proceed'), spike removed. Phase 1 in-host drive test PASSED both lanes: Notepad type delivered_verified, ocr word rects, save-dialog Don't Save click; example.com open/snapshot/screenshot; batch 3-step; Lite-16 registered. Skill provider works in NEW sessions (this session predates install — 'skill arya-desktop unknown' expected). Overlay rendered:true needs unconfined host parent (sandbox pwsh named-pipe EPERM â†’ rendered:false is boundary, not bug) — verify Phase 2.
 Housekeeping: user's Chrome behind stable (213 CVEs) — recommend `agent-browser install`.
 
 ## Remaining (Phase 2 close-out)
 1. Fix client.js:369 syntax, node --check all clean.
 2. git commit + push.
 3. plugin_manager remove_bundle @aryacode/dsh-plugin-arya-computer-use then install_bundle (reinstall required to re-read new files/manifest; 'already-installed' blocks plain reinstall).
-4. Ask user restart AryaCode (elevated). Verify: settings page renders card; edge glow + banner during drive; Esc kill → STOPPED message, resume flow; chat series rows (arya-series); skill in new session catalog; overlay rendered:true; GET /plugins/arya/status loopback JSON; driver lock BUSY across two conversations.
+4. Ask user restart AryaCode (elevated). Verify: settings page renders card; edge glow + banner during drive; Esc kill â†’ STOPPED message, resume flow; chat series rows (arya-series); skill in new session catalog; overlay rendered:true; GET /plugins/arya/status loopback JSON; driver lock BUSY across two conversations.
 5. Phase 2 acceptance question to user. Then Phase 3: retire wincu row + publish npm package (KonnectSuite) + README polish.
 
 Context mgmt: compress aggressively (context limit hit 2026-11-07 01:10); blocks b47-b54 hold history; plans in docs/PLAN.md inside repo.
@@ -193,8 +283,8 @@ Context mgmt: compress aggressively (context limit hit 2026-11-07 01:10); blocks
 - `set-value` CLI takes the value as a **positional** argument (`set-value <REF> [VALUE]`);
   there is no `--value` flag. Same class of bug as `wait [MS]` and `screenshot <PATH>`.
 - **Takeover UI is English**: scripts/windows-takeover.cs has no CJK left
-  ("DSH is controlling your computer", "Stop", "DSH · Step N · acting", "DSH · Done · N steps",
-  "AI summary · …", tool labels from the Lite-16 set). Default `indicatorText` is English too.
+  ("DSH is controlling your computer", "Stop", "DSH Â· Step N Â· acting", "DSH Â· Done Â· N steps",
+  "AI summary Â· …", tool labels from the Lite-16 set). Default `indicatorText` is English too.
 - Settings now persist through the client settings page (verified: toggling "Real mouse and keyboard"
   off wrote `headedDefault: false` into control/settings.json and the profile entry config).
 - Esc/resume still need a real hardware keypress to verify: injected keys are ignored on purpose
@@ -225,8 +315,8 @@ instead of decorating the user's pointer.
 
 - **Phase 3 is complete.** The web lane is configurable instead of hand-edited: `mcp/browser-launcher.mjs` reads `control/settings.json` and spawns `agent-browser mcp` with `--tools`, `--profile`, `--session`, `--state`, `--cdp`, `--headed`. Settings page has a **Web lane** section. Web calls get the same chat step rows as desktop (`browserActionKeys`, prefixes include `mcp__arya_browser__agent_browser_`).
 - **wincu retirement was already done** — no `mcp-dsh-computer-use-win` row in the profile patch, no `dsh-computer-use-win` dependency, no bundle entry. Nothing left to uninstall.
-- **Lazy preset shipped.** Adapter advertises `capabilities.tools.listChanged: true`; with `toolPreset: 'lazy'` it lists `tools`/`snapshot`/`click` only, and `tools {operation:"load", names:[...]}` reveals the rest and emits `notifications/tools/list_changed`. DSH re-syncs on that notification (`listChanged.onChanged → refreshTools` in `app.asar/dsh/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js`). Verified: 3 → 5 tools with notification, preset switch notifies, `lite` = 16, unknown names rejected.
-- **Publish blocker recorded**: MCP rows use absolute dev paths, so the bundle only installs from a checkout. Options in `docs/PLAN.md` §9 (in-process bridge mount, or an installer that rewrites rows). `npx` is ruled out on Windows.
+- **Lazy preset shipped.** Adapter advertises `capabilities.tools.listChanged: true`; with `toolPreset: 'lazy'` it lists `tools`/`snapshot`/`click` only, and `tools {operation:"load", names:[...]}` reveals the rest and emits `notifications/tools/list_changed`. DSH re-syncs on that notification (`listChanged.onChanged â†’ refreshTools` in `app.asar/dsh/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js`). Verified: 3 â†’ 5 tools with notification, preset switch notifies, `lite` = 16, unknown names rejected.
+- **Publish blocker recorded**: MCP rows use absolute dev paths, so the bundle only installs from a checkout. Options in `docs/PLAN.md` Â§9 (in-process bridge mount, or an installer that rewrites rows). `npx` is ruled out on Windows.
 - GUI lesson: the DSH web UI cannot be navigated with synthetic pointer events (no `<a href>`, `[role=treeitem]` rows ignore dispatched events). Inspect a chat through a desktop screenshot of the AryaCode window (`w-656488`), or reload the renderer so a fresh client bundle applies.
 
 ## 2026-11-07 (later still) — Arya name, configurable
@@ -234,7 +324,7 @@ instead of decorating the user's pointer.
 - The overlay calls the agent **Arya** by default: ghost-cursor tag `Arya`, banner `Arya is controlling your computer`.
 - New setting `pointerLabel` (1–16 characters, default `Arya`) is validated in `mcp/settings.mjs`, declared in the Host schema (`index.js`), carried in the takeover presentation tuple (`mcp/takeover.mjs`), and rendered as `Ghost cursor name` on the settings page (`client.js`). The overlay applies it through the new `ApplyPointerLabel` helper in `scripts/windows-takeover.cs`, redrawing the sprite on change.
 - Verified live: tag reads `Arya`; setting it to `Arya Prime` in the UI and saving changed the on-screen tag without a restart; reset back to `Arya`.
-- The same name drives the progress panel header (`Arya · Step 13 · acting`, `Arya · Done · N steps`): `ProgressFrame.Agent` in `scripts/windows-takeover.cs` is assigned from `ApplyPointerLabel`, and the settings row is labelled **Agent name** (used for both the tag and the header). Verified live on 2026-11-07 01:51.
+- The same name drives the progress panel header (`Arya Â· Step 13 Â· acting`, `Arya Â· Done Â· N steps`): `ProgressFrame.Agent` in `scripts/windows-takeover.cs` is assigned from `ApplyPointerLabel`, and the settings row is labelled **Agent name** (used for both the tag and the header). Verified live on 2026-11-07 01:51.
 - Doc repair: earlier PowerShell rewrites had left mojibake in README/HANDOFF (the UTF-8 bytes of en/em dash, section sign, check mark and arrow were double-encoded); all repaired with a node UTF-8 pass. Never edit these files with Get-Content/Set-Content on PowerShell 5.1.
 
 ## 2026-11-08 — releasing is two steps: npm, then the market catalog
@@ -255,7 +345,7 @@ instead of decorating the user's pointer.
 Ask (m00001): verify the plugin end to end, explain why it does not feel faster/more accurate, and check whether too much of the community plugin was carried over. Audit pass first (live drive in-host), then the user said "do all 1-6" (m00247).
 
 ### What the audit found
-- **The engine is not slow; the number of calls is.** Measured on this devbox from an elevated shell: every CLI call costs ~85 ms regardless of work (snapshot 90 ms, `get bounds` 85 ms, `is focused` 84 ms, `list-windows` 56 ms, `version` alone 16 ms). Per-call spawn (the adapter's model) is only ~7 ms/call slower than a persistent `agent-desktop mcp` process (86 ms vs 79 ms mean) — so the adapter architecture is NOT the reason it feels slow. What costs is the loop: snapshot → action → `get bounds` for the overlay → verify snapshot ≈ 350 ms of engine time per step, before model latency.
+- **The engine is not slow; the number of calls is.** Measured on this devbox from an elevated shell: every CLI call costs ~85 ms regardless of work (snapshot 90 ms, `get bounds` 85 ms, `is focused` 84 ms, `list-windows` 56 ms, `version` alone 16 ms). Per-call spawn (the adapter's model) is only ~7 ms/call slower than a persistent `agent-desktop mcp` process (86 ms vs 79 ms mean) — so the adapter architecture is NOT the reason it feels slow. What costs is the loop: snapshot â†’ action â†’ `get bounds` for the overlay â†’ verify snapshot â‰ˆ 350 ms of engine time per step, before model latency.
 - **Esc did not stop the driver.** The takeover lane blocks the series (mcp/takeover.mjs:111,164,184) and the banner says "Esc Stop", but the adapter never consulted `blockedSeries` — it only dropped the headed latch (:129-139) and index.js onStop only logs. So after Esc the agent kept driving. This is the one genuine safety defect found.
 - **The progress panel painted the model's raw text on the desktop.** `progressOverlayMode` defaulted to `'source'`; windows-takeover.cs:808 prints the assistant's stream verbatim (my own planning sentences were legible on the user's screen during the audit).
 - **`batch` dropped payloads and paid N spawns.** summarizeEnvelope reported only refs/window/pid/delivery, so a batch `find` returned bare "ok" with no ref; and the adapter looped its own steps instead of using the engine's native `batch`.
@@ -264,21 +354,21 @@ Ask (m00001): verify the plugin end to end, explain why it does not feel faster/
 
 ### The six fixes (all in mcp/adapter-server.mjs unless noted)
 1. **Esc gates the driver.** New `ACTIVITY_FILE` (:68), `STOPPED_BY_USER`, `INPUT_TOOLS`, `stoppedSeriesMessage()` (recomputes the takeover series key `JSON.stringify([activity.sessionId, activity.turn])` from the live lease, then reads `blockedSeries` / `stoppedSeriesKey` in state.json), `stoppedResult()`. `callTool` refuses every input tool for a blocked series; reads stay open (the user asked to stop being driven, not to be observed). A new turn is a new key, so it self-releases like the host lane. INSTRUCTIONS gained the matching line.
-2. **`progressOverlayMode` default → `'summary'`** (mcp/settings.mjs:6). `'source'` stays available.
+2. **`progressOverlayMode` default â†’ `'summary'`** (mcp/settings.mjs:6). `'source'` stays available.
 3. **Native batch.** `NATIVE_BATCH_COMMANDS` map, `BATCH_ARG_KEYS` whitelist (engine rejects unknown keys; `wait` uses `timeout`), `batchEntryArgs`, `trimBatchData` (drops a batch snapshot's tree, keeps payloads). `batch` runs one `agent-desktop batch <JSON>` with `--stop-on-error` when no step needs physical input; `type/screenshot/ocr/focus/double_click/right_click` fall back to the step loop (the engine's `--headed` is global, so a physical step cannot share a batch with semantic steps). summarizeEnvelope now reports `match.ref_id`, `matches[]`, `snapshot_id`, `value`, `result`.
 4. **Overlay-off cost.** noteTarget returns early when `!effectiveOverlay()` (:316) — no `get bounds`, no window list, for presentation nobody sees.
-5. **Surface 16 → 22:** `focus, double_click, right_click, expand, collapse, toggle`. Engine fact (mirror skill + crates/windows/src/actions/focus.rs:98): focus/double-click/right-click have NO headless path on Windows (SetFocus takes the foreground; evidence A3-4, A19-5), so those three run `--headed` scoped to that one call, exactly like `type`; expand/collapse/toggle are semantic and stay headless. DECISION to revisit if the user dislikes it: this drives the real pointer without the "Real mouse and keyboard" opt-in; refusing until headed is on is a one-line change.
+5. **Surface 16 â†’ 22:** `focus, double_click, right_click, expand, collapse, toggle`. Engine fact (mirror skill + crates/windows/src/actions/focus.rs:98): focus/double-click/right-click have NO headless path on Windows (SetFocus takes the foreground; evidence A3-4, A19-5), so those three run `--headed` scoped to that one call, exactly like `type`; expand/collapse/toggle are semantic and stay headless. DECISION to revisit if the user dislikes it: this drives the real pointer without the "Real mouse and keyboard" opt-in; refusing until headed is on is a one-line change.
 6. **`toolPreset` back to `lite`** in the live control file (it had drifted to `lazy`, which costs a wasted round trip when a hidden tool is called).
 
 ### Measured after the fixes (isolated adapter instance, LOCALAPPDATA override)
 - tools/list = 22. Native batch 6 entries: 6/6 completed, engine 451 ms, wall 507 ms (vs ~510 ms step by step) and every entry kept its payload — the `get` entries returned values, the final value read back `2:27 PM 11/11/2026native batch through adapter` (press f5 + set_value both landed in one call).
 - Stop gate: `set_value` and `click` refused with `POLICY_DENIED kind=stopped_by_user`, `snapshot` still ok, and after the lease cleared `set_value` ok — `get value` proved the refused write never landed.
-- Overlay off: `state.overlay=false`, `target.json` NOT written, set_value mean 247 ms; overlay on: written, mean 402 ms → ~155 ms/action saved.
-- `toggle` on a textfield → `ACTION_NOT_SUPPORTED` (correct refusal). `focus` → delivered_verified `UIElement.SetFocus`. `right_click` → delivered_unverified `SendInput.click`.
+- Overlay off: `state.overlay=false`, `target.json` NOT written, set_value mean 247 ms; overlay on: written, mean 402 ms â†’ ~155 ms/action saved.
+- `toggle` on a textfield â†’ `ACTION_NOT_SUPPORTED` (correct refusal). `focus` â†’ delivered_verified `UIElement.SetFocus`. `right_click` â†’ delivered_unverified `SendInput.click`.
 
 ### Traps hit while testing (record so the next pass does not repeat them)
 - The adapter's control dir is `join(process.env.LOCALAPPDATA,'dsh-plugin-arya-desktop')` — an isolated instance needs `LOCALAPPDATA=<tmp>`, and the control files go in `<tmp>\dsh-plugin-arya-desktop\control\`, not `<tmp>\control\`.
-- `close-app notepad` does NOT close a window with unsaved changes (a save dialog blocks it) → the next run gets `AMBIGUOUS_TARGET` from two Notepad windows. Force-kill (`Stop-Process -Name notepad -Force`) between runs, or pass `window_id`.
+- `close-app notepad` does NOT close a window with unsaved changes (a save dialog blocks it) â†’ the next run gets `AMBIGUOUS_TARGET` from two Notepad windows. Force-kill (`Stop-Process -Name notepad -Force`) between runs, or pass `window_id`.
 - `noteTarget` needs `state.windowId`; a `launch` alone may not set it in the shape expected, so an overlay-off test that skips a snapshot proves nothing. Snapshot first, then delete target.json, then assert.
 - The running adapter in the host is still 1.0.5 code: the fixes land on the next MCP restart / AryaCode restart. index.js keeps `desired` in memory, so a Settings-UI save can rewrite `toolPreset`/`progressOverlayMode` back to the old values until the host restarts.
 
@@ -290,7 +380,7 @@ Ask (m00001): verify the plugin end to end, explain why it does not feel faster/
 
 - Commits `8dccaf2` (the six fixes + docs), `88ba88d` (version bump), `9d582d4` (index.json), all pushed to `main`.
 - `package-lock.json` had drifted to **1.0.4** while package.json was 1.0.5 — synced both fields to 1.0.6.
-- `npm publish` → `+ @aryacode/dsh-plugin-arya-computer-use@1.0.6`, `latest: 1.0.6`, shasum `60741ef2fc4b335cbbb0dd4e4fe85244f9855108`. npm's staged publishing made the version 404 for ~90 s after the publish succeeded — poll `npm view <name>@<version>` instead of re-publishing (a 409 there means it IS published).
+- `npm publish` â†’ `+ @aryacode/dsh-plugin-arya-computer-use@1.0.6`, `latest: 1.0.6`, shasum `60741ef2fc4b335cbbb0dd4e4fe85244f9855108`. npm's staged publishing made the version 404 for ~90 s after the publish succeeded — poll `npm view <name>@<version>` instead of re-publishing (a 409 there means it IS published).
 - `node scripts/release-plugin.mjs --dir ../dsh-arya-computer-use` (from `dsh-arya-market`) exited 0: it detected the version already on the registry with matching bytes, reconciled the catalogue, and verified. Catalogue `sha256 6a8a047f562b…`; the `catalog` branch serves `version: 1.0.6`, `releases: [1.0.6, 1.0.5, 1.0.4, 1.0.3, 1.0.2]`. `check-catalogue-parity.mjs`: 0 errors, our row `1.0.6 / 1.0.6 / ok`.
 - **Gap found and fixed:** the plugin-hosted `index.json` (the `MARKET_INDEX_URL` jsDelivr serves) had stopped at **1.0.4** — 1.0.5 was never recorded there, so a host reading that index was told 1.0.4 was newest. Added 1.0.5 (`publishTimestamp 1794252476`) and 1.0.6 (`1794426570`) from the npm packument, pushed, and purged `https://purge.jsdelivr.net/gh/KonnectSuite/dsh-arya-computer-use@main/index.json`; jsDelivr then served all five versions. Check this file in every release, not just the market catalog.
 - Pre-existing market warning, not ours: `@aryacode/dsh-client-ui-release-notes@0.2.1-rc.3` is on npm but unlistable (its published manifest carries a `workspace:`/`link:`/`file:` dependency).
@@ -327,10 +417,10 @@ parallel with the user's own pointer. Verified end to end on this machine, then 
 
 ### The fix (checkout is 1.0.7)
 - **`click` is a ladder, and it reports the rung** in `data.mechanism`:
-  engine semantic click → the control's own advertised action (`select` with the element's
+  engine semantic click â†’ the control's own advertised action (`select` with the element's
   own name / `toggle` / `expand` / `collapse`, chosen from the last snapshot's
-  `available_actions` + role) → a background `WM_*` posted click
-  (`mcp/quiet-input.mjs` → `scripts/quiet-input.ps1`, elevated: `ChildWindowFromPointEx`
+  `available_actions` + role) â†’ a background `WM_*` posted click
+  (`mcp/quiet-input.mjs` â†’ `scripts/quiet-input.ps1`, elevated: `ChildWindowFromPointEx`
   descent from the snapshot's own hwnd, then `WM_MOUSEMOVE`/`WM_LBUTTONDOWN`/`WM_LBUTTONUP`,
   `WM_RBUTTON*`, or `WM_LBUTTONDBLCLK`+up for a double). Nothing on that ladder moves the
   cursor or the foreground; a lock_timeout refusal skips the engine rungs and posts.
@@ -339,7 +429,7 @@ parallel with the user's own pointer. Verified end to end on this machine, then 
   returns `POLICY_DENIED` with `details.kind:"physical_input_requires_consent"`. `runCli`
   defaults to `headed:false`, so no call site can silently go physical. `promoteForPhysical`
   (the old ensureForeground) now runs only on that consented path.
-- **Surface 22 → 28:** `select, check, uncheck, clear, scroll_to, focus_window` — the semantic
+- **Surface 22 â†’ 28:** `select, check, uncheck, clear, scroll_to, focus_window` — the semantic
   actions an agent needs instead of clicking, plus the approved way to raise a window.
 - **`launch` argv fixed** (`--arg` repeatable + `--timeout`; `--args`/`--timeout-ms` were
   rejected by the engine: `INVALID_ARGS unexpected argument '--args' found`).
@@ -359,7 +449,7 @@ parallel with the user's own pointer. Verified end to end on this machine, then 
   lines show the cursor never leaving the user's position.
 - **Installed copy verified** (spawned straight from
   `%USERPROFILE%\.aryacode\profiles\desktop\node_modules\@aryacode\dsh-plugin-arya-computer-use`):
-  28 tools, `click` → `mechanism:"semantic"`, `type` → `POLICY_DENIED
+  28 tools, `click` â†’ `mechanism:"semantic"`, `type` â†’ `POLICY_DENIED
   kind:physical_input_requires_consent`.
 - Repeated UIA foreground noise on WinForms is the toolkit's own behaviour, not the adapter:
   the probe logs `act:Deactivate`/`act:Activated` around a semantic scroll while its cursor
@@ -382,7 +472,7 @@ parallel with the user's own pointer. Verified end to end on this machine, then 
 ### Deployment state
 - **Released 2026-11-14 (1.0.9).** The market `catalog` branch records 1.0.9, the tarball
   npm serves is the committed tree, and the release script verified all four gates
-  (`released @aryacode/dsh-plugin-arya-computer-use@1.0.9 · npm ok · catalogue ok ·
+  (`released @aryacode/dsh-plugin-arya-computer-use@1.0.9 Â· npm ok Â· catalogue ok Â·
   sha256 71b44064fce0`). Parity row `@aryacode/dsh-plugin-arya-computer-use  1.0.9  1.0.9  ok`:
   - 1.0.9 — `engineAction` retries a `lock_timeout` refusal twice with backoff for
     `set_value`, `select`, `check`, `uncheck`, `clear`, `toggle`, `expand`, `collapse`,
@@ -410,7 +500,7 @@ Reported 2026-11-14 by shuning0128 on DSH Desktop 2.0.23-next with plugin 1.0.6:
 renderer startup logs two lines, `[next-ui-error]` and `Uncaught Error: keyed slot
 "tool.call.toolview" already has an entry for key "read" at priority 0 (registered by
 read-toolview) — register at a different priority to shadow it (lowest renders)`. Their A/B
-(disable → error gone, re-enable → error returns) isolated it to this plugin, but their own
+(disable â†’ error gone, re-enable â†’ error returns) isolated it to this plugin, but their own
 full-text search of our bundle found no `key: "read"`, so they suspected the official
 conversation client was being applied twice.
 
@@ -420,7 +510,7 @@ conversation client was being applied twice.
   shipped `read-toolview` owns (`@deepseek-ai/dsh-client-ui-tool`, `key:"read"`, no priority).
   A keyed collision throws only on same key **and** same priority; our client half loads
   through `window.__ModuleLoader__.load`, not the runner's `dyn/<id>`, so it is not behind
-  `guardedSlots` priority allocation and our priority stayed `undefined` → 0. Hence
+  `guardedSlots` priority allocation and our priority stayed `undefined` â†’ 0. Hence
   "at priority 0". The search missed it because the key is computed as `prefix + name`.
 - **The part the reporter could not see.** The injection is a generator, so the throw at bare
   `read` aborted the sequence: only 53 of the 135 registrations landed, and only **8 of the 29
@@ -461,7 +551,7 @@ conversation client was being applied twice.
     `version "1.0.10"` with `mcp.mounted:true`, `servers ["arya_desktop","arya_browser"]`,
     `resolveErrors:[]`; `GET /dsh-market/installed` reports `activation.state "live"` with no
     diagnostics findings and `brokenPlugins {}`. The Plugins panel shows **Arya Computer Use
-    v1.0.10**, its enable switch on, Components 1 total · 1 running
+    v1.0.10**, its enable switch on, Components 1 total Â· 1 running
     (`.tmp-verify/dev-1010-plugin-detail.png`, `.tmp-verify/dev-1010-final.png`).
   - **What that does and does not prove.** The only way that injection generator aborts is a
     collision throw, and the 1.0.9 run shows the throw surfacing as exactly one renderer line, so
@@ -602,7 +692,7 @@ that hides a symptom is not evidence the symptom is gone.
 Fix (1.0.12): `nativeBin()` anchors on `dirname(SHIM)` instead of the package root,
 so it resolves beside the shim whatever layout the engine ships; `linux-musl` is
 chosen the way the shim decides it, `x86_64`/`aarch64` aliases are accepted, the
-win32-arm64 → x64 fallback checks the directory it will actually spawn from (that
+win32-arm64 â†’ x64 fallback checks the directory it will actually spawn from (that
 native is not shipped in 0.41.2), the shim's exec-bit repair (`chmod 0o755`) is
 carried over, and a fallback to the shim now prints one stderr line instead of
 failing silently. `nativeBin()` is exported for testing. The desktop lane already
@@ -615,8 +705,8 @@ the repo so the release script sees a clean tree):
   shim's own expected name, and carries a regression guard that the package-root
   anchor does NOT hold the file. PASS: `…\agent-browser\bin\agent-browser-win32-x64.exe`.
 - `issue2-launch-chain.mjs` — spawns the launcher, speaks MCP, opens a page, walks the
-  process tree. 1.0.11 production chain (pid 7256 launcher → **28548 `agent-browser.js`
-  shim** → 12988 native) vs 1.0.12 (launcher → `agent-browser-win32-x64.exe` directly,
+  process tree. 1.0.11 production chain (pid 7256 launcher â†’ **28548 `agent-browser.js`
+  shim** â†’ 12988 native) vs 1.0.12 (launcher â†’ `agent-browser-win32-x64.exe` directly,
   no shim rung, subtree is daemon + `conhost.exe` only, zero console windows).
 - `issue2-console-windows.ps1` enumerates every `ConsoleWindowClass` window with
   pid/exe/visible. The 1.0.11 daemon's window is there with `visible=False` (the
@@ -637,7 +727,7 @@ checkout and `ELECTRON_DISABLE_SANDBOX=1`): `/plugins/arya/status` answers versi
 reports `activation.state "live"` and empty `diagnostics.findings`; the dev daemon is
 spawned as `agent-browser-win32-x64.exe mcp --tools core --executable-path "…msedge.exe"`
 with no shim rung and no console window; `gate2c-e2e-installed.mjs` opened
-https://example.com through the INSTALLED launcher (msedge 5 → 19 → 5, fresh profile
+https://example.com through the INSTALLED launcher (msedge 5 â†’ 19 â†’ 5, fresh profile
 dir, `HeadlessChrome/157.0.0.0 … Edg/157.0.0.0`); the desktop lane drove a ref end to
 end (`set_value` then `get` readback `issue2 gate2 ref drive 1.0.12`); startup stderr
 carries no activation/import/factory/keyed-slot error; a cold start reproduces the fix.
@@ -707,9 +797,9 @@ gate sequence and runs after this commit. The plan text itself lives in git (`c6
   `AGENT_BROWSER_ALLOWED_DOMAINS`. **Decisive measurement: the `--allowed-domains` FLAG IS A
   NO-OP on 0.43.0** (that daemon opened wikipedia); the **env var enforces** — `Domain
   'www.wikipedia.org' is not in the allowed domains list`. Domains ship through the env only.
-- Facts publishers (B9): `publishFacts()` → `…\dsh-plugin-arya-desktop\control\info-browser.json`
+- Facts publishers (B9): `publishFacts()` â†’ `…\dsh-plugin-arya-desktop\control\info-browser.json`
   (lane, native, nativeMode, toolsProfile, stripMode, strippedKeys, flags, env names,
-  executablePath, at); `publishDesktopFacts()` in `mcp/adapter-server.mjs` → `info-desktop.json`
+  executablePath, at); `publishDesktopFacts()` in `mcp/adapter-server.mjs` â†’ `info-desktop.json`
   (called at startup and on change from the 1000 ms settings poll).
 - `index.js`: `engineBinaryFor()` + async `ensureEngine()` — a healthy 0.43.0 install now
   reports `binary:'platform-package'` where 1.0.12 called it "missing".
@@ -720,31 +810,31 @@ gate sequence and runs after this commit. The plan text itself lives in git (`c6
 - A8: `flow_list/flow_run/flow_save/flow_steps` are core in 0.43.0 and pass the strip
   untouched; the `browserConfirmActions` setting exposes `--confirm-actions` only — never
   `--allow-write`; `skills/arya-desktop/SKILL.md` gained the flows bullet.
-- Host ceiling: `index.js` `mountMcpServers` `toolCallTimeoutMs` 120000 → **315000** — the host
+- Host ceiling: `index.js` `mountMcpServers` `toolCallTimeoutMs` 120000 â†’ **315000** — the host
   ceiling must sit above every lane's own timeout (`engineCallTimeoutMs` max 300000) or the host
   kills the call before the adapter's explanatory envelope reaches the model.
 - New settings (`mcp/settings.mjs` `DEFAULT_SETTINGS` + `normalizeSettings` validators, every
   value range-checked, never trusted): `browserAllowedDomains`, `browserIdleTimeout` (duration
   regex), `browserNamespace`, `browserCaCert`, `browserUseSystemCa`, `browserDefaultTimeoutMs`
   (0 or 1000–600000), `browserConfirmActions`, `engineCallTimeoutMs` (10000–300000, default
-  150000), `leaseRetryBaseMs` (0 or 100–10000, default 800 → `leaseRetryLadder()` replaces the
+  150000), `leaseRetryBaseMs` (0 or 100–10000, default 800 â†’ `leaseRetryLadder()` replaces the
   const 800/1600/3200), `screenshotDir` (absolute, or empty = the plugin folder).
 - **Real bug found by V4 and fixed: a UTF-8 BOM control file silently reset every setting.**
   PowerShell/Notepad write a BOM; `JSON.parse` threw; every control-file reader then returned
   defaults, so user edits did nothing. `readJsonFile()` in `mcp/settings.mjs` strips `0xFEFF`
   and is now the ONLY control-file reader (`mcp/browser-launcher.mjs`,
-  `mcp/adapter-server.mjs` ×4, `mcp/takeover.mjs`, `index.js`).
+  `mcp/adapter-server.mjs` Ã—4, `mcp/takeover.mjs`, `index.js`).
 
 ### Part B — settings UI (B1–B11)
 
 - `client.js` rewritten (~640 L): five labelled lanes (Desktop / Indicator / Progress /
   Takeover & stop / Web — "Which tools", "Which browser", "Network and trust") plus a Status
-  `<details>`; `arts.browser()`; the preset row reads "lite · all 28"; the progress-mode segment
+  `<details>`; `arts.browser()`; the preset row reads "lite Â· all 28"; the progress-mode segment
   (source|summary) — the schema bug `z.const('source')` had made `summary` unreachable, fixed to
   a union defaulting to `summary`; a Resume button in the Stop section head
   (`run({resumeToken:Date.now()},'resumed')`); per-field validation that names the field, marks
   `[data-arya-invalid]` and focuses it; honest measured copy; zh + en strings for everything new.
-- B10 deviation from the plan (61 → **62 keys**): 28 desktop + 34 web — 0.43.0 core adds
+- B10 deviation from the plan (61 â†’ **62 keys**): 28 desktop + 34 web — 0.43.0 core adds
   `flow_list/flow_run/flow_save/flow_steps` and `tools_profiles`; `dblclick` is kept (it is a
   real engine tool under a non-core profile). The defect this closes: 17 tools (12 desktop +
   5 web) had no chat step row. The rule-9 replay
@@ -763,7 +853,7 @@ gate sequence and runs after this commit. The plan text itself lives in git (`c6
 ### Verification (V1–V9 measured; V10 = the release gates)
 
 - V2 surfaces: web core = **33 tools / 24,594 B schema / 60 unique arg keys**; the strip removes
-  52 key occurrences → **17,793 B** (≈1.7k tokens); **all = 160 tools** (the old "all 64" was an
+  52 key occurrences â†’ **17,793 B** (â‰ˆ1.7k tokens); **all = 160 tools** (the old "all 64" was an
   unpaginated first page). Profiles: core 33, network 9, state 27, debug 40, tabs 13, react 8,
   mobile 15, webmcp 4. `ad-flag-check`: every flag the adapter passes still exists in
   agent-desktop 1.3.1 (29 commands, 0 missing); `--cursor` belongs to `session start`, not
@@ -791,27 +881,27 @@ gate sequence and runs after this commit. The plan text itself lives in git (`c6
   0 failed; the web port changes every launch (57890 this pass).
 - Status route + panel on that host: `mcp.engines` = agent-desktop ok `package-bin`,
   agent-browser ok `platform-package` + path; the panel renders the lane heads, both engine
-  self-check rows, "28 / 28 · lite", "150000 ms", "Lease root present"
-  (screenshot `.tmp-verify\v8-status-final.png`). The B7 live round-trip: typing `30 minutes` →
-  named error + the exact input marked and focused; `15m` → Saved + the control file reads 15m;
-  restoring `""` → Saved and verified by direct read.
-- V9 desktop drive (raw MCP stdio against the INSTALLED adapter): **13/13** — launch → poll
-  `list_windows` (w-11469720 "Untitled - Notepad" pid 28824) → snapshot 21 refs → find Text
-  Editor → `set_value` → re-read the exact string → `is focused` → `clear` → re-read empty →
-  Close click (semantic, `lease_hold_ms 163`, contention 0) → window gone. Engine finding:
+  self-check rows, "28 / 28 Â· lite", "150000 ms", "Lease root present"
+  (screenshot `.tmp-verify\v8-status-final.png`). The B7 live round-trip: typing `30 minutes` â†’
+  named error + the exact input marked and focused; `15m` â†’ Saved + the control file reads 15m;
+  restoring `""` â†’ Saved and verified by direct read.
+- V9 desktop drive (raw MCP stdio against the INSTALLED adapter): **13/13** — launch â†’ poll
+  `list_windows` (w-11469720 "Untitled - Notepad" pid 28824) â†’ snapshot 21 refs â†’ find Text
+  Editor â†’ `set_value` â†’ re-read the exact string â†’ `is focused` â†’ `clear` â†’ re-read empty â†’
+  Close click (semantic, `lease_hold_ms 163`, contention 0) â†’ window gone. Engine finding:
   `launch` returns `{app, pid, process_instance}` with NO window field in BOTH 1.2.0 and 1.3.1 —
   the adapter's `data.window` branch is inert in both, not a 1.3.1 regression. Win11 packaged
   Notepad hands the System32 stub off to the packaged process, so `launch` waits its full
   timeout on the stub pid and windows can be reaped: drive in ONE session and poll
   `list_windows` by title.
-- V9 browser lane (INSTALLED launcher): open example.com → eval UA
-  `…HeadlessChrome/157.0.0.0 … Edg/157.0.0.0` (the executable-path env reached the engine) →
-  snapshot link "Learn more" → close. Note: example.com now has NO `h1` (a multi-language
+- V9 browser lane (INSTALLED launcher): open example.com â†’ eval UA
+  `…HeadlessChrome/157.0.0.0 … Edg/157.0.0.0` (the executable-path env reached the engine) â†’
+  snapshot link "Learn more" â†’ close. Note: example.com now has NO `h1` (a multi-language
   paragraph page) — a harness step was wrong, the engine was right.
 - Stop-gate, the plan's Esc test, run WITH the user. Finding first: the overlay hook IGNORES
   injected input (`scripts/windows-takeover.cs:477-478` `if (injected) return false;`) — the
   stop is reserved for the human's physical keyboard, so an "Esc via SendInput" test cannot pass
-  by design. The user pressed physical Esc during a held series: `state.json` → `paused:true` +
+  by design. The user pressed physical Esc during a held series: `state.json` â†’ `paused:true` +
   `stoppedSeriesKey` + `blockedSeries`; the next input call was refused `POLICY_DENIED`
   `kind:"stopped_by_user"` (repeatable), while READ calls kept passing. Resume: bumping
   `resumeToken` — exactly what the Resume button's `savePatch` does — un-paused within 500 ms
@@ -868,18 +958,18 @@ stays out of the repo.
 
 ### What was built (client.js ~955 L, three builds)
 
-- First cut (9fb55d0) used the kit flat — Switch ×10, SegmentedControl ×4, Menu for
+- First cut (9fb55d0) used the kit flat — Switch Ã—10, SegmentedControl Ã—4, Menu for
   browserTools/progressOverlayPosition, SettingsValueField + custom parse per field,
   ShortcutKeys record/clear — and the maintainer rejected it on VISUALS ("I do not approve,
   this looks less visually appealing than the original"). The page was house-correct but
   flat: one long column of identical rows. So a visual pass followed, patterned on screens
   the app itself ships (General, Agent presets, Remote & Mobile, Arya Plugin Market, bili,
   Hooks — screenshots in `.tmp-verify/cmp-*.png`): header = title + version Tag + mono
-  package chip right; **pill tab strip** (Desktop lane · Takeover indicator · Progress
-  overlay · Web lane · Status, one screenful per tab); bordered **cards** with bold internal
+  package chip right; **pill tab strip** (Desktop lane Â· Takeover indicator Â· Progress
+  overlay Â· Web lane Â· Status, one screenful per tab); bordered **cards** with bold internal
   headings and hairline-separated rows (Engine session / Call limits / Stop and resume;
   Indicator; Overlay / Position & size; Launch / Network & policy / Tool surface); **glyph
-  cards** for Banner position (↑ ↓) and Overlay position (↖ ↗ ↙ ↘ ⌖) the way General picks
+  cards** for Banner position (â†‘ â†“) and Overlay position (â†– â†— â†™ â†˜ âŒ–) the way General picks
   Appearance; **compact right-aligned number inputs** the way General's font-size row does;
   **Status as three stat cards** with monospace fact lines the way bili's Overview does.
   Card/tab/number styling is inline flex on host tokens only (`0.5px solid
@@ -891,7 +981,7 @@ stays out of the repo.
   each mirroring its toggle's state: indicatorEnabled=arts.indicator(on, position==='bottom'),
   cursorIndicatorEnabled/overlayDefault/browserHeaded=arts.cursor,
   progressOverlayEnabled=arts.progress, progressOverlayLocked=arts.lock,
-  headedDefault=arts.keyboard, driverLockEnabled=arts.shield, esc row=arts.esc); ⓘ on every
+  headedDefault=arts.keyboard, driverLockEnabled=arts.shield, esc row=arts.esc); â“˜ on every
   labelled field via the KIT `P.Tooltip` (`portal:true` — cards clip; `openOnClick:true` pins;
   the old hand-rolled Info popover stays dead); hints MOVED from under-label paragraphs into
   those tooltips; rows sit on the revived two-column `.arya-grid` (wide rows carry
@@ -903,29 +993,29 @@ stays out of the repo.
   Button/Switch/Menu keep their own styling. `row/card/valueProps` were replaced by
   `row(opts)/card(…, Icon)/fieldRow`; `P.SettingsValueField` is no longer used (custom stacked
   field with the model's Overridden/Reset/invalid affordances inline).
-- Third real bug, caught in the screenshots before it shipped: every ⓘ painted a FILLED BLACK
+- Third real bug, caught in the screenshots before it shipped: every â“˜ painted a FILLED BLACK
   DOT — the scoped CSS styled `.arya-art svg *` `fill:none` but never `.arya-info svg`, and the
   SVG default fill is black, so the 16px circle rendered as a disc. Fix:
   `.arya-info svg{width:13px;height:13px}` + `.arya-info svg *{fill:none;stroke:currentColor;…}`.
-  DOM-verified after redeploy: the ⓘ circle/path compute `fill:none`, stroke label-tertiary.
+  DOM-verified after redeploy: the â“˜ circle/path compute `fill:none`, stroke label-tertiary.
   Lesson: a screenshot review catches what a DOM battery cannot — the v16 battery counted the
-  ⓘ and passed while every one of them was a black dot.
-- Kit controls: Switch ×10, SegmentedControl ×3 (toolPreset, progressOverlayMode,
-  browserToolFlags), Menu for browserTools (labels carry the MEASURED counts — core · 33 …
-  all · 160), SettingsValueField + custom parse for the text fields, ShortcutKeys
+  â“˜ and passed while every one of them was a black dot.
+- Kit controls: Switch Ã—10, SegmentedControl Ã—3 (toolPreset, progressOverlayMode,
+  browserToolFlags), Menu for browserTools (labels carry the MEASURED counts — core Â· 33 …
+  all Â· 160), SettingsValueField + custom parse for the text fields, ShortcutKeys
   record/clear for the two shortcuts, Resume Button (only while paused) inside the session
-  stat card, DisclosureRow → JsonBlock + copy. The 62 keyed chat rows (rule 9) and the host
+  stat card, DisclosureRow â†’ JsonBlock + copy. The 62 keyed chat rows (rule 9) and the host
   half are untouched.
 - Two real bugs found and fixed on Dev AryaCode:
   1. **`ctx.inject(['remote.directoryPicker'])` never fires.** The cordis proxy throws
      `cannot get property "directoryPicker" without inject` for subpath-only injects — the
      SERVICE name is what resolves. Fix: dual-path `ctx.inject(['remote',
      'remote.directoryPicker'], …)` (the host's own convention, ui-workspace index.ts:104).
-     Evidence: Browse buttons went 0 → 2 in the DOM battery.
+     Evidence: Browse buttons went 0 â†’ 2 in the DOM battery.
   2. **`model.edit is not a function`.** The kit exposes edit/resetField/discard ONLY through
      `actions()` (`form-model.ts:274`); `save` IS an instance method (:300). Our controls called
      them on the model object — every switch, menu and value edit threw, and the SettingsForm
-     unmount cleanup (`onDiscard → model.discard`) threw THROUGH the host slot that renders the
+     unmount cleanup (`onDiscard â†’ model.discard`) threw THROUGH the host slot that renders the
      modal, so `sidebar.settings` ABDICATED and the Account menu vanished for the rest of the
      page session — initially misread as a first-party crash; the err.log line
      `slot entry crashed in 'sidebar.settings': TypeError: model.discard is not a function`
@@ -944,19 +1034,19 @@ stays out of the repo.
 - V7 status route (both builds): version 1.0.14, `engines.browsers` = Edge, Chrome, lease present,
   desktop `package-bin` / browser `platform-package`, 28/28 tools, mcp mounted.
 - V8 battery (CDP DOM, Dev AryaCode, tarball installed in the dev profile) — first cut: five
-  sections, 10 switches, 9 segmented tabs, Browse ×2, Choose-file ×3, Detected browsers ×1,
-  Record ×2, Save/Discard, kbd ×2, Overridden tags ×2 + Reset ×2 (dev carry-overs), no invalid
-  marks, status lines "agent-browser 0.43.0 · core · strip · platform package" / "agent-desktop
-  1.3.1 · 28 / 28 · lite · 150000 ms" + elevation/lease chips. Screenshots:
+  sections, 10 switches, 9 segmented tabs, Browse Ã—2, Choose-file Ã—3, Detected browsers Ã—1,
+  Record Ã—2, Save/Discard, kbd Ã—2, Overridden tags Ã—2 + Reset Ã—2 (dev carry-overs), no invalid
+  marks, status lines "agent-browser 0.43.0 Â· core Â· strip Â· platform package" / "agent-desktop
+  1.3.1 Â· 28 / 28 Â· lite Â· 150000 ms" + elevation/lease chips. Screenshots:
   `.tmp-verify/v8-1014-page.png`, `.tmp-verify/v8-1014e-status.png`.
 - V15 battery, RE-RUN on the visual-pass build (tab-gated, so the harness clicks
   `[data-arya-tab]` per panel): header title + version chip + package chip; tabs
   desktop/indicator/progress/browser/status; per-tab counts all as designed — switches 3+3+2+2,
-  segmented 2+2+3 (glyph cards replaced the other two), nums (150000/800 · 800 ·
-  60/360/240/80/80 · 0), iconCardRows indicatorPosition 2 (↑ Top pressed) +
-  progressOverlayPosition 5 (↗ Top right pressed), Browse 1+1, Choose-file 3, Detected 1,
+  segmented 2+2+3 (glyph cards replaced the other two), nums (150000/800 Â· 800 Â·
+  60/360/240/80/80 Â· 0), iconCardRows indicatorPosition 2 (â†‘ Top pressed) +
+  progressOverlayPosition 5 (â†— Top right pressed), Browse 1+1, Choose-file 3, Detected 1,
   Record 1+1, Overridden 2 (dev carry-overs), status stat cards read
-  "agent-browser 0.43.0 / core · strip / platform package" and "agent-desktop 1.3.1 / 28 / 28 ·
+  "agent-browser 0.43.0 / core Â· strip / platform package" and "agent-desktop 1.3.1 / 28 / 28 Â·
   lite / 150000 ms / 800 ms" + unknown/present chips + session idle. Anomaly noted, not chased:
   the battery saw `saveEnabled: true` at fresh open (the kit's `save()` no-ops on an empty
   plan, so a stray click is harmless; every later probe showed correct gating and the Status
@@ -965,21 +1055,21 @@ stays out of the repo.
   reads house-native (cards, hairlines, pill tabs, glyph cards, mono facts).
  - V16 battery, RE-RUN on the icons build (same tab-gated harness): per-tab arts 4/3/2/2 with the
    accent states matching the ON toggles, infos 9/5/4/15, every grid 2 columns, all nine card
-   headers carry an icon (`expr-cards16.js`), tooltip probe PASS (click ⓘ → `[role=tooltip]` with
+   headers carry an icon (`expr-cards16.js`), tooltip probe PASS (click â“˜ â†’ `[role=tooltip]` with
    the hint text, second click unpins, outside `pointerdown` dismisses). Screenshots reviewed by
    eye at `.tmp-verify/v16b-{desktop,indicator,progress,browser,status}.png` — arts render with
-   their accent states, the ⓘ reads as an outlined glyph (after the black-dot fix), the Overridden
+   their accent states, the â“˜ reads as an outlined glyph (after the black-dot fix), the Overridden
    tag + Reset to default and Detected browsers sit inline on the executable-path row, the status
-   tab keeps its three stat cards. Interaction probes re-run on THIS build: toggle → Save →
-   persisted → restored PASS; invalid value → inline range message + `aria-invalid` + Save blocked
+   tab keeps its three stat cards. Interaction probes re-run on THIS build: toggle â†’ Save â†’
+   persisted â†’ restored PASS; invalid value â†’ inline range message + `aria-invalid` + Save blocked
    + nothing written PASS.
-- Interaction probes, all PASS on BOTH builds: toggle → staged draft flips the switch → Save
-  enabled → persisted false through the write ladder → toggled back and restored true; invalid
-  value ("5" in Per-call ceiling) → inline "must be between 10000 and 300000", `aria-invalid`,
+- Interaction probes, all PASS on BOTH builds: toggle â†’ staged draft flips the switch â†’ Save
+  enabled â†’ persisted false through the write ladder â†’ toggled back and restored true; invalid
+  value ("5" in Per-call ceiling) â†’ inline "must be between 10000 and 300000", `aria-invalid`,
   Save stays disabled, persisted value untouched; browserTools menu with all nine measured
-  counts; Detected browsers menu (Edge + Chrome with paths); Browse → the native
-  "Select Workspace Directory" dialog opened → cancelled semantically through the desktop lane
-  (InvokePattern on Cancel) → draft unchanged, modal intact.
+  counts; Detected browsers menu (Edge + Chrome with paths); Browse â†’ the native
+  "Select Workspace Directory" dialog opened â†’ cancelled semantically through the desktop lane
+  (InvokePattern on Cancel) â†’ draft unchanged, modal intact.
 - Regression check for bug 2: after all of that, closing the modal left `sidebar.settings`
   rendering the normal Account launcher (no crash face) and the err.log had ZERO new
   `model.*`/`slot entry crashed` lines.
@@ -993,7 +1083,7 @@ stays out of the repo.
   `scripts/sync-market-index.mjs` (15 versions, newest 1.0.14) and committed as dd882ac, tag
   v1.0.14 cut AFTER that commit and pushed (origin/main == v1.0.14 == dd882ac), GitHub release
   https://github.com/KonnectSuite/dsh-arya-computer-use/releases/tag/v1.0.14, catalogue reconciled
-  ("recorded @aryacode/dsh-plugin-arya-computer-use@1.0.14"), receipt `npm ok · catalogue ok ·
+  ("recorded @aryacode/dsh-plugin-arya-computer-use@1.0.14"), receipt `npm ok Â· catalogue ok Â·
   sha256 3ba878acd094`. Verified independently: catalogue branch top release 1.0.14 with the sha256
   npm serves, `check-catalogue-parity.mjs` exits 0 (0 error(s), 0 warning(s), 11 planned),
   npmmirror sync queued (201, id 6b01dcafe02b3d0cb391d2e9). 1.0.13 stays on npm DEPRECATED —
@@ -1009,7 +1099,7 @@ agent-browser 0.43.0); 1.0.15 is adapter + skill + copy only.
 Rig forensics (the part that ate the hours, now closed):
 - The bench death that poisoned runs 15–18 was the harness's own cleanup: `press right` +
   `press enter` on the QA Guard close-veto. A posted arrow does NOT move a Win32 MessageBox
-  selection, so Enter fired the DEFAULT Yes → `close-confirmed` → the rig exited mid-run.
+  selection, so Enter fired the DEFAULT Yes â†’ `close-confirmed` â†’ the rig exited mid-run.
   Bench-side forensics (FormClosing logs `FORMCLOSING reason=… guardChecked=…` /
   `VETO-OPEN` / `VETO-ANSWERED <button>` into qa-bench-errors.log) named it in run 17.
 - Both "key recipes" for a non-default dialog button are MEASURED DEAD ENDS: posted arrow +
@@ -1038,7 +1128,7 @@ unconsented call. The four failures, triaged:
   found"); the scenario's multi-path assert PASSED via the surface-window (w-3935488) and the
   item click landed semantic. Known variance, run after run.
 - `assert:posted-click-moves-nothing` — one double_click envelope reported `cursor_moved:true`
-  because its before/after GetCursorPos bracket caught a 277 px jump at x −1532→−1273 on the
+  because its before/after GetCursorPos bracket caught a 277 px jump at x âˆ’1532â†’âˆ’1273 on the
   LEFT monitor (the bench window is on the primary at [120,120,836,599]), 193 ms before the
   call's completion stamp. Posted `WM_*` messages never call SetCursorPos/mouse_event; every
   other post_message envelope reported `cursor_moved:false`. The movement was the maintainer's
@@ -1058,17 +1148,17 @@ dialog opened exactly once); blocked-parent repeat answers in 0 ms from the memo
 the #32770 Save dialog answers `refs=1 complete=false truncated=true` + the drive-blind hint,
 posted Escape closes it (`status=save-cancelled` observed via the bench label);
 `wait:text` resolves in 1446 ms vs 20 s sleeps; 3 snapshots 557 ms; 6 parallel clicks finish
-in a 2639 ms wall — the 21546/42185 ms lease tails are GONE; restore 205 ms → click 313 ms;
+in a 2639 ms wall — the 21546/42185 ms lease tails are GONE; restore 205 ms â†’ click 313 ms;
 `press escape` on the QA Cancel answers `key_target=dialog_root dialog_window_gone=true`;
 the stopped-series gate refuses input with POLICY_DENIED while reads stay alive; `focus`
 refusal names the headless path; scoped reads 154–333 ms vs 2424 ms desktop-wide; launch
 hands off at 30066 ms and the window is adopted by title poll, then driven by ref.
 
 Live drive (host-mounted lane against a real Store Notepad, all semantic, pointer untouched):
-MenuBar expand → flyout arrives as a PopupHost surface → `Save as` menuitem found in the
+MenuBar expand â†’ flyout arrives as a PopupHost surface â†’ `Save as` menuitem found in the
 popup window and clicked semantic in 524 ms (NO timeout — the battery's 27.6 s was the
-bench's own WinForms modal) → the `Save as` dialog is FULLY readable (refs=15 complete=true;
-Save/Cancel/Encoding refs) → File name set verified → Save clicked → the classic Confirm Save
+bench's own WinForms modal) â†’ the `Save as` dialog is FULLY readable (refs=15 complete=true;
+Save/Cancel/Encoding refs) â†’ File name set verified â†’ Save clicked â†’ the classic Confirm Save
 As prompt appeared and a posted Enter closed it. The final file-on-disk assert is blocked by
 Store Notepad's own confirmation loop/storage virtualization (app-side, not adapter-side);
 the battery covers the #32770 path. Side discovery: classic Notepad no longer exists on this
@@ -1077,13 +1167,13 @@ the WinSxS copy; it exits when run out of its servicing folder and the window la
 foreign pid). The e2e therefore drives the Store Notepad through the launch handoff.
 
 Installed-bytes gate (rule 2 evidence): `pnpm add file:<1.0.15 tarball>` in the Dev AryaCode
-desktop profile → package.json reads 1.0.15 and the installed adapter hashes
+desktop profile â†’ package.json reads 1.0.15 and the installed adapter hashes
 19082496E8739EA2… — identical to the working tree that the battery ran. `pnpm rebuild
 agent-desktop agent-browser` landed the natives (agent-desktop bin carries
 agent-desktop-win32-x64.exe 4,037,120 B; agent-browser resolves its
 @agent-browser/cli-win32-x64-msvc platform package). Raw-stdio probe against the installed
 bytes (13 checks): initialize ok; tools/list exposes 30 tools incl. list_surfaces +
-restore_window; launch handoff 34052 ms → window adopted by title poll; snapshot 21 refs
+restore_window; launch handoff 34052 ms â†’ window adopted by title poll; snapshot 21 refs
 complete=true; find Text Editor; set_value `installed-bytes-drive-42` verified by re-read;
 clear ok; the MSIX caption exposes no Close ref, so the scratch window is left open
 (battery precedent — the shared Store-Notepad host pid must never be killed). Browser lane against the

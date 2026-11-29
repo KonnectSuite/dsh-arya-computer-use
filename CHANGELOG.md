@@ -3,6 +3,30 @@
 All published versions of [Arya Computer Use](https://github.com/KonnectSuite/dsh-arya-computer-use), newest first.
 Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates are the npm publish times.
 
+## 1.0.17 — 2026-11-29
+
+**A posted action that the app ignored is now reported as nothing happening, on every stack tested — FactoryTalk View Studio, Windows Explorer and Studio 5000 Logix Designer.** 1.0.16 made the ladder honest in principle; a real drive showed it still could not tell "the app acted" from "the queue took it" for the one case that matters most: a list/tree/tab item whose whole purpose is to open something. A posted double-click on a FactoryTalk display item came back `delivered_unverified / retry:unsafe` while the display never opened — a success-looking answer for a no-op, and the caller is forbidden to retry it. `select` had the same shape: accepted, item still not selected.
+
+**The adapter now asks the app.** For **activation roles** — `treeitem`, `listitem`, `option`, `documentitem`, `tabitem`, `dataitem` — the posted rung is followed by an observation and classified:
+
+- **verified** — the element's state or selection moved, the window title changed, or a container (window/tab/document/pane) whose name contains the item's name appeared. Both sides of the container set are captured, so an already-open tab cannot pass for a new one. `delivered_verified`, with the evidence in the note.
+- **provable no-op** — none of that, with every probe readable. `ok:false` / `ACTION_FAILED` / `details.kind: posted_no_effect` (or `selection_no_effect` for `select`) / `not_delivered` / `retry:safe`, and with `physical: false` the suggestion names the remedy.
+- **unobservable** — a probe could not be read (a ref that stopped resolving, an unreadable container). The engine's answer is kept, `data.judge` records which probe was readable, and the note names `physical:true` as the recovery.
+
+Measured on the three apps: FactoryTalk View Studio display `ALARMS` headless double-click → `posted_no_effect` in 11 s, where the same call used to answer success; the same display with `physical: true` → `delivered_verified` and the display really opens. Explorer file list (XAML `option` items): headless double-click → `delivered_verified` because the window title changed, which is the navigation it performed; `press` Enter/Down → `posted_no_effect`, where they used to be `delivered_unverified`. Studio 5000 controller-organizer item: headless double-click → `delivered_verified` on the element's state. Roles outside the activation set keep the engine's own answer rather than being called a failure this lane cannot see.
+
+**Consent still gates real input, and a provable no-op escalates in the same call.** With `physical: true`, a posted action that the app provably ignored is followed by the engine's own headed command (`right-click`/`double-click`, `press`, `type`) instead of a second posted attempt; the result is then re-judged, so a real delivery that the app shows is `delivered_verified` too. Without consent nothing physical happens.
+
+**Posted keys name what happened.** A key posted to a control that has no keyboard input at all (no `WS_TABSTOP`, not a dialog box — the helper reads the class and style) now answers `details.kind: posted_ignored` with `details.target_class`, instead of an unverified success. A helper that cannot start at all — the measured case is an `Add-Type` failure when the profile lives under a path this PowerShell cannot compile from — answers `details.kind: posted_input_unavailable` with the reason, instead of the misleading "needs physical input".
+
+**Waits stop burning their whole timeout on a settled question.** `wait` with `event: window-closed` for a window that is already gone, or `event: window-opened` for one that is already open, answers at once with `data.already: true` (measured 1.7 s against a 1500 ms timeout for the genuine wait, immediate for the settled one). Anything the read-only pre-flight cannot settle still goes to the engine unchanged.
+
+**A `surface: "sheet"` read no longer dead-ends on an unfocused modal.** When the engine refuses the sheet read, the adapter retries against the dialog window `list_surfaces` already named and marks the result `data.sheet_fallback`; when no modal is up at all, the refusal says so and points at the window tree instead of leaving the caller to conclude the surface is broken.
+
+**Smaller corrections.** `surface` no longer offers `menubar`, which the engine refuses on Windows (`INVALID_ARGS: not available on this platform`) — a menu-bar command is a `menuitem` in the owner window's tree. An `AMBIGUOUS_TARGET` / `identity_not_unique` refusal now suggests narrowing the read (a `root`, `exact: true`, a longer timeout) rather than re-snapshotting into the same twins. `press` judges its key only when the element this conversation last touched lives in the window the key is aimed at, and skips the judgement for keys that can act outside that element.
+
+**Evidence.** `AGENTS.md` rule 5 and rule 7 state the contract the code now enforces; `skills/arya-desktop/SKILL.md` teaches the activation-role judgement, the three auxiliary verdicts, the settled-wait rule and the sheet fallback; the mock-engine harness runs 59 cases (47 before this release) with the new verdicts covered. The live matrices are recorded in `HANDOFF.md`.
+
 ## 1.0.16 — 2026-11-27
 
 **This release makes the desktop lane judge delivery the way the Vercel engine does — by observing the app, not by trusting a return code.** A full code review of the desktop lane, prompted by a real drive of FactoryTalk View Studio that did not behave as advertised, found that the background posted-input ladder was reporting success for messages the target app had silently ignored. The engine's own interaction reference is explicit: *"The app is observed to judge delivery, not the accessibility return code."* Every fix below restores that contract. The engines are unchanged: `agent-desktop` 1.3.1 and `agent-browser` 0.43.0 stay pinned; this is all adapter and skill.

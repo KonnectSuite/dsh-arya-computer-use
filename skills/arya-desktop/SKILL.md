@@ -168,6 +168,46 @@ the app acted. Judge delivery by observing the app, never by the return code:
 re-read before deciding, `not_delivered`/`retry: safe` means nothing happened and
 you may retry or escalate to `physical: true`.
 
+When the target is an **activation item** — `treeitem`, `listitem`, `option`,
+`documentitem`, `tabitem`, `dataitem`, the roles whose whole purpose is "opening
+something" — the adapter goes further and asks the app itself, then reports what
+it saw:
+
+- the item's own state, its selection, and the window title, read before and
+  after the post;
+- the containers (window/tab/document/pane) whose name contains the item's name,
+  captured on **both** sides so an already-open tab cannot pass for a new one.
+
+If nothing moved, the answer is `ok: false` / `ACTION_FAILED` /
+`details.kind: posted_no_effect` / `not_delivered` / `retry: safe`: **nothing
+landed**, so retry it or pass `physical: true`. If something moved, the answer is
+`delivered_verified` and the note says what. This costs a few extra reads on
+those roles only (a second or two on a large tree); a control that cannot show
+its effect this way keeps the engine's own `delivered_unverified` rather than
+being called a failure this lane cannot see.
+
+Three more verdicts mean the same thing — nothing happened, and you may act
+again:
+
+- `details.kind: selection_no_effect` — `select` was accepted and the item is
+  still not selected. Click it, or pass `physical: true`.
+- `details.kind: posted_ignored` — the control that received the posted key has
+  no keyboard input at all (no tab stop, not a dialog box), named in
+  `details.target_class`. Click the element first so the app focuses it, use a
+  ref action instead, or pass `physical: true`.
+- `details.kind: posted_input_unavailable` — the background input helper could
+  not start. That is an **environment problem, not a refusal**: nothing was
+  posted, and the note names the reason.
+
+**Waits and dialog reads.** A wait whose condition the app has already settled
+answers at once, with `data.already: true` — `window-closed` for a window that is
+already gone, `window-opened` for one that is already open. Do not sit on the
+timeout for either; read the window and continue. A `surface: "sheet"` read that
+the engine refuses (a modal that is not yet the app's focused window) is retried
+against the dialog window `list_surfaces` names, and the result carries
+`data.sheet_fallback`; when no modal is up at all, the refusal says so and the
+window tree — not the sheet — is the read you want.
+
 ## Rules that keep you safe
 
 - **One action, then look.** Do not fire a chain of actions on a stale tree.

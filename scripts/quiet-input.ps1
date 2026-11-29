@@ -54,6 +54,29 @@ public static class AryaQuietInput
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr64(IntPtr h, int nIndex);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong32(IntPtr h, int nIndex);
+    static IntPtr GetWindowLongPtr(IntPtr h, int nIndex)
+    {
+        return IntPtr.Size == 8 ? GetWindowLongPtr64(h, nIndex) : (IntPtr)GetWindowLong32(h, nIndex);
+    }
+    static string ClassOf(IntPtr h)
+    {
+        var cls = new StringBuilder(256);
+        return GetClassName(h, cls, 256) > 0 ? cls.ToString() : "";
+    }
+
+    // Whether a window proc reads keyboard input at all. A control with a tab stop
+    // (an edit, a tree, a list, a button) or a dialog box driving IsDialogMessage
+    // does; a static text, a frame or a bare pane accepts the queue write and drops
+    // it. That distinction is the difference between "may have worked" and "provably
+    // nothing happened", and only the second one can be reported as a safe failure.
+    static bool ListensToKeys(IntPtr h)
+    {
+        if (ClassOf(h) == "#32770") return true;
+        long style = GetWindowLongPtr(h, -16).ToInt64(); // GWL_STYLE
+        return (style & 0x10000L) != 0;                  // WS_TABSTOP
+    }
 
     // DPI awareness. Element bounds come from UIA in physical pixels, so a
     // DPI-unaware helper would get virtualized coordinates back from
@@ -349,6 +372,8 @@ public static class AryaQuietInput
             .Append(",\"extended\":").Append(extended != 0 ? "true" : "false")
             .Append(",\"focus_path\":\"").Append(focusPath).Append('"')
             .Append(",\"char_posted\":").Append(charPosted ? "true" : "false")
+            .Append(",\"target_class\":\"").Append(Clean(ClassOf(target))).Append('"')
+            .Append(",\"listens\":").Append(ListensToKeys(target) ? "true" : "false")
             .Append(",\"target\":{").Append(Describe(target)).Append("}")
             .Append(",\"root\":{").Append(Describe(root)).Append("}");
         AppendState(sb, cursorBefore, cursorAfter, foregroundBefore, foregroundAfter);
@@ -434,6 +459,8 @@ public static class AryaQuietInput
             .Append(",\"chars_posted\":").Append(posted)
             .Append(",\"truncated\":").Append(truncated ? "true" : "false")
             .Append(",\"target_source\":\"").Append(targetSource).Append('"')
+            .Append(",\"target_class\":\"").Append(Clean(ClassOf(target))).Append('"')
+            .Append(",\"listens\":").Append(ListensToKeys(target) ? "true" : "false")
             .Append(",\"target\":{").Append(Describe(target)).Append("}")
             .Append(",\"root\":{").Append(Describe(root)).Append("}");
         AppendState(sb, cursorBefore, cursorAfter, foregroundBefore, foregroundAfter);

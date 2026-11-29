@@ -108,7 +108,7 @@ function shotsDir() {
 }
 
 // Behavior switches live in the host plugin's control file (settings.register
-// 'arya-computer-use' → index.js writes it here). The adapter polls it so
+// 'arya-computer-use' â†’ index.js writes it here). The adapter polls it so
 // changes apply to the next call without restarting the MCP connection.
 const SETTINGS_FILE = join(PLUGIN_DIR, 'control', 'settings.json');
 // The overlay host reads this to frame the app window that is being driven and
@@ -213,7 +213,7 @@ const state = {
 // find a dialog or menu that a window snapshot cannot show; everything else is
 // revealed through `tools {operation:'load'}` and a tools/list_changed
 // notification. The harness re-syncs on that notification
-// (dsh-mcp-client wires listChanged.onChanged → refreshTools).
+// (dsh-mcp-client wires listChanged.onChanged â†’ refreshTools).
 const LAZY_CORE = ['tools', 'snapshot', 'find', 'list_surfaces', 'click'];
 const exposedTools = () => (state.toolPreset === 'lazy'
   ? TOOLS.filter((tool) => LAZY_CORE.includes(tool.name) || state.extraTools.has(tool.name))
@@ -347,6 +347,10 @@ const windowBounds = new Map(); // window id -> {left, top, width, height}
 // this conversation runs at a time, so the blocked-window helpers can ask which
 // window an action targeted without threading ref_id through every stop site.
 let currentRefId = null;
+// The last ref ANY call in this conversation acted on. A tool without a ref
+// argument (press) still has a subject — the element this conversation last
+// touched — and that is what its delivery is judged against.
+let lastTouchedRef = null;
 let windowBoundsAt = 0;
 
 function rememberWindows(data, appFallback) {
@@ -862,6 +866,14 @@ const POSTED_KEYS = new Map([
   ['left', 0x25], ['up', 0x26], ['right', 0x27], ['down', 0x28],
 ]);
 
+// The quiet helper is a PowerShell script that compiles a tiny C# shim on first
+// use. When that compilation or the interpreter itself is blocked (a redirected
+// LOCALAPPDATA on a path the CLR refuses to load assemblies from, an execution
+// policy, a profile the account cannot write), the helper reports a startup error
+// and posts nothing. That is a broken channel and must be reported as such —
+// "this needs physical input" would be a lie about a refusal that never happened.
+const HELPER_FAILURE = /Add-Type|Could not load file or assembly|HRESULT|0x80131515|is not recognized|Access is denied|UnauthorizedAccess|Cannot find path/i;
+
 async function postedKey(combo, windowId) {
   const raw = String(combo ?? '').trim();
   const key = raw.toLowerCase();
@@ -877,11 +889,33 @@ async function postedKey(combo, windowId) {
   const hwnd = windowHandle(windowId ?? state.windowId);
   if (!hwnd) return { envelope: null, reason: 'no window handle for this target: pass window_id, or snapshot the window first' };
   const report = await runQuietPointer({ mode: 'key', hwnd, vk });
-  if (!report || report.ok !== true) return { envelope: null, reason: report?.error || 'posted key failed' };
+  if (!report || report.ok !== true) {
+    const why = String(report?.error ?? '');
+    // A helper that could not even start (Add-Type failed, PowerShell blocked by
+    // policy) is a broken channel, not a refusal: naming it is the only honest
+    // answer, and it must never be dressed up as "this needs physical input".
+    if (HELPER_FAILURE.test(why)) return { envelope: null, reason: why, helperFailed: true };
+    return { envelope: null, reason: why || 'posted key failed' };
+  }
   // Where the key actually landed: 'dialog_root' means the dialog box itself, which is
   // the only window whose message loop turns Escape/Enter into Cancel/OK (see
   // KeyTargetOf in scripts/quiet-input.ps1); 'thread_focus' is the focused control.
   const aim = report.focus_path ?? null;
+  // A control that takes no keyboard input cannot be acting on this key. When the
+  // helper proves that (no tab stop, not a dialog box) the post is a provable
+  // nothing-happened, which is a SAFE failure — the opposite of the
+  // delivered_unverified/retry:unsafe trap that taught the model to post the same
+  // key over and over (the audited session did exactly that, eight times).
+  const listened = report.listens === true || aim === 'dialog_root';
+  if (report.listens === false && aim !== 'dialog_root') {
+    return {
+      envelope: null,
+      ignored: {
+        evidence: `the control that received it is ${report.target_class ? `class ${report.target_class}` : 'not a keyboard control'} with no tab stop and is not a dialog box, so it has no keyboard input to act on`,
+        target_class: report.target_class ?? null,
+      },
+    };
+  }
   // A dialog dismissal is cheap to confirm — the window is either still in the window
   // list or it is not, which is one ~50-105 ms list read and no tree read. Confirming
   // it turns "delivered_unverified, retry unsafe" into a fact, and that is exactly what
@@ -907,6 +941,8 @@ async function postedKey(combo, windowId) {
         combo: key,
         mechanism: 'post_message',
         key_target: aim,
+        target_class: report.target_class ?? null,
+        listens: listened,
         steps: [{ label: 'PostMessage.WM_KEYDOWN+WM_KEYUP', mechanism: 'background_synthetic', outcome: 'succeeded', verified: dismissed === true }],
         disposition: dismissed === true ? { delivery: 'delivered_verified', retry: 'unsafe' } : { delivery: 'delivered_unverified', retry: 'unsafe' },
         pointer: { cursor_moved: report.cursor_moved === true, foreground_changed: report.foreground_changed === true },
@@ -1023,7 +1059,11 @@ async function postedPointer(command, refId, mode) {
   const hwnd = windowHandle(refRecord(refId)?.windowId ?? state.windowId);
   if (!hwnd) return { envelope: null, reason: 'no window handle for this ref: take a fresh snapshot so the adapter knows its window' };
   const report = await runQuietPointer({ mode, hwnd, x: point.x, y: point.y });
-  if (!report || report.ok !== true) return { envelope: null, reason: report?.error || 'posted click failed' };
+  if (!report || report.ok !== true) {
+    const why = String(report?.error ?? '');
+    if (HELPER_FAILURE.test(why)) return { envelope: null, reason: why, helperFailed: true };
+    return { envelope: null, reason: why || 'posted click failed' };
+  }
   return {
     envelope: {
       version: '2.6',
@@ -1088,6 +1128,269 @@ function newKeys(after, before) {
   const added = [];
   for (const k of after) if (!before.has(k)) added.push(k);
   return added;
+}
+
+/* ------------------------------------------------- judging a delivered action */
+// A posted WM_* message only proves the queue took it, so delivery has to be
+// judged by looking at the app. Where that evidence lives differs per stack and
+// per control, which is why this is measured rather than assumed:
+//   - FTView (WPF/Win32): activating a display leaves the window title untouched
+//     and adds a child window/tab named after the item;
+//   - Explorer (XAML): navigating a folder changes ONLY the window title;
+//   - a XAML list marks the activated item selected.
+// Every probe below is a UIA role/state or a window title — never a window class,
+// framework name or PID — so the same rules hold for all three.
+const ACTIVATION_ROLES = new Set(['treeitem', 'listitem', 'option', 'documentitem', 'tabitem', 'dataitem']);
+// Roles that mean "a surface opened or was entered", as opposed to another copy
+// of the same kind of item (a second treeitem is not proof that anything opened).
+const CONTAINER_ROLES = new Set(['window', 'tab', 'document', 'pane']);
+
+// Only an item whose activation has a defining effect is judged this way. A
+// generic button's effect is whatever the app made it, so calling that effect
+// "absent" would be a false negative — those keep the engine's unverified answer.
+function probeTarget(refId) {
+  const record = refId ? refRecord(refId) : null;
+  if (!record) return null;
+  return ACTIVATION_ROLES.has(String(record.role ?? '').toLowerCase()) ? record : null;
+}
+
+async function elementProbe(refId, record) {
+  const probe = { states: undefined, selected: undefined, title: undefined, containers: undefined, stale: false, windowId: record?.windowId || state.windowId || null };
+  try {
+    const st = await runCli(['get', refId, '--property', 'states']);
+    const parsed = parseEnvelope(st);
+    if (parsed?.ok === true) probe.states = parsed.data?.value ?? parsed.data?.result ?? null;
+    // A ref that no longer resolves is not a control that exposes nothing: the
+    // tree moved under it. That is a change this probe cannot attribute, and it
+    // must never be reported as "nothing happened".
+    if (parsed?.ok !== true && /STALE_REF|stale/i.test(`${parsed?.error?.code ?? ''} ${parsed?.error?.details?.kind ?? ''}`)) probe.stale = true;
+    const se = await runCli(['is', refId, '--property', 'selected']);
+    const parsedSel = parseEnvelope(se);
+    if (parsedSel?.ok === true) probe.selected = parsedSel.data?.value ?? parsedSel.data?.result ?? null;
+    if (parsedSel?.ok !== true && /STALE_REF|stale/i.test(`${parsedSel?.error?.code ?? ''} ${parsedSel?.error?.details?.kind ?? ''}`)) probe.stale = true;
+  } catch { /* an unreadable probe is not evidence of anything */ }
+  try {
+    const envelope = parseEnvelope(await runCli(['list-windows']));
+    if (envelope?.ok === true && probe.windowId) {
+      for (const w of windowList(envelope.data)) {
+        if (!w?.id) continue;
+        rememberWindow(w);
+        if (String(w.id) === String(probe.windowId)) probe.title = typeof w.title === 'string' ? w.title : null;
+      }
+    }
+  } catch { /* same: unreadable is not proof of no effect */ }
+  // The named-container set is captured on BOTH probes so only a container that
+  // appeared can count. Asking "is there a tab named MAIN?" answers yes for a tab
+  // that was already open, which would turn a posted no-op into a false success —
+  // measured on FactoryTalk View, where an open MAIN display sits in the tree.
+  const containers = await namedContainersRead(record);
+  probe.containers = containers?.keys ?? null;
+  probe.containers_error = containers?.error ?? null;
+  return probe;
+}
+
+// A probe field that could not be read at all is `undefined`; a field the engine
+// read successfully may legitimately be null/[] — the difference matters, because
+// only successfully-read fields can prove that nothing changed.
+function observedChanges(before, after) {
+  const changed = [];
+  if (!before || !after) return changed;
+  if (before.states !== undefined && after.states !== undefined && JSON.stringify(before.states) !== JSON.stringify(after.states)) changed.push('state');
+  if (before.selected !== undefined && after.selected !== undefined && before.selected !== after.selected) changed.push('selection');
+  if (before.title !== undefined && after.title !== undefined && before.title !== after.title) changed.push('title');
+  return changed;
+}
+
+function probeReadAny(before, after) {
+  return [before, after].some((p) => p && (p.states !== undefined || p.selected !== undefined || p.title !== undefined))
+    && [before, after].every((p) => p);
+}
+
+// The last resort when no cheap probe moved: did the app surface something NAMED
+// after the item? Matching the app's own label is the only correlation a Win32
+// tree, a WinForms tree and a XAML list share, and it is what a person would look
+// at ("did the MAIN display open?").
+async function namedContainersRead(record) {
+  const windowId = record?.windowId || state.windowId || null;
+  if (!windowId || !record?.name || record.name.length < 3) return { keys: [], error: null };
+  // runCli answers the child's raw {code, stdout, stderr}; the envelope is a
+  // separate parse step (every other call site wraps it, and forgetting that here
+  // made every container read "fail").
+  const envelope = parseEnvelope(await runCli(['find', ...flagArgs([
+    ['--window-id', windowId],
+    ['--name', record.name],
+    ['--limit', 25],
+    ['--timeout-ms', actionBudgetMs({}, null)],
+  ])]));
+  if (envelope?.ok !== true) {
+    return { keys: null, error: `${envelope?.error?.code ?? 'ERROR'}: ${envelope?.error?.message ?? 'the container read failed'}` };
+  }
+  const matches = envelope.data?.matches ?? envelope.data?.match ?? [];
+  const keys = [];
+  for (const match of Array.isArray(matches) ? matches : [matches]) {
+    const role = String(match?.role ?? '').toLowerCase();
+    const name = String(match?.name ?? '');
+    if (!CONTAINER_ROLES.has(role)) continue;
+    if (!name.toLowerCase().includes(record.name.toLowerCase())) continue;
+    keys.push(`${role}:${name}`);
+  }
+  return { keys, error: null };
+}
+
+// What the probe actually read, for an unobservable verdict: the difference
+// between "the app did nothing" and "this lane could not read it" has to be
+// visible to the caller.
+function probeDetail(before, after) {
+  const field = (probe, key) => (probe && probe[key] !== undefined ? 'read' : 'unreadable');
+  return {
+    before: { states: field(before, 'states'), selected: field(before, 'selected'), title: field(before, 'title'), containers: Array.isArray(before?.containers) ? before.containers.length : 'unreadable', containers_error: before?.containers_error ?? null },
+    after: { states: field(after, 'states'), selected: field(after, 'selected'), title: field(after, 'title'), containers: Array.isArray(after?.containers) ? after.containers.length : 'unreadable', containers_error: after?.containers_error ?? null, stale: after?.stale === true },
+  };
+}
+
+// Returns {verified, evidence, unobservable}. `unobservable` means this control
+// exposes nothing to judge by, so the honest answer stays the engine's
+// delivered_unverified -- never a claim of failure.
+async function judgeActivation(refId, record, before) {
+  const after = await elementProbe(refId, record);
+  const changed = observedChanges(before, after);
+  if (changed.length > 0) return { verified: true, evidence: `the app changed (${changed.join(', ')})` };
+  if (after?.stale === true && before?.stale !== true) {
+    return { unobservable: true, evidence: 'the element no longer resolves after the post, so the tree changed but the effect cannot be attributed to this action', detail: probeDetail(before, after) };
+  }
+  if (Array.isArray(before?.containers) && Array.isArray(after?.containers)) {
+    const fresh = after.containers.filter((key) => !before.containers.includes(key));
+    if (fresh.length > 0) {
+      const [role, ...rest] = fresh[0].split(':');
+      return { verified: true, evidence: `a new ${role} named "${rest.join(':')}" appeared` };
+    }
+    if (!probeReadAny(before, after)) return { unobservable: true, evidence: 'this control exposes no readable state, selection or window title', detail: probeDetail(before, after) };
+    return { verified: false, evidence: 'the element state, its selection and the window title are unchanged, and nothing new named after it appeared' };
+  }
+  // Without a readable container set, absence is unproven: say so instead of
+  // claiming a failure the probe cannot see.
+  return { unobservable: true, evidence: 'this control exposes no readable state, selection or window title, and its containers could not be read', detail: probeDetail(before, after) };
+}
+
+// The end of a posted rung: turn "the queue took the message" into a verdict
+// about the app. Observed effect -> delivered_verified; nothing readable -> the
+// engine's unverified answer plus what to re-read; provably nothing -> an honest
+// not_delivered/retry:safe, delivered for real in the same call when consent is
+// present. `deliverPhysical(name, args)` is the caller's own physical rung, so the
+// escalation stays the one that action already implements.
+async function finishPosted({ envelope, name, args, refId, target, before, what, fallbackFrom, settledNote, known, deliverPhysical }) {
+  if (envelope?.ok !== true) return envelope;
+  // Only an activation item has a defining effect to judge; everything else keeps
+  // the engine's own delivered_unverified answer untouched.
+  if (!target || !before) return envelope;
+  const verdict = await judgeActivation(refId, target, before);
+  if (verdict.verified) {
+    const verified = markPostedVerified(envelope, `The background ${what} was posted and the app shows it landed: ${verdict.evidence}.`);
+    if (fallbackFrom) verified.data.fallback_from = fallbackFrom;
+    return verified;
+  }
+  if (verdict.unobservable) {
+    // Nothing readable changed, which is not the same as nothing happening: keep
+    // the engine's answer, but name the one recovery the caller has.
+    const recovery = physicalAllowed(args)
+      ? ''
+      : ' Pass physical:true on this call so the adapter stops posting and uses real input.';
+    envelope.data.note = `${settledNote ?? `The ${what} was posted.`} ${verdict.evidence} — re-read the element or the window before acting on it again.${recovery}`;
+    if (verdict.detail) envelope.data.judge = verdict.detail;
+    if (fallbackFrom) envelope.data.fallback_from = fallbackFrom;
+    return envelope;
+  }
+  if (physicalAllowed(args)) {
+    const real = await deliverPhysical(name, args);
+    if (real?.ok === true) {
+      real.data.fallback_from = fallbackFrom ?? { kind: 'posted_no_effect', evidence: verdict.evidence };
+      real.data.note = `The background ${what} was posted and the app showed no effect (${verdict.evidence}), so physical input on your request delivered it through the engine's headed path.`;
+      // The real delivery answers "delivered_unverified" too when the engine
+      // cannot read a postcondition; the app was already being watched, so say so
+      // when it shows the effect.
+      const confirmed = await judgeActivation(refId, target, before);
+      if (confirmed.verified) {
+        real.data.note = `${real.data.note} The app shows it landed: ${confirmed.evidence}.`;
+        markPostedVerified(real, real.data.note);
+      }
+      return real;
+    }
+    if (deliveryUncertain(real)) return attachDialogHint(stopForUncertain(real, name), await dialogHint(known));
+  }
+  const refusal = postedNoEffect(name, what, verdict.evidence);
+  if (fallbackFrom) refusal.error.details.semantic_refusal = fallbackFrom;
+  return refusal;
+}
+
+// `select` fails differently: the engine's own call can answer ok/"unverified"
+// and still select nothing (a control with no SelectionItemPattern accepts the
+// call and ignores it). The item's selected state is the defining effect, so the
+// same activation judge decides it — and a provable miss is retryable.
+function selectionNoEffect(refId, evidence) {
+  return {
+    version: '2.6',
+    ok: false,
+    command: 'select',
+    error: {
+      code: 'ACTION_FAILED',
+      message: `The engine's select returned without verification and the app shows the item was not selected: ${evidence}. A control that exposes no SelectionItem pattern accepts the call and selects nothing.`,
+      suggestion: 'Nothing landed, so this is safe to retry. click the item instead (that ladder posts a background click and judges the result), or pass physical:true to deliver a real click; then re-read the element to confirm.',
+      details: { kind: 'selection_no_effect', ref: refId, evidence },
+      disposition: { delivery: 'not_delivered', retry: 'safe' },
+    },
+  };
+}
+
+async function finishSelection(envelope, args, target, before, known) {
+  if (envelope?.ok !== true) return envelope;
+  if (envelope.data?.disposition?.delivery === 'delivered_verified') return envelope;
+  if (!target || !before) return envelope;
+  const verdict = await judgeActivation(args.ref_id, target, before);
+  if (verdict.verified) return markPostedVerified(envelope, `The selection was observed: ${verdict.evidence}.`);
+  if (verdict.unobservable) return envelope;
+  if (physicalAllowed(args)) {
+    const real = await physicalPointer('click', args.ref_id);
+    if (real?.ok === true) {
+      real.data.note = `The semantic select selected nothing (${verdict.evidence}), so a real pointer click on your request delivered the selection.`;
+      return real;
+    }
+    if (deliveryUncertain(real)) return attachDialogHint(stopForUncertain(real, 'select'), await dialogHint(known));
+  }
+  return selectionNoEffect(args.ref_id, verdict.evidence);
+}
+
+// A key press deserves the same judgement: a posted Enter/Escape/Tab — and a
+// headless engine press — can be accepted and land nowhere. `press` carries no
+// ref, so the subject is the element this conversation last touched.
+async function finishKey({ envelope, args, target, before, refId, known, retryHeaded, key }) {
+  if (envelope?.ok !== true) return envelope;
+  if (envelope.data?.disposition?.delivery === 'delivered_verified') return envelope;
+  if (!target || !before) return envelope;
+  // Only a navigation/activation key has its whole effect inside the control that
+  // was last touched: an arrow or Tab moves a list/tree selection, Enter activates
+  // it. A letter or a chord can act anywhere in the app (an undo, a shortcut, a
+  // global accelerator), so "the touched item did not change" would be a false
+  // negative there and could invite a duplicate retry — those stay unverified.
+  if (key != null && !DIALOG_NAV_KEYS.has(String(key))) {
+    envelope.data = { ...(envelope.data ?? {}), judge_skipped: 'this key can act outside the last touched element, so its effect cannot be judged by that element alone' };
+    return envelope;
+  }
+  const verdict = await judgeActivation(refId, target, before);
+  if (verdict.verified) return markPostedVerified(envelope, `The key was delivered and the app shows it landed: ${verdict.evidence}.`);
+  if (verdict.unobservable) {
+    envelope.data.note = `${envelope.data.note ? `${envelope.data.note} ` : ''}The key could not be judged: ${verdict.evidence}. Re-read the window before pressing again.`;
+    return envelope;
+  }
+  if (retryHeaded) {
+    const headed = await retryHeaded();
+    if (headed?.ok === true) {
+      return withMechanism(headed, 'physical_synthetic', [], 'Physical input on your request: the headless press showed no effect in the app, so the engine brought the target window forward and synthesized the keystroke.');
+    }
+    if (deliveryUncertain(headed)) return attachDialogHint(stopForUncertain(headed, 'key press'), await dialogHint(known));
+  }
+  const noEffect = postedNoEffect('press', 'key press', verdict.evidence);
+  noEffect.hint = 'The key was delivered and the app shows no reaction to it. This judge is only applied when the last touched element is a list/tree item, so re-read that item: if its selection and the window title are unchanged, the key did not act on it. A key that only moves focus inside a control this lane cannot read looks the same — click the item instead, or pass physical:true under consent so the real keyboard is used.';
+  return attachDialogHint(noEffect, await dialogHint(known));
 }
 
 // The engine's OWN right-click / double-click commands resolve the element's
@@ -1667,7 +1970,7 @@ const int = { type: 'integer' };
 // "sheet" and an open menu is a "menu": both are separate from the window tree,
 // which is why a window snapshot of an app with a dialog open looks frozen.
 const SURFACE_VALUES = ['window', 'focused', 'sheet', 'menu', 'start-menu', 'taskbar', 'system-tray', 'system-tray-overflow', 'action-center', 'notification-center'];
-const surface = { type: 'string', enum: SURFACE_VALUES, description: 'Read that surface instead of the window: sheet = the app modal dialog, menu = an OPEN menu, plus the shell surfaces. An app-scoped read, never a window_id one. There is no "menubar" surface on Windows (the engine refuses it): a menu-bar command is part of the OWNER window tree — find it by name (role menuitem) and click that ref.' };
+const surface = { type: 'string', enum: SURFACE_VALUES, description: 'Read that surface instead of the window: sheet = the app modal dialog, menu = an OPEN menu, plus the shell surfaces. An app-scoped read, never a window_id one. A "sheet" read the engine refuses (an unfocused modal) is retried against the dialog window list_surfaces names and the result carries data.sheet_fallback; when no modal is up the refusal says so. There is no "menubar" surface on Windows (the engine refuses it): a menu-bar command is part of the OWNER window tree — find it by name (role menuitem) and click that ref.' };
 const waitFor = { type: 'string', description: 'role:text locator to wait for in the same call (e.g. "button:OK"), instead of snapshot-poll-snapshot. --root cannot combine with it.' };
 const waitForGone = { type: 'string', description: 'role:text locator that must DISAPPEAR within the deadline — the headless way to confirm a dialog or busy overlay closed.' };
 const waitTimeout = { type: 'integer', description: 'Deadline for wait_for/wait_for_gone in ms (engine default 30000).' };
@@ -1689,7 +1992,7 @@ const TOOLS = [
     { app: str, window_id: str, name: str, role: str, text: str, value: str, native_id: str, description: str, first: bool, last: bool, nth: int, limit: int, count: bool, exact: bool, root: str, timeout_ms: int, surface, wait_for: waitFor, wait_for_gone: waitForGone, wait_timeout: waitTimeout }),
   tool('get', 'Read one control: property text|value|title|bounds|role|states.', { ref_id: str, property: str }),
   tool('is', 'Check one control: visible|enabled|checked|focused|expanded|selected.', { ref_id: str, property: str }),
-  tool('click', 'Press a control with no pixels: the engine tries InvokePattern, then LegacyIAccessible. When both are refused the adapter retries the ref\u2019s own patterns (select/toggle/expand/collapse) and then posts a background WM_* click to the control window, so the user\u2019s pointer and foreground are untouched. That ladder runs in order and a failure names the rung that failed: when the posted click is the rung that failed, the app ignores background input and only physical:true with the user\u2019s consent can drive it \u2014 the error says which. One exception stops the ladder outright: if the engine reports the outcome as UNCERTAIN (error.disposition.retry unsafe \u2014 the handler may already have run, the usual case being a button that opens a modal dialog) nothing is re-delivered, because repeating it would duplicate the effect; read the state instead. A posted click only proves the queue took it, not that the app acted: re-read the control, and if nothing changed call again with physical:true. Verify by re-snapshot.', { ref_id: str, timeout_ms: int, physical: bool }),
+  tool('click', 'Press a control with no pixels: the engine tries InvokePattern, then LegacyIAccessible. When both are refused the adapter retries the ref\u2019s own patterns (select/toggle/expand/collapse) and then posts a background WM_* click to the control window, so the user\u2019s pointer and foreground are untouched. That ladder runs in order and a failure names the rung that failed: when the posted click is the rung that failed, the app ignores background input and only physical:true with the user\u2019s consent can drive it \u2014 the error says which. One exception stops the ladder outright: if the engine reports the outcome as UNCERTAIN (error.disposition.retry unsafe \u2014 the handler may already have run, the usual case being a button that opens a modal dialog) nothing is re-delivered, because repeating it would duplicate the effect; read the state instead. A posted click only proves the queue took it, not that the app acted: re-read the control, and if nothing changed call again with physical:true. On a list/tree/tab/option item the adapter judges the posted click against the app itself - its state, its selection, the window title and the containers named after it - so a provable no-op comes back ok:false ACTION_FAILED details.kind posted_no_effect with retry:safe (nothing landed, retry or pass physical:true) instead of a success-looking delivered_unverified. Verify by re-snapshot.', { ref_id: str, timeout_ms: int, physical: bool }),
   tool('focus', 'Focus a control through UIA SetFocus. On Windows SetFocus takes the desktop foreground window, so it is physical by nature and runs only with physical:true. For text entry prefer set_value, which focuses the field itself; to press a control use click.', { ref_id: str, timeout_ms: int, physical: bool }),
   tool('double_click', 'Double-click a control. Default is a background posted double-click (WM_LBUTTONDBLCLK) at the element centre: no pointer movement, no foreground change. The adapter then checks whether a new window or surface appeared: if so the result is delivered_verified; if nothing is observable, re-read the control to confirm the effect. With physical:true a posted click that produced no observable effect (or could not be posted at all) escalates in the SAME call to the engine\u2019s own headed double-click, which resolves the element\u2019s clickable point internally \u2014 so it delivers even on WinUI/XAML controls that expose no live bounding rectangle \u2014 and brings the window forward; without consent it reports not_delivered. Verify by re-snapshot.', { ref_id: str, timeout_ms: int, physical: bool }),
   tool('right_click', 'Open a control\u2019s context menu. Default is a background posted right-click at the element centre: no pointer movement, no foreground change. The adapter then checks list_surfaces for a new menu: if one appeared the result is delivered_verified; if not, with physical:true it escalates in the SAME call to the engine\u2019s own headed right-click (which resolves the clickable point internally, so it works even on WinUI/XAML controls with no live bounding rectangle), and without consent it reports not_delivered. The menu is a separate surface: after this, look for it with list_surfaces or snapshot/find surface "menu" \u2014 a window snapshot will not show it (a WinUI context menu appears as a "PopupHost" window).', { ref_id: str, timeout_ms: int, physical: bool }),
@@ -1697,20 +2000,20 @@ const TOOLS = [
   tool('collapse', 'Collapse an expander or tree item via ExpandCollapsePattern (no pixels).', { ref_id: str, timeout_ms: int }),
   tool('toggle', 'Flip a checkbox or toggle button via TogglePattern. Prefer it over click: it reports the resulting state, and click on a checked control can be refused.', { ref_id: str, timeout_ms: int }),
   tool('set_value', 'Set a control value via UIA SetValue (no keystrokes, no pointer movement). This is the headless text path — use it first for any text entry. Some edits reject it — only then use type.', { ref_id: str, value: str, timeout_ms: int }),
-  tool('select', 'Choose an option in a list, dropdown, tab strip or radio group through SelectionItemPattern (no pixels): pass the option text as value. This is the headless way to pick a choice without clicking it.', { ref_id: str, value: str, timeout_ms: int }, ['ref_id', 'value']),
+  tool('select', 'Choose an option in a list, dropdown, tab strip or radio group through SelectionItemPattern (no pixels): pass the option text as value. This is the headless way to pick a choice without clicking it. The adapter then reads the item back: a call the app accepted but that left the item unselected answers ok:false ACTION_FAILED details.kind selection_no_effect with retry:safe, so click the item or pass physical:true rather than assuming the selection took.', { ref_id: str, value: str, timeout_ms: int }, ['ref_id', 'value']),
   tool('check', 'Set a checkbox or switch to checked through TogglePattern. Idempotent and no pixels; prefer it over click when the state is known.', { ref_id: str, timeout_ms: int }),
   tool('uncheck', 'Set a checkbox or switch to unchecked through TogglePattern. Idempotent and no pixels.', { ref_id: str, timeout_ms: int }),
   tool('clear', 'Clear a control value to an empty string through UIA ValuePattern (no keystrokes, no pointer movement).', { ref_id: str, timeout_ms: int }),
   tool('scroll_to', 'Scroll an element into view through ScrollItemPattern (no pixels). Use it before acting on a row that is out of view.', { ref_id: str, timeout_ms: int }),
   tool('focus_window', 'Bring a window to the front. Takes the desktop foreground, so it runs only with physical:true. Usually unnecessary: a window behind another window stays readable and clickable in the background.', { window_id: str, app: str, title: str, physical: bool }),
-  tool('type', 'Type text into a text target. The adapter delivers it quietly first: the UIA value pattern on the ref (a value write - it REPLACES the value and fires no key events), then posted WM_CHAR characters to the control hit-tested from this ref\'s own live rectangle, confirmed by reading the value back. If the read-back shows the posted characters did NOT land (a XAML/WinUI/Electron control ignores WM_CHAR), with physical:true it escalates to real keystrokes in the SAME call; without consent it reports not_delivered — use set_value or pass physical:true. Keystroke synthesis is physical: it needs the window frontmost and moves the pointer, so it is the LAST rung and runs only with physical:true - consent unlocks it, it does not skip the quiet rungs. With consent the adapter raises the window with focus-window, it never clicks anything.', { ref_id: str, text: str, interval_ms: int, timeout_ms: int, physical: bool }),
-  tool('press', 'Send a key chord (e.g. ctrl+s) or one key (e.g. enter, escape, a, 7) to an app/window. The window id is inferred from the window this conversation last touched when several instances share one app name. Headless first: the engine presses to the foreground queue, which fails closed for a non-frontmost app. With physical:true (or the conversation headed latch) the adapter then brings the window forward and synthesizes a real keystroke — the ONLY way a modifier chord reaches a background window. Without consent a plain key falls back to a background WM_KEYDOWN/WM_KEYUP post (mechanism post_message; a bare letter posts unshifted, so a capital arrives lower-case) and a modifier chord reports not_delivered. A posted key only proves the queue took it: re-read the app to confirm the effect; if nothing changed, pass physical:true. Never blind-repeat an unsafe delivery.', { combo: str, app: str, window_id: str, force: bool, physical: bool }),
+  tool('type', 'Type text into a text target. The adapter delivers it quietly first: the UIA value pattern on the ref (a value write - it REPLACES the value and fires no key events), then posted WM_CHAR characters to the control hit-tested from this ref\'s own live rectangle, confirmed by reading the value back. If the read-back shows the posted characters did NOT land (a XAML/WinUI/Electron control ignores WM_CHAR), with physical:true it escalates to real keystrokes in the SAME call; without consent it reports not_delivered — use set_value or pass physical:true. Keystroke synthesis is physical: it needs the window frontmost and moves the pointer, so it is the LAST rung and runs only with physical:true - consent unlocks it, it does not skip the quiet rungs. With consent the adapter raises the window with focus-window, it never clicks anything. details.kind posted_input_unavailable means the background helper could not start (an environment problem, not a refusal).', { ref_id: str, text: str, interval_ms: int, timeout_ms: int, physical: bool }),
+  tool('press', 'Send a key chord (e.g. ctrl+s) or one key (e.g. enter, escape, a, 7) to an app/window. The window id is inferred from the window this conversation last touched when several instances share one app name. Headless first: the engine presses to the foreground queue, which fails closed for a non-frontmost app. With physical:true (or the conversation headed latch) the adapter then brings the window forward and synthesizes a real keystroke — the ONLY way a modifier chord reaches a background window. Without consent a plain key falls back to a background WM_KEYDOWN/WM_KEYUP post (mechanism post_message; a bare letter posts unshifted, so a capital arrives lower-case) and a modifier chord reports not_delivered. A posted key only proves the queue took it: re-read the app to confirm the effect; if nothing changed, pass physical:true. Never blind-repeat an unsafe delivery. When the control that received the posted key has no keyboard input at all (no tab stop and not a dialog box) the adapter says so: error.details.kind posted_ignored, retry:safe, with the class it posted to - click the element first so the app focuses it, or pass physical:true.', { combo: str, app: str, window_id: str, force: bool, physical: bool }),
   tool('scroll', 'Scroll a scrollable control: direction up|down|left|right, amount in lines.', { ref_id: str, direction: str, amount: int, timeout_ms: int }),
   tool('list_windows', 'List top-level windows (ids, titles, pids, responsiveness). A dialog that appeared since your last action shows up here: a modal dialog disables its owner window, so stop reading the parent — read the dialog itself with snapshot/find surface "sheet" and click a ref from that tree. The window_id is what press, restore_window and screenshot take; a find by that window_id does NOT answer while the modal owns the UI thread (measured: locator_transient_incomplete).', { app: str, timeout_ms: int }),
   tool('list_surfaces', 'Per-process surface inventory: which windows, focused windows, modal sheets and open menus each app has, with menu item counts. This is how you find a dialog or menu a window snapshot cannot show — then read it with snapshot/find using surface "sheet" or "menu". A surface that has already closed answers WINDOW_NOT_FOUND, which is confirmation, not a bug.', { app: str, timeout_ms: int }),
   tool('restore_window', 'Restore a minimized window so it has a tree to read. A background window is still readable and clickable, but a minimized one is not, so restore it first. No pointer movement and no foreground change.', { window_id: str, app: str }),
   tool('launch', 'Start an app. Bare names resolve only under System32; otherwise pass the absolute exe path. It attaches to a running instance by default; several instances of one name is AMBIGUOUS_TARGET with no pid flag, so drive the instance through its window_id instead of launching again.', { app: str, args: { type: 'array', items: str }, cwd: str, activate: bool, timeout_ms: int }),
-  tool('wait', 'Pause (ms) or wait for a condition before acting: window/app/text/element. Prefer a condition over a blind pause — ms waits are the slowest way to look impatient. event window-opened|window-closed|app-launched|app-terminated|focus-changed|surface-appeared|surface-dismissed needs no id and catches dialogs and menus; menu/menu_closed wait for an open/closed menu; notification waits for a toast. A text wait can answer AMBIGUOUS_TARGET when several windows of the app qualify: narrow it with app, or use event instead. Measured: a text wait sees a CHANGED value only ~2s into the wait, so timeout_ms under 4000 usually misses a change that just happened — to confirm an action landed, read the control (find with its name, or get property value) instead of waiting for text.', { ms: int, app: str, window: str, window_id: str, element: str, text: str, timeout_ms: int, event: { type: 'string', enum: ['window-opened', 'window-closed', 'app-launched', 'app-terminated', 'focus-changed', 'surface-appeared', 'surface-dismissed'], description: 'Baseline-diff event: it detects a surface that appears or disappears during the wait without needing its id.' }, menu: str, menu_closed: str, notification: str, predicate: { type: 'string', enum: ['exists', 'enabled', 'visible', 'actionable', 'value'], description: 'Condition on element (a qualified ref), used with value/action.' }, value: str, count: int, action: str }),
+  tool('wait', 'Pause (ms) or wait for a condition before acting: window/app/text/element. Prefer a condition over a blind pause — ms waits are the slowest way to look impatient. event window-opened|window-closed|app-launched|app-terminated|focus-changed|surface-appeared|surface-dismissed needs no id and catches dialogs and menus; menu/menu_closed wait for an open/closed menu; notification waits for a toast. An already-settled wait answers immediately instead of sitting on the timeout: window-closed for a window that is already gone, window-opened for one that is already open (data.already=true). A text wait can answer AMBIGUOUS_TARGET when several windows of the app qualify: narrow it with app, or use event instead. Measured: a text wait sees a CHANGED value only ~2s into the wait, so timeout_ms under 4000 usually misses a change that just happened — to confirm an action landed, read the control (find with its name, or get property value) instead of waiting for text.', { ms: int, app: str, window: str, window_id: str, element: str, text: str, timeout_ms: int, event: { type: 'string', enum: ['window-opened', 'window-closed', 'app-launched', 'app-terminated', 'focus-changed', 'surface-appeared', 'surface-dismissed'], description: 'Baseline-diff event: it detects a surface that appears or disappears during the wait without needing its id.' }, menu: str, menu_closed: str, notification: str, predicate: { type: 'string', enum: ['exists', 'enabled', 'visible', 'actionable', 'value'], description: 'Condition on element (a qualified ref), used with value/action.' }, value: str, count: int, action: str }),
   tool('screenshot', 'Capture a window/screen PNG to a file; returns the file path. Use for visual evidence only — trees are the primary signal. Pass exactly one target: screen wins over window_id, window_id wins over app.', { app: str, window_id: str, screen: int }),
   tool('ocr', 'Read text from a screenshot via Windows OCR (for canvas/games/no-a11y-tree UIs). Returns lines with SCREEN coordinates (not refs). query filters lines. Pass exactly one target: screen wins over window_id, window_id wins over app.', { app: str, window_id: str, screen: int, query: str }),
   tool('batch', `Run 1-${MAX_BATCH} planned actions on one target; stops on first error, then observes once. Each step: {action, arguments}. Native single-process actions (fast path): snapshot,find,get,is,set_value,press,scroll,scroll_to,select,check,uncheck,clear,expand,collapse,toggle,wait. click,type,focus,double_click,right_click,screenshot,ocr run step by step so each can pick its own delivery.`, { commands_json: str, stop_on_error: bool, timeout_ms: int }, ['commands_json']),
@@ -1787,6 +2090,7 @@ async function callTool(name, args = {}) {
 
 async function dispatchTool(name, args = {}) {
   currentRefId = typeof args?.ref_id === 'string' && args.ref_id.trim() ? args.ref_id : null;
+  if (currentRefId) lastTouchedRef = currentRefId;
   if (INPUT_TOOLS.has(name)) {
     const stopped = stoppedSeriesMessage();
     if (stopped) return stoppedResult(name, stopped);
@@ -1847,13 +2151,17 @@ async function dispatchTool(name, args = {}) {
         await ensureSession();
         const surface = args.surface ?? null;
         const scope = observeScope(args, { surface });
-        const envelope = parseEnvelope(await runCli(['snapshot', ...flagArgs([
-          ['--app', scope.app], ['--window-id', scope.window_id], ['--compact', args.compact],
+        const snapshotArgv = (windowId) => ['snapshot', ...flagArgs([
+          ['--app', windowId ? undefined : scope.app], ['--window-id', windowId ?? scope.window_id], ['--compact', args.compact],
           ['--skeleton', args.skeleton], ['--interactive-only', args.interactive_only],
           ['--max-depth', args.max_depth], ['--root', args.root], ['--timeout-ms', observationTimeout(args, surface)],
-          ['--surface', surface], ['-w', args.wait_for], ['--wait-for-gone', args.wait_for_gone],
+          ['--surface', windowId ? undefined : surface], ['-w', args.wait_for], ['--wait-for-gone', args.wait_for_gone],
           ['--wait-timeout', args.wait_timeout],
-        ])]));
+        ])];
+        let envelope = parseEnvelope(await runCli(snapshotArgv(null)));
+        if (surface === 'sheet') {
+          envelope = await sheetFallbackRead(envelope, scope.app ?? appOfWindow(scope.window_id), snapshotArgv) ?? envelope;
+        }
         // The refs' advertised patterns are what a refused click retries under,
         // so the tree is indexed here rather than re-read per action.
         if (envelope.ok === true) {
@@ -1892,16 +2200,20 @@ async function dispatchTool(name, args = {}) {
         const positional = args.first === true || args.last === true
           || (args.nth !== undefined && args.nth !== null && args.nth !== '');
         const limit = positional || args.count === true ? undefined : args.limit;
-        const envelope = parseEnvelope(await runCli(['find', ...flagArgs([
-          ['--app', scope.app], ['--window-id', scope.window_id], ['--name', args.name],
+        const findArgv = (windowId) => ['find', ...flagArgs([
+          ['--app', windowId ? undefined : scope.app], ['--window-id', windowId ?? scope.window_id], ['--name', args.name],
           ['--role', args.role], ['--text', args.text], ['--value', args.value],
           ['--native-id', args.native_id], ['--description', args.description],
           ['--first', args.first], ['--last', args.last], ['--nth', args.nth],
           ['--limit', limit], ['--count', args.count], ['--exact', args.exact],
           ['--root', args.root], ['--timeout-ms', observationTimeout(args, surface)],
-          ['--surface', surface], ['-w', args.wait_for], ['--wait-for-gone', args.wait_for_gone],
+          ['--surface', windowId ? undefined : surface], ['-w', args.wait_for], ['--wait-for-gone', args.wait_for_gone],
           ['--wait-timeout', args.wait_timeout],
-        ])]));
+        ])];
+        let envelope = parseEnvelope(await runCli(findArgv(null)));
+        if (surface === 'sheet') {
+          envelope = await sheetFallbackRead(envelope, scope.app ?? appOfWindow(scope.window_id), findArgv) ?? envelope;
+        }
         if (envelope.ok === true) {
           annotateObservation(envelope, scope);
           // A find match names its window only by title (path[0] = window:<title>),
@@ -1981,6 +2293,8 @@ async function dispatchTool(name, args = {}) {
             return withMechanism(alternative.envelope, alternative.mechanism, alternative.attempted, `The semantic click was refused (${primary.error?.code ?? 'failed'}); the same control answered ${alternative.mechanism} instead.`, fallbackFrom);
           }
         }
+        const target = probeTarget(args.ref_id);
+        const before = target ? await elementProbe(args.ref_id, target) : null;
         const posted = await postedPointer('click', args.ref_id, 'click');
         if (posted.envelope) {
           postedClicks.set(String(args.ref_id), Date.now());
@@ -1988,7 +2302,11 @@ async function dispatchTool(name, args = {}) {
           if (leaseHeld) {
             posted.envelope.data.note = 'The engine could not take the desktop interaction lease (another action holds it), so the click was posted to the control window instead: the adapter never moved the pointer or raised the window. The app can still take focus itself while it handles the message, so read data.pointer.foreground_changed.';
           }
-          return posted.envelope;
+          return await finishPosted({
+            envelope: posted.envelope, name: 'click', args, refId: args.ref_id, target, before, what: 'click',
+            fallbackFrom, settledNote: leaseHeld ? posted.envelope.data.note : undefined, known,
+            deliverPhysical: (n, a) => physicalPointer(n, a.ref_id),
+          });
         }
         if (leaseHeld) {
           alternative = await trySemanticAlternatives(args.ref_id, actionBudgetMs(args, args.ref_id));
@@ -2012,8 +2330,10 @@ async function dispatchTool(name, args = {}) {
       return enqueue(async () => {
         await ensureSession();
         const known = new Set(windowBounds.keys());
+        const target = probeTarget(args.ref_id);
+        const before = target ? await elementProbe(args.ref_id, target) : null;
         const envelope = await engineAction(['select', args.ref_id, String(args.value ?? ''), ...flagArgs([['--timeout-ms', actionBudgetMs(args, args.ref_id)]])]);
-        if (envelope.ok === true) return envelope;
+        if (envelope.ok === true) return await finishSelection(envelope, args, target, before, known);
         // The same two stops as the click ladder, before anything is re-delivered.
         if (deliveryUncertain(envelope)) {
           return attachDialogHint(stopForUncertain(envelope, 'select'), await dialogHint(known));
@@ -2033,8 +2353,12 @@ async function dispatchTool(name, args = {}) {
           if (posted.envelope) {
             postedClicks.set(String(args.ref_id), Date.now());
             posted.envelope.data.fallback_from = refusalSummary(envelope);
-            posted.envelope.data.note = "The engine's select was refused (no SelectionItem pattern on this control), so the item was clicked in the background instead: no pointer movement and no foreground change. Verify the selection by re-reading the item's states.";
-            return posted.envelope;
+            posted.envelope.data.note = "The engine's select was refused (no SelectionItem pattern on this control), so the item was clicked in the background instead: no pointer movement and no foreground change.";
+            return await finishPosted({
+              envelope: posted.envelope, name: 'select', args, refId: args.ref_id, target, before, what: 'background click',
+              fallbackFrom: refusalSummary(envelope), settledNote: posted.envelope.data.note, known,
+              deliverPhysical: (n, a) => physicalPointer(n, a.ref_id),
+            });
           }
           envelope.hint = `select was refused and a background click could not run either: ${posted.reason}.`;
         }
@@ -2071,12 +2395,20 @@ async function dispatchTool(name, args = {}) {
         // eight times in the exported session and the model had no way around
         // it).
         if (PATTERN_CLICK_FALLBACK.has(name)) {
+          // Same judgement as the click ladder: the posted click is only a
+          // delivery if the app shows it (an expander's state is the proof).
+          const target = probeTarget(args.ref_id);
+          const before = target ? await elementProbe(args.ref_id, target) : null;
           const posted = await postedPointer('click', args.ref_id, 'click');
           if (posted.envelope) {
             postedClicks.set(String(args.ref_id), Date.now());
             posted.envelope.data.fallback_from = refusalSummary(envelope);
-            posted.envelope.data.note = `The engine's ${name} was refused (${envelope.error?.code ?? 'failed'}), so the control was clicked in the background instead: no pointer movement and no foreground change. Verify by re-reading.`;
-            return posted.envelope;
+            posted.envelope.data.note = `The engine's ${name} was refused (${envelope.error?.code ?? 'failed'}), so the control was clicked in the background instead: no pointer movement and no foreground change.`;
+            return await finishPosted({
+              envelope: posted.envelope, name, args, refId: args.ref_id, target, before, what: 'click',
+              fallbackFrom: refusalSummary(envelope), settledNote: posted.envelope.data.note, known,
+              deliverPhysical: (n, a) => physicalPointer(n, a.ref_id),
+            });
           }
           envelope.hint = `${name} was refused and a background click could not run either: ${posted.reason}.`;
         }
@@ -2113,6 +2445,12 @@ async function dispatchTool(name, args = {}) {
         // the app, not to trust the queue-accept return code.
         const beforeMenus = name === 'right_click' && app ? await menuSurfaceIds(app) : null;
         const beforeSurfaces = name === 'double_click' && app ? await surfaceIds(app) : null;
+        // The element's own evidence, captured before the message is posted: a
+        // double-click that enters edit mode or selects in place opens nothing, so
+        // neither a new window nor a new surface would show it — but the item's
+        // state, its selection or the window title does.
+        const target = probeTarget(args.ref_id);
+        const beforeProbe = target ? await elementProbe(args.ref_id, target) : null;
         // Windows has no headless double-click or right-click in the engine, so
         // the posted background message is the first delivery: the user's cursor and
         // foreground stay exactly where they left them. A real click runs only
@@ -2162,12 +2500,16 @@ async function dispatchTool(name, args = {}) {
               return markPostedVerified(posted.envelope, `Background double-click: WM_LBUTTONDBLCLK went to the control under the element and something opened (${opened.join(', ')}), so the double-click registered. The pointer never moved. Read the new window/surface to continue.`);
             }
           }
-          // The effect is varied (edit mode, selection, launch) or the app is unknown,
-          // so it is not cheaply provable: report unverified honestly and name the
-          // recovery, never a blind physical escalation. A repeat call on this ref
-          // with consent (postedRecently) goes straight to the real pointer.
-          posted.envelope.data.note = `Background ${what}: WM_* messages went to the control under the element, so the pointer never moved and the window was never raised. The effect was not observed (a ${what} can enter edit mode or change selection without opening anything). Re-read the control to confirm; if nothing changed, call again with physical:true so the adapter uses the real pointer, or act on a control that exposes a semantic action.`;
-          return posted.envelope;
+          // The effect was not a new window or surface: judge the activation signal —
+// the element's state, its selection, the window title, then a container named
+// after the item. Nothing readable at all means the honest answer stays
+// unverified; a control that read cleanly and still shows nothing is a
+// no-effect, which is safe to retry and escalates with consent.
+          posted.envelope.data.note = `Background ${what}: WM_* messages went to the control under the element, so the pointer never moved and the window was never raised. A ${what} can enter edit mode or change selection without opening anything, so the app was asked directly. A posted message only proves the queue took it: re-read the control, and if nothing changed call again with physical:true so the adapter uses real input.`;
+          return await finishPosted({
+            envelope: posted.envelope, name, args, refId: args.ref_id, target, before: beforeProbe, what, known,
+            settledNote: posted.envelope.data.note, deliverPhysical: physicalClick,
+          });
         }
         if (physicalAllowed(args)) {
           const physical = await physicalClick(name, args);
@@ -2243,6 +2585,7 @@ async function dispatchTool(name, args = {}) {
         }
         const known = new Set(windowBounds.keys());
         const attempts = [];
+        let helperFailure = null;
         const record = refRecord(args.ref_id);
         const actions = record?.actions;
         // Rung 1: the UIA value pattern. It names the control this ref identifies,
@@ -2319,8 +2662,27 @@ async function dispatchTool(name, args = {}) {
             }
             // Consent present: fall through to the headed keystroke path below.
           } else {
-            attempts.push(`posted text: ${report?.error ?? 'failed'}`);
+            const why = String(report?.error ?? 'posted text failed');
+            attempts.push(`posted text: ${why}`);
+            if (HELPER_FAILURE.test(why)) helperFailure = why;
           }
+        }
+        if (helperFailure && !physicalAllowed(args)) {
+          // The channel is broken, not the app: never dress this up as "needs
+          // physical input", which reads as a policy refusal that never happened.
+          const broken = {
+            version: '2.6',
+            ok: false,
+            command: 'type',
+            error: {
+              code: 'ADAPTER_CHILD_FAILURE',
+              message: `The background input helper could not start, so no characters were posted: ${helperFailure}`,
+              suggestion: 'This is an environment problem, not a refusal to deliver: the helper compiles a small C# shim with Add-Type on first use, and it failed. Fix the helper (for example point LOCALAPPDATA at a path the CLR can load assemblies from), use set_value where the control exposes a value pattern, or pass physical:true to synthesize real keystrokes in the meantime.',
+              details: { kind: 'posted_input_unavailable', reason: helperFailure, headless_attempts: attempts },
+              disposition: { delivery: 'not_delivered', retry: 'safe' },
+            },
+          };
+          return attachDialogHint(broken, await dialogHint(known));
         }
         if (!physicalAllowed(args)) {
           const refused = physicalRefusal('type', 'Keystroke synthesis');
@@ -2369,10 +2731,26 @@ async function dispatchTool(name, args = {}) {
           ['--window-id', args.window_id ?? windowIdForApp(args.app)],
           ['--force', args.force],
         ])];
+        // The subject of a key press is the element this conversation last
+        // touched; only an item whose activation has a defining effect is judged.
+        // A ref from ANOTHER window is not that subject: judging it would read a
+        // control the key never reached, so the judge stands down instead.
+        const aimedWindow = args.window_id ?? windowIdForApp(args.app) ?? state.windowId ?? null;
+        const targetWindow = lastTouchedRef ? refRecord(lastTouchedRef)?.windowId ?? null : null;
+        const sameWindow = !aimedWindow || !targetWindow || String(aimedWindow) === String(targetWindow);
+        const target = sameWindow ? probeTarget(lastTouchedRef) : null;
+        const beforeProbe = target ? await elementProbe(lastTouchedRef, target) : null;
+        const headed = () => engineAction(argv, { headed: true, retries: 1 });
         // Headless first: the engine posts the key to the app's process without
         // taking the foreground, which works when that window already has focus.
         const envelope = await engineAction(argv, { retries: 1 });
-        if (envelope.ok === true) return await confirmKeyOnDialog(envelope, args);
+        if (envelope.ok === true) {
+          const confirmed = await confirmKeyOnDialog(envelope, args);
+          return await finishKey({
+            envelope: confirmed, args, target, before: beforeProbe, refId: lastTouchedRef, known,
+            retryHeaded: physicalAllowed(args) ? headed : null, key: args.combo,
+          });
+        }
         // The engine could not confirm the key's effect but says the outcome is
         // uncertain: a posted Enter/Escape would then be a second key press —
         // in a dialog that means a second default-button activation.
@@ -2390,22 +2768,39 @@ async function dispatchTool(name, args = {}) {
         // always dead-ended at "this combo is not a plain key". Physical stays the
         // LAST rung — the headless engine call above was tried first (AGENTS rule 7).
         if (physicalAllowed(args)) {
-          const headed = await engineAction(argv, { headed: true, retries: 1 });
-          if (headed.ok === true) {
-            const confirmed = await confirmKeyOnDialog(headed, args);
+          const headedAttempt = await headed();
+          if (headedAttempt.ok === true) {
+            const confirmed = await confirmKeyOnDialog(headedAttempt, args);
             return withMechanism(confirmed, 'physical_synthetic', [refusalSummary(envelope)].filter(Boolean), 'Physical input on your request: the headless engine could not aim the key, so the engine brought the target window forward and synthesized the keystroke. Real keyboard state was used, so modifier chords work.');
           }
-          if (deliveryUncertain(headed)) return stopForUncertain(headed, 'key press');
-          if (disabledTarget(headed)) return await stopForDisabled(headed, 'the key press', known);
+          if (deliveryUncertain(headedAttempt)) return stopForUncertain(headedAttempt, 'key press');
+          if (disabledTarget(headedAttempt)) return await stopForDisabled(headedAttempt, 'the key press', known);
           // The headed delivery refused too: fall through to the posted plain-key
           // path and, failing that, an honest refusal naming what blocked it.
         }
         // Headless plain-key posting: a window's own dialog loop routes
         // Enter/Escape/Tab to its default button with no synthesized keystroke.
         const posted = await postedKey(args.combo, args.window_id ?? state.windowId);
+        if (posted.ignored) {
+          // Provable: the control that received the key has no keyboard input.
+          const ignoredEnvelope = postedNoEffect('press', 'key press', posted.ignored.evidence);
+          ignoredEnvelope.error.details.kind = 'posted_ignored';
+          ignoredEnvelope.error.details.target_class = posted.ignored.target_class ?? null;
+          ignoredEnvelope.hint = 'Nothing that can act on a keystroke received it. Click the element first so the app puts focus there, use a ref action instead of a key (a list or tree item: click it), or pass physical:true on this call so the engine brings the window forward and a real keystroke is synthesized.';
+          ignoredEnvelope.error.suggestion = ignoredEnvelope.hint;
+          return await finishKey({
+            envelope: ignoredEnvelope, args, target, before: beforeProbe, refId: lastTouchedRef, known, retryHeaded: null, key: args.combo,
+          });
+        }
         if (posted.envelope) {
           posted.envelope.data.fallback_from = refusalSummary(envelope);
-          return posted.envelope;
+          return await finishKey({
+            envelope: posted.envelope, args, target, before: beforeProbe, refId: lastTouchedRef, known, retryHeaded: null, key: args.combo,
+          });
+        }
+        if (posted.helperFailed) {
+          envelope.hint = `The background input helper could not start, so no key was posted: ${posted.reason}. This is an environment problem, not a refusal — the engine's headed path (pass physical:true) is the way through until the helper runs again.`;
+          return attachDialogHint(envelope, await dialogHint(known));
         }
         // A modifier chord cannot be posted (it needs real modifier state) and the
         // headless engine refused: name the headed remedy instead of dead-ending.
@@ -2458,13 +2853,17 @@ async function dispatchTool(name, args = {}) {
       return enqueue(async () => parseEnvelope(await runCli(argv)));
     }
     case 'wait':
-      return enqueue(async () => parseEnvelope(await runCli(['wait', ...(args.ms === undefined || args.ms === null ? [] : [String(args.ms)]), ...flagArgs([
-        ['--app', args.app], ['--window', args.window], ['--window-id', args.window_id],
-        ['--element', args.element], ['--text', args.text], ['--timeout', args.timeout_ms],
-        ['--event', args.event], ['--menu', args.menu], ['--menu-closed', args.menu_closed],
-        ['--notification', args.notification], ['--predicate', args.predicate], ['--value', args.value],
-        ['--count', args.count], ['--action', args.action],
-      ])])));
+      return enqueue(async () => {
+        const settled = await waitPreflight(args);
+        if (settled) return settled;
+        return parseEnvelope(await runCli(['wait', ...(args.ms === undefined || args.ms === null ? [] : [String(args.ms)]), ...flagArgs([
+          ['--app', args.app], ['--window', args.window], ['--window-id', args.window_id],
+          ['--element', args.element], ['--text', args.text], ['--timeout', args.timeout_ms],
+          ['--event', args.event], ['--menu', args.menu], ['--menu-closed', args.menu_closed],
+          ['--notification', args.notification], ['--predicate', args.predicate], ['--value', args.value],
+          ['--count', args.count], ['--action', args.action],
+        ])]));
+      });
     case 'screenshot':
       return enqueue(async () => {
         await ensureSession();
@@ -2651,6 +3050,68 @@ function summarizeEnvelope(envelope) {
   return `${envelope?.error?.code || 'ERROR'}: ${String(envelope?.error?.message || '').slice(0, 200)}`;
 }
 
+// A `surface: "sheet"` read that comes back refused or empty is retried against
+// the dialog window the surfaces read already named. A modal that is not yet its
+// app's focused window answers WINDOW_NOT_FOUND (or an empty parent tree) and
+// repeating the same surface cannot fix that — but the surfaces read names the
+// dialog's own window, and that window IS readable directly.
+async function sheetFallbackRead(envelope, app, run) {
+  const matches = Array.isArray(envelope?.data?.matches) ? envelope.data.matches : null;
+  const empty = envelope?.ok === true && (envelope.data?.ref_count === 0 || (matches !== null && matches.length === 0));
+  if (envelope?.ok === true && !empty) return null;
+  const surfaces = app ? await surfacesNow(app) : [];
+  const dialog = surfaces.find((s) => /sheet|dialog|modal/i.test(`${s.type} ${s.title}`)) ?? null;
+  if (!dialog?.id) {
+    // No modal is up at all: "sheet" has nothing to read, and the refusal should
+    // say that instead of leaving the caller to conclude the surface is broken.
+    if (envelope?.ok !== true) {
+      envelope.hint = `${envelope.hint ? `${envelope.hint} ` : ''}No modal sheet is up for this app, and list_surfaces names no dialog to read instead: read the window tree (no surface, or a window_id), and after a click that opens a dialog call list_surfaces to learn that dialog's window_id.`;
+    }
+    return null;
+  }
+  const retried = parseEnvelope(await runCli(run(dialog.id)));
+  if (retried.ok !== true) return null;
+  retried.data.sheet_fallback = { window_id: dialog.id, title: dialog.title ?? null };
+  retried.hint = `surface "sheet" did not answer for this app, so the dialog window ${dialog.id} that list_surfaces named was read directly.${retried.hint ? ` ${retried.hint}` : ''}`;
+  return retried;
+}
+
+// A wait asks about state the app may already have settled: the engine sits on its
+// whole timeout for a window that closed a minute ago. One read-only check answers
+// it now; anything the check cannot settle falls through to the engine unchanged.
+async function waitPreflight(args) {
+  const event = String(args?.event ?? '');
+  if (event !== 'window-closed' && event !== 'window-opened') return null;
+  if (!args.app && !args.window && !args.window_id) return null;
+  const windows = await listWindowsNow(args.app, observationTimeout(args, null));
+  const wanted = args.window_id ? String(args.window_id) : null;
+  const needle = args.window ? String(args.window).toLowerCase() : null;
+  const matched = (windows ?? []).filter((w) => (wanted
+    ? String(w.id) === wanted
+    : needle ? String(w.title ?? '').toLowerCase().includes(needle) : true));
+  if (event === 'window-closed' && matched.length === 0) {
+    return {
+      ok: true, command: 'wait',
+      data: {
+        event, matched: false, already: true,
+
+        note: 'Nothing of that description was open, so the wait is already satisfied: there is no window left to close.',
+      },
+    };
+  }
+  if (event === 'window-opened' && matched.length > 0) {
+    return {
+      ok: true, command: 'wait',
+      data: {
+        event, matched: true, already: true, windows: matched.length,
+
+        note: 'That window was already open, so the wait is already satisfied — read it now instead of waiting for it to appear.',
+      },
+    };
+  }
+  return null;
+}
+
 async function runOcr(args) {
   const scope = shotScope(args);
   const file = join(shotsDir(), `ocr-${Date.now()}.png`);
@@ -2712,12 +3173,12 @@ const INSTRUCTIONS = [
   'A read of a blocked window can also fail SILENTLY: snapshot/find answer ok with nothing in them. The adapter then names the other window in data.blocking_windows and says so in data.observation_note - an empty read there is not a missing control, it is a blinded one, and the fix is to read the NAMED window. If nothing is named, the name or role you searched for is genuinely absent: report that, do not re-read at a bigger budget and do not poll with screenshots.',
   'Some dialogs expose no tree at all (a snapshot comes back with ref_count near 1 and complete:false, and find times out as locator_transient_incomplete) — a common file picker is one. Do not burn more budget re-reading it: drive it blind with set_value on its edit by ref where one exists, or press {combo:"escape"} / {combo:"enter"} on the dialog\'s own window_id. Measured: the key is posted to the dialog box itself, so enter fires its default button and closes it, and escape lands only on a box that HAS a Cancel button (a YesNo box ignores it, as it ignores a physical Escape). Where the dialog does answer a read, the surface "sheet" tree names its buttons and a click is exact.',
   'Nothing you do moves the user\'s pointer or takes their foreground unless you pass physical:true or arm tools {operation:"headed"}. Read and act while they keep working.',
-  'click never falls back to a physical click on its own: it tries the control\'s own patterns, then a posted background click (no cursor movement, no foreground change). The result names the mechanism in data.mechanism and pointer. A posted click only proves the queue took it, not that the app acted: re-read the control, and if nothing changed call again with physical:true (the user\'s explicit agreement on that one call). A refusal names the rung that failed.',
+  'click never falls back to a physical click on its own: it tries the control\'s own patterns, then a posted background click (no cursor movement, no foreground change). The result names the mechanism in data.mechanism and pointer. A posted click only proves the queue took it, not that the app acted: re-read the control, and if nothing changed call again with physical:true (the user\'s explicit agreement on that one call). A refusal names the rung that failed. A posted click on a list/tree/tab/option item that provably changed nothing comes back ACTION_FAILED details.kind posted_no_effect with retry:safe - nothing landed, so retry it or pass physical:true.',
   'Never pass physical:true to recover from a refused pattern, a STALE_REF, an AMBIGUOUS_TARGET or a timeout — those are not delivery problems, and physical input cannot fix them. Fix the ref, the scope, or the deadline.',
-  'Prefer the exact semantic tool when the control advertises it: select (options/tabs/list items), check/uncheck (checkboxes, switches), toggle, expand/collapse, clear, scroll_to. These are idempotent and never touch the pointer. When expand/collapse/toggle is refused, the adapter posts a background click for you.',
-  'set_value is the headless text path (UIA value pattern, pointer stays put). type is delivered quietly too: the adapter first writes the value pattern on the ref, then posts the characters as WM_CHAR to the control hit-tested from the live rectangle of that ref and reads the value back. If the read-back shows the characters did NOT land (a XAML/WinUI/Electron control ignores WM_CHAR), with consent it synthesizes keystrokes in the same call; without consent it reports not_delivered — use set_value or pass physical:true. Never pass physical:true for text on the first try - the quiet rungs are tried for you and data.mechanism says which one landed.',
-  'double_click and right_click arrive as posted background messages by default; the adapter then checks for the effect (a new menu surface for right_click, a new window/surface for double_click) and reports delivered_verified when it sees one. With physical:true a posted click with no observable effect escalates to a real click in the SAME call; without consent it reports not_delivered.',
-  'press tries the engine headless first (foreground queue, which fails closed for a non-frontmost app). With physical:true it brings the window forward and synthesizes a real keystroke — the ONLY way a modifier chord reaches a background window. Without consent a plain key posts in the background (WM_KEYDOWN/WM_KEYUP) and a modifier chord reports not_delivered. A posted key only proves the queue took it: re-read to confirm the effect; if nothing changed, pass physical:true.',
+  'Prefer the exact semantic tool when the control advertises it: select (options/tabs/list items), check/uncheck (checkboxes, switches), toggle, expand/collapse, clear, scroll_to. These are idempotent and never touch the pointer. When expand/collapse/toggle is refused, the adapter posts a background click for you. A select that answers success but leaves the item unselected comes back ACTION_FAILED details.kind selection_no_effect with retry:safe: the item is still there, so click it or pass physical:true.',
+  'set_value is the headless text path (UIA value pattern, pointer stays put). type is delivered quietly too: the adapter first writes the value pattern on the ref, then posts the characters as WM_CHAR to the control hit-tested from the live rectangle of that ref and reads the value back. If the read-back shows the characters did NOT land (a XAML/WinUI/Electron control ignores WM_CHAR), with consent it synthesizes keystrokes in the same call; without consent it reports not_delivered — use set_value or pass physical:true. Never pass physical:true for text on the first try - the quiet rungs are tried for you and data.mechanism says which one landed. details.kind posted_input_unavailable means the background helper could not start at all: that is an environment problem, not a refusal, and set_value or physical:true is the way forward.',
+  'double_click and right_click arrive as posted background messages by default; the adapter then checks for the effect (a new menu surface for right_click, a new window/surface for double_click) and reports delivered_verified when it sees one. With physical:true a posted click with no observable effect escalates to a real click in the SAME call; without consent it reports not_delivered. On an activation item (tree/list/tab/option) the adapter also judges the posted click against the app itself and answers ACTION_FAILED posted_no_effect when it provably changed nothing.',
+  'press tries the engine headless first (foreground queue, which fails closed for a non-frontmost app). With physical:true it brings the window forward and synthesizes a real keystroke — the ONLY way a modifier chord reaches a background window. Without consent a plain key posts in the background (WM_KEYDOWN/WM_KEYUP) and a modifier chord reports not_delivered. A posted key only proves the queue took it: re-read to confirm the effect; if nothing changed, pass physical:true. details.kind posted_ignored means the control that received the key cannot act on it (no tab stop and not a dialog box): click the element first so the app focuses it, use a ref action instead, or pass physical:true.',
   'focus and focus_window are physical by nature (they change the desktop foreground), so they need physical:true. Do not raise a window to click it: refs work on background windows. A minimized window has no readable tree — restore_window first.',
   'Wait for a condition, never for a wall clock: wait {event:"window-opened"|"surface-appeared"} catches a dialog or menu without knowing its id, wait {text}/{menu}/{menu_closed} waits for tree state, and snapshot/find take wait_for/wait_for_gone in the same call. Measured: a text wait sees a value that JUST changed only after ~2s, so give it timeout_ms >= 4000 or confirm the change by reading the control (find with its name, get property value) — a text wait under 2s is a coin flip that usually fails. Polling screenshot or list_windows is the symptom of a surface you have not read.',
   'tools {operation:"headed",on:true} arms every physical path in this conversation for five minutes; per-call physical:true is the narrower choice. session_end clears it.',
@@ -2728,6 +3189,8 @@ const INSTRUCTIONS = [
   'This host must run elevated (Administrator); lease_directory_untrusted means restart AryaCode as Administrator.',
   'Esc (or the stop shortcut) stops the series: input tools then return COMPUTER_USE_STOPPED_BY_USER for this turn. Reads still work; do not retry input until a new user turn.',
   'Destructive actions (delete, send, pay, close unsaved) require user confirmation first.',
+  'A wait whose condition is already settled answers at once with data.already true (window-closed for a window that is gone, window-opened for one that is open): do not sit on its timeout - read the window and continue.',
+  'A surface "sheet" read the engine refuses (a modal that is not yet its app\'s focused window) is retried against the dialog window list_surfaces names and carries data.sheet_fallback; when no modal is up the refusal says so, and the window tree is the read you want.',
   'No accessibility tree (games/canvas): ocr reads the pixels for text; there is no coordinate click path, and physical input still needs the user\'s consent.',
 ].join('\n');
 
