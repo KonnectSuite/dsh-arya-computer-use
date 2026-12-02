@@ -1,9 +1,15 @@
 {
   "name": "@aryacode/dsh-plugin-arya-computer-use",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "description": "Computer use for DSH/AryaCode: agent-desktop UIA engine, agent-browser web lane, takeover UI with a ghost cursor",
   "license": "MIT",
   "type": "module",
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "verify:package": "node scripts/verify-package.mjs",
+    "verify:index": "node scripts/verify-market-index.mjs",
+    "release": "node scripts/release-git.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -38,7 +44,8 @@
     "icon.svg",
     "LICENSE",
     "NOTICE.md",
-    "docs/PLAN.md"
+    "docs/PLAN.md",
+    "docs/preview.png"
   ],
   "engines": {
     "node": ">=22",

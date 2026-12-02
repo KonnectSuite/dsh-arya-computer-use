@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![npm](https://img.shields.io/npm/v/@aryacode/dsh-plugin-arya-computer-use)](https://www.npmjs.com/package/@aryacode/dsh-plugin-arya-computer-use)
+[![GitHub release](https://img.shields.io/github/v/release/KonnectSuite/dsh-arya-computer-use)](https://github.com/KonnectSuite/dsh-arya-computer-use/releases)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 
@@ -33,7 +33,7 @@ in the overlay by default, and the name is a setting.
   not the tool, sets the latency.
 
 Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-computer-use/releases) ·
-[CHANGELOG.md](CHANGELOG.md) · npm package `@aryacode/dsh-plugin-arya-computer-use`.
+[CHANGELOG.md](CHANGELOG.md) · source `github:KonnectSuite/dsh-arya-computer-use`.
 
 ## Requirements
 
@@ -56,29 +56,38 @@ Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-computer-us
    `https://cdn.jsdelivr.net/gh/KonnectSuite/dsh-arya-computer-use@latest/index.json`
 2. Install **Arya Computer Use** from the list, then restart AryaCode.
 
-The published package is `@aryacode/dsh-plugin-arya-computer-use` (npm, public). Everything it
-needs ships in the tarball: the desktop adapter, the browser launcher, the takeover overlay
-sources and the skill. The two MCP lanes are mounted **in-process** by `index.js`
-(`ctx.plugin(<bridge>, …)`), so there are no absolute paths in the bundle patch and no `npx`
-child process — an install works the same on any machine.
+The distributed artifact is this repository at a release tag (`v1.0.19`), installed as a pinned
+git commit — there is no npm publish step. Everything it needs ships from the repo: the desktop
+adapter, the browser launcher, the takeover overlay sources and the skill. The two MCP lanes are
+mounted **in-process** by `index.js` (`ctx.plugin(<bridge>, …)`), so there are no absolute paths in
+the bundle patch and no `npx` child process — an install works the same on any machine.
 
-The plugin manager blocks dependency build scripts by default. Only **agent-desktop** needs one
-approved: its postinstall fetches the native binaries. **agent-browser** 0.45.0 delivers its native
-as an *optional platform package* (`@agent-browser/cli-win32-x64-msvc` and friends) — a plain
-dependency install, no script run — and the launcher resolves it wherever npm or pnpm put it. A
-blocked or partial engine install is repaired at start-up; the status route reports the outcome
-under `mcp.engines`, and **Settings → Computer Use → Status** shows which resolution mode each
-lane actually got.
+A git install is a normal `pnpm` dependency of the profile: it needs `git`, access to GitHub, and
+access to the npm registry for the two engine dependencies. The plugin manager blocks dependency
+build scripts by default. Only **agent-desktop** needs one approved: its postinstall fetches the
+native binaries. **agent-browser** 0.45.0 delivers its native as an *optional platform package*
+(`@agent-browser/cli-win32-x64-msvc` and friends) — a plain dependency install, no script run —
+and the launcher resolves it wherever npm or pnpm put it. A blocked or partial engine install is
+repaired at start-up; the status route reports the outcome under `mcp.engines`, and
+**Settings → Computer Use → Status** shows which resolution mode each lane actually got.
 
-### From npm
+### From GitHub
 
-`@aryacode/dsh-plugin-arya-computer-use` — install it into your AryaCode profile with the plugin
-manager, or pin it in the profile's `package.json`.
+Point the plugin manager at a tag:
+
+```
+github:KonnectSuite/dsh-arya-computer-use#v1.0.19
+```
+
+The full repository URL
+(`https://github.com/KonnectSuite/dsh-arya-computer-use#v1.0.19`) works too, and the market card
+installs the same pinned commit. The generic **Update** action only understands registry installs,
+so update from the market card (or remove and reinstall) when a new tag ships.
 
 ### From a checkout (development)
 
 `plugin_manager` → `install_bundle` pointing at this directory. The bundle patch is a single row
-(`arya-computer-use`); the MCP lanes still mount in-process, so a checkout install and a registry
+(`arya-computer-use`); the MCP lanes still mount in-process, so a checkout install and a tag
 install behave identically.
 
 ## Where it appears
@@ -234,7 +243,7 @@ All four planned phases have shipped.
 | 2 | Takeover UI: window rim + banner + Esc kill, configurable ghost cursor, settings page, chat step rows, driver lock, English UI | ✅ built + verified live |
 | 2.1 | Clicks that never touch your mouse: semantic rung, the control's own action, then a background posted click; `select`/`check`/`uncheck`/`clear`/`scroll_to`/`focus_window` added; physical input behind an explicit opt-in; launch argv fixed | ✅ verified on a 21-step live matrix 2026-11-14 |
 | 3 | Web lane (`arya_browser` row), sign-in profiles, attach-to-your-Chrome | ✅ shipped 1.0.0 |
-| 4 | Lazy preset, notifications/clipboard/trace, npm publish | ✅ shipped 1.0.0 |
+| 4 | Lazy preset, notifications/clipboard/trace, first public release | ✅ shipped 1.0.0 |
 
 Full plan: [docs/PLAN.md](docs/PLAN.md). Release history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -253,7 +262,7 @@ mcp/quiet-input.mjs   driver for the background posted click (no cursor, no fore
 scripts/quiet-input.ps1  posted WM_* click helper; elevated, caches its compiled DLL
 scripts/windows-takeover.cs  window rim + banner + progress + ghost cursor + global Esc
 scripts/ocr.ps1       WinRT OCR helper
-scripts/sync-market-index.mjs  rebuild index.json from npm's publish times
+scripts/sync-market-index.mjs  rebuild index.json from git release tags
 skills/arya-desktop/  observe-act loop guide
 locale/ icon.svg      Plugin Manager display metadata
 docs/PLAN.md          complete v1 plan
@@ -295,9 +304,9 @@ Uninstall from the Plugins panel (or `plugin_manager`). To clear every trace:
 
 Installing from Plugins → Arya Plugin Market needs no manual source: on first run the plugin
 registers its listing — a jsDelivr URL of this repository's `index.json` — with the market
-(existing sources are kept), and every npm release shows up there as an update. Releases go
-through npm staged publishing, so a publish is visible in the market once the version is approved
-on npmjs.com.
+(existing sources are kept), and every tagged release shows up there as an update. A release is a
+git tag; the listing pins that tag's commit, and jsDelivr's `@latest` (the newest tag) is what the
+registered URL resolves.
 
 ## Licence
 

@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install (no postinstall — static checks need no engine binaries)
+        run: npm ci --ignore-scripts
+      - name: Syntax check
+        run: npm run check
+      - name: Packaging completeness
+        run: npm run verify:package
+      - name: Market listing consistency
+        run: npm run verify:index

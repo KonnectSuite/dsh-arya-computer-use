@@ -1,6 +1,6 @@
 # Arya 电脑操控（Arya Computer Use）
 
-[![npm](https://img.shields.io/npm/v/@aryacode/dsh-plugin-arya-computer-use)](https://www.npmjs.com/package/@aryacode/dsh-plugin-arya-computer-use)
+[![GitHub release](https://img.shields.io/github/v/release/KonnectSuite/dsh-arya-computer-use)](https://github.com/KonnectSuite/dsh-arya-computer-use/releases)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 
@@ -28,7 +28,7 @@ MCP——[`agent-desktop`](https://github.com/vercel-labs/agent-desktop)（Windo
   进程启动开销，所以决定延迟的是调用次数，不是工具本身。
 
 发布记录：[GitHub Releases](https://github.com/KonnectSuite/dsh-arya-computer-use/releases) ·
-[CHANGELOG.md](CHANGELOG.md) · npm 包 `@aryacode/dsh-plugin-arya-computer-use`。
+[CHANGELOG.md](CHANGELOG.md) · 源码 `github:KonnectSuite/dsh-arya-computer-use`。
 
 ## 环境要求
 
@@ -49,26 +49,34 @@ MCP——[`agent-desktop`](https://github.com/vercel-labs/agent-desktop)（Windo
    `https://cdn.jsdelivr.net/gh/KonnectSuite/dsh-arya-computer-use@latest/index.json`
 2. 在列表里安装 **Arya Computer Use**，然后重启 AryaCode。
 
-发布包为 `@aryacode/dsh-plugin-arya-computer-use`（npm，公开）。tarball 自带全部所需：桌面适配层、
-浏览器启动器、接管界面源码和技能文档。两条 MCP 通道由 `index.js` **进程内**挂载
+发布产物就是本仓库的发布标签（`v1.0.19`），以固定的 git 提交安装——没有 npm 发布步骤。仓库自带全部所需：
+桌面适配层、浏览器启动器、接管界面源码和技能文档。两条 MCP 通道由 `index.js` **进程内**挂载
 （`ctx.plugin(<bridge>, …)`），bundle patch 里没有绝对路径，也没有 `npx` 子进程——任何机器上安装
 效果一致。
 
-插件管理器默认拦截依赖的构建脚本。只有 **agent-desktop** 需要批准一个：它的 postinstall 会下载原生
-二进制。**agent-browser** 0.45.0 把原生二进制作为*可选平台包*（`@agent-browser/cli-win32-x64-msvc`
-等）交付——普通依赖安装，完全不跑脚本——启动器会在 npm/pnpm 放置它的位置解析到它。引擎安装被拦截或
-不完整时会在启动时自行修复；状态路由在 `mcp.engines` 下报告结果，**设置 → Computer Use → 状态**
-会显示每条通道实际解析到的模式。
+git 安装就是配置档的一个普通 `pnpm` 依赖：需要 `git`、能访问 GitHub，以及能访问 npm 仓库来安装两个
+引擎依赖。插件管理器默认拦截依赖的构建脚本。只有 **agent-desktop** 需要批准一个：它的 postinstall 会
+下载原生二进制。**agent-browser** 0.45.0 把原生二进制作为*可选平台包*
+（`@agent-browser/cli-win32-x64-msvc` 等）交付——普通依赖安装，完全不跑脚本——启动器会在 npm/pnpm
+放置它的位置解析到它。引擎安装被拦截或不完整时会在启动时自行修复；状态路由在 `mcp.engines` 下报告
+结果，**设置 → Computer Use → 状态** 会显示每条通道实际解析到的模式。
 
-### 从 npm 安装
+### 从 GitHub 安装
 
-`@aryacode/dsh-plugin-arya-computer-use`——用插件管理器装进 AryaCode 配置档，或在配置档的
-`package.json` 里固定版本。
+让插件管理器指向一个标签：
+
+```
+github:KonnectSuite/dsh-arya-computer-use#v1.0.19
+```
+
+完整仓库 URL（`https://github.com/KonnectSuite/dsh-arya-computer-use#v1.0.19`）同样可用，插件市场
+卡片安装的也是同一个固定提交。通用的**更新**动作只认仓库（registry）安装，所以新标签发布后请从市场
+卡片更新（或卸载后重装）。
 
 ### 从源码安装（开发）
 
 `plugin_manager` → `install_bundle` 指向本目录。bundle patch 只有一行（`arya-computer-use`）；
-MCP 通道同样进程内挂载，源码安装和仓库安装行为完全一致。
+MCP 通道同样进程内挂载，源码安装和标签安装行为完全一致。
 
 ## 它会出现在哪里
 
@@ -205,7 +213,7 @@ SelectionItem 模式而被拒的 `select` 也是如此，因为 `select` 的意�
 | 2 | 接管界面：窗口边框 + 横幅 + Esc 急停、可配置虚拟光标、设置页、会话步骤行、驱动锁、英文界面 | ✅ 已构建并实机验证 |
 | 2.1 | 不碰你鼠标的点击：语义层级、控件自身动作、后台投递点击；新增 `select`/`check`/`uncheck`/`clear`/`scroll_to`/`focus_window`；物理输入需要显式开启；launch 参数修复 | ✅ 2026-11-14 21 步实机矩阵验证 |
 | 3 | 网页通道（`arya_browser`）、登录配置、接入自己的 Chrome | ✅ 1.0.0 已交付 |
-| 4 | lazy 预设、通知/剪贴板/追踪、npm 发布 | ✅ 1.0.0 已交付 |
+| 4 | lazy 预设、通知/剪贴板/追踪、首次公开发布 | ✅ 1.0.0 已交付 |
 
 完整计划：[docs/PLAN.md](docs/PLAN.md)。发布历史：[CHANGELOG.md](CHANGELOG.md)。
 
@@ -224,7 +232,7 @@ mcp/quiet-input.mjs   后台投递点击的驱动（不动光标、不动前台�
 scripts/quiet-input.ps1  投递 WM_* 点击助手；需提权，缓存编译出的 DLL
 scripts/windows-takeover.cs  窗口边框 + 横幅 + 进度 + 虚拟光标 + 全局 Esc
 scripts/ocr.ps1       WinRT OCR 助手
-scripts/sync-market-index.mjs  用 npm 发布时间重建 index.json
+scripts/sync-market-index.mjs  用 git 发布标签重建 index.json
 skills/arya-desktop/  观察-操作循环指南
 locale/ icon.svg      插件管理器展示元数据
 docs/PLAN.md          v1 完整计划
@@ -264,8 +272,8 @@ NOTICE.md             引擎署名（Apache-2.0）
 ## 插件市场
 
 从 插件 → Arya 插件市场 安装不需要手动加源：首次运行时插件会把它的清单——本仓库
-`index.json` 的 jsDelivr 地址——注册进市场（已有源保留），此后每个 npm 发布都会作为更新出现。
-发布走 npm 的 staged publishing，版本在 npmjs.com 审核通过后即在市场可见。
+`index.json` 的 jsDelivr 地址——注册进市场（已有源保留），此后每个标签发布都会作为更新出现。
+发布就是一个 git 标签；清单固定到该标签的提交，注册地址解析到 jsDelivr 的 `@latest`（最新标签）。
 
 ## 许可
 

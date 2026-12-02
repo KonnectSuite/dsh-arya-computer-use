@@ -1,7 +1,17 @@
 # Changelog
 
 All published versions of [Arya Computer Use](https://github.com/KonnectSuite/dsh-arya-computer-use), newest first.
-Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates are the npm publish times.
+Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates before 1.0.19 are the npm publish times, later ones the tag date.
+
+## 1.0.19 — 2026-12-02
+
+**Distribution moves from npm to GitHub tags. 1.0.18 stays the last npm release; from here the repo tag is the artifact.** Installing is `github:KonnectSuite/dsh-arya-computer-use#v1.0.19` through the Plugin Manager or `plugin_manager install_bundle`; `npm publish` is no longer run for this package. The two engines and `@deepseek-ai/schemastery` remain pinned npm dependencies, resolved from the registry as before — this changes where *this plugin* comes from, not what it depends on.
+
+**The market card keeps working without npm.** `index.json` now mixes the historical npm entries (1.0.0, 1.0.1, 1.0.13) with git entries for tagged releases; each git entry pins the release commit (the tag's parent) and the host hands the market card a `git+https://…#<commit>` install spec. A release tag carries the regenerated listing one commit later, so jsDelivr's `@latest` serves the current index. The plugin-manager's generic **Update** action only understands registry installs, so updates for a git install go through the market card (or remove + reinstall).
+
+**The release is one command and verifies itself.** `npm run release -- 1.0.19 --message "…"` bumps, runs `check`, `verify:package` and `verify:index`, commits, tags, regenerates `index.json` from tags, commits the listing, moves the tag onto it, pushes, attaches the tarball and its sha256 to the GitHub release, then checks the remote tag and the listing jsDelivr actually serves. `sync-market-index.mjs` derives entries from annotated tags and refuses a tag whose `package.json` disagrees; `verify-package.mjs` checks every `exports`/`bin`/runtime-referenced file is in the published `files` set. CI (`.github/workflows/ci.yml`) runs the same checks on Node 22 and 24, and `release.yml` attaches the tarball for a pushed tag.
+
+**Docs and the preview are refreshed for 1.0.19.** Both READMEs lose the npm badge and the npm install path, describe the tag/GitHub spec, the registry-only Update limitation, and the git-based `index.json`, and `docs/preview.png` is re-captured from the 1.0.19 build (the previous shot still showed 1.0.10).
 
 ## 1.0.18 — 2026-12-02
 

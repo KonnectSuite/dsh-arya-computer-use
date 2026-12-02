@@ -39,11 +39,13 @@ const RANK = 350;
 const STATUS_PATH = '/plugins/arya/status';
 // Market index that lists this plugin. The market ships no default source, so the
 // plugin registers its own on first apply: users then see "Arya Computer Use" in
-// Plugins -> Arya Plugin Market without pasting a URL, and every release published
-// to npm shows up there as an update.
+// Plugins -> Arya Plugin Market without pasting a URL, and every tagged release
+// shows up there as an update pinned to that tag's commit.
 // @latest (the newest tag), not @main: a branch URL sits behind a 12-hour edge cache
 // that keeps serving the old listing after a release, and an untagged repo has no
 // @latest at all — which is why the listing drifted. Tags ship with the release.
+// The listing commit carries the updated index.json, so @latest serves it; the
+// version entry itself points at the tag's parent (the code commit that installs).
 const MARKET_INDEX_URL = 'https://cdn.jsdelivr.net/gh/KonnectSuite/dsh-arya-computer-use@latest/index.json';
 const PLUGIN_VERSION = (() => {
   try { return JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).version ?? '0.0.0'; }
@@ -52,7 +54,7 @@ const PLUGIN_VERSION = (() => {
 
 // The MCP servers are mounted in-process through the harness's own mcp-client
 // plugin (the same one a patch row names), so this bundle carries no absolute
-// paths and survives installation from a registry. Resolution order: an explicit
+// paths and survives installation from a git tag or a checkout. Resolution order: an explicit
 // override, the profile's own resolution, then the running harness install.
 const HOST_DSH_ROOT = (() => {
   try { return join(dirname(process.execPath), 'resources', 'app.asar', 'dsh'); }

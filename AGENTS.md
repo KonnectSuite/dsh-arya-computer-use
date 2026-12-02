@@ -24,7 +24,7 @@ is not listed ships nothing at all.
 | `skills/arya-desktop/SKILL.md` | The skill that teaches the agent the loop |
 | `locale/en.json` | Market-card metadata only (title/description) — the strings the client renders live in `client.js`'s en + zh dictionaries |
 | `scripts/` | PowerShell/C# helpers the adapter calls |
-| `scripts/sync-market-index.mjs` | Rebuilds `index.json` from npm's publish times — run at every release |
+| `scripts/sync-market-index.mjs` | Rebuilds `index.json` from git release tags — run at every release |
 | `index.json` | The market listing this repo serves through jsDelivr (see Releasing) |
 | `CHANGELOG.md` | One entry per published version, newest first — becomes the GitHub release notes |
 | `README.md` / `README.zh.md` | The public front; the market card previews images from the README |
@@ -147,30 +147,38 @@ is not listed ships nothing at all.
 
 ## Releasing
 
-A version bump is not a release. Five things have to be true before an update reaches a
-user: `npm view <name>@<version> version` prints it, the market `catalog` branch lists
-it, the entry's `releases[0].sha256` is the hash npm serves,
-`check-catalogue-parity.mjs` exits 0, and `index.json` — the listing this repo serves
-through jsDelivr and self-registers at first run (`index.js`, `MARKET_INDEX_URL`) —
-carries the version. One command does all of it:
+**npm publishing stopped at 1.0.18.** Do not run `npm publish` for this package. A release is
+a git tag: the repo at `v<version>` is the artifact, and `index.json` — the listing this repo
+serves through jsDelivr and self-registers at first run (`index.js`, `MARKET_INDEX_URL`) —
+pins the tag's code commit. One command does the whole flow:
 
-    node ../dsh-arya-market/scripts/release-plugin.mjs
+    npm run release -- 1.0.19 --message "subject"
 
-The command regenerates `index.json` via `scripts/sync-market-index.mjs`, commits it,
-cuts the `v<version>` tag **after that commit** (a tag-pinned jsDelivr URL serves the
-tag's tree forever), pushes, creates the GitHub release from the `CHANGELOG.md` entry,
-then reconciles and verifies the catalogue. So before running it: bump `package.json`,
-write the `CHANGELOG.md` entry (gate 1 of `dsh-arya-market/AGENTS-PLUGINS.md`), and
-commit — the tree must be clean. Never hand-edit `index.json` or `data/arya-plugins.json`.
+It bumps `package.json`/`package-lock.json`, runs `npm run check`, `verify:package` and
+`verify:index`, commits the release tree, tags it, regenerates `index.json` from the tags,
+commits the listing, moves the tag onto that listing commit (so jsDelivr's `@latest`, the
+newest tag, serves the new index), pushes `main` + tag, packs the tarball, attaches it and
+its sha256 to the GitHub release, then verifies the remote tag and the listing jsDelivr
+serves. Before running it: write the `CHANGELOG.md` entry with the exact `## <version>`
+heading (the release notes are extracted from it) and keep the tree clean. Never hand-edit
+`index.json`; `scripts/sync-market-index.mjs` derives it from tags and keeps untagged old
+versions (1.0.0, 1.0.1, 1.0.13) as npm entries.
+
+A tag must match `package.json` at that commit — both sync and `verify:index` refuse
+otherwise. The listing entry's `source.commit` is the tagged code commit (the tag itself is
+one commit later and carries the listing); installing that commit is the release.
 
 Because this repository has no build and no tests, the evidence for a release is one
-manual pass on Dev AryaCode (rule 2 of `dsh-arya-market/AGENTS-PLUGINS.md`): install the
-packed tarball there, drive one Windows window through a ref, load one page through the
-browser lane, press Esc and see it stop; record it in `HANDOFF.md` with the version and
-digest. The launch facts: `ARYACODE_REPO` must point at a checkout with `node_modules`;
-use `DSH_DESKTOP_RENDERER_DEBUG_PORT=9333` (9222 is commonly taken); from an agent shell
+manual pass on Dev AryaCode: install the tagged build (or the release tarball) there, drive
+one Windows window through a ref, load one page through the browser lane, press Esc and see
+it stop; record it in `HANDOFF.md` with the version and digest. The launch facts:
+`ARYACODE_REPO` must point at a checkout with `node_modules`; use
+`DSH_DESKTOP_RENDERER_DEBUG_PORT=9333` (9222 is commonly taken); from an agent shell
 Electron needs `ELECTRON_DISABLE_SANDBOX=1` (sandboxed child processes fail to launch —
-see the HANDOFF launch note); swap versions with `pnpm remove` + `pnpm add file:<tarball>`
-in the dev profile; stop only `electron.exe` whose command line matches
-`*AryaCode-dev*`, never `node.exe`. A hot-copy into a profile's `node_modules` is a
-debug aid, never a release.
+see the HANDOFF launch note); swap versions with `pnpm remove` + `pnpm add <spec>` in the
+dev profile; stop only `electron.exe` whose command line matches `*AryaCode-dev*`, never
+`node.exe`. A hot-copy into a profile's `node_modules` is a debug aid, never a release.
+
+The plugin-manager's generic **Update** action only understands registry installs; updates
+for a git install go through the market card (or remove + reinstall). The engines remain
+pinned npm dependencies (rule 4) — only this plugin's own publishing moved to git.

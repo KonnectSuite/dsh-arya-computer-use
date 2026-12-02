@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag matches package.json
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag -ne "v$version") { throw "tag $tag does not match package.json $version" }
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm run verify:package
+      - run: npm run verify:index
+      - name: Pack and checksum
+        shell: pwsh
+        run: |
+          $file = (npm pack --json --ignore-scripts | ConvertFrom-Json)[0].filename
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "$hash  $file" | Set-Content "$file.sha256"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $file dist\
+          Copy-Item "$file.sha256" dist\
+      - name: Attach assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "${{ github.ref_name }}" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --generate-notes
+          }
+          gh release upload "${{ github.ref_name }}" dist/*.tgz dist/*.sha256 --clobber
