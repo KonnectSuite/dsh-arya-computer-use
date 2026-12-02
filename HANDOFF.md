@@ -1,5 +1,25 @@
 # Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
 
+## 1.0.19 — distribution moved to GitHub release tags (2026-12-02)
+
+1.0.18 is the last npm release. The artifact is now the repository at tag `v1.0.19`: code commit
+`156648ff12efe180f1c48b8621a5706f112d4a6a`, listing commit `0ccf17b2709ce7fe839758d8b9df52e608919144`
+(the tag points here so jsDelivr `@latest` serves the new `index.json`; the market entry pins the
+code commit). Tarball `aryacode-dsh-plugin-arya-computer-use-1.0.19.tgz` (339,582 B), sha256
+`7938d23d19af4ef627fd68170abadb41683412440c7cd30763aa77b35e81596e`, attached to the GitHub release.
+
+Verified: `npm run check` (13 files), `npm run verify:package` (24 files, 18 runtime paths),
+`npm run verify:index` (20 versions, newest git), the 59-case mock-engine suite, the toolview
+replay, and the 0.45.0 / 1.4.0 live desktop + browser drives listed in the 1.0.19 changelog.
+A scratch `pnpm add github:KonnectSuite/dsh-arya-computer-use#v1.0.19` resolved 1.0.19 with
+`docs/preview.png` and the adapter present. jsDelivr serves 1.0.19 from both `@v1.0.19` and
+`@latest`. Dev AryaCode shows the installed 1.0.19 settings page; `docs/preview.png` was
+re-captured from it (the old shot still said 1.0.10).
+
+Still to record for the release gate: the in-app manual pass (drive one window through a ref, load
+one page through the browser lane, Esc stops the takeover) on Dev AryaCode installed from the tag.
+The 1.0.19 UI and the engine lanes were verified; the in-app agent loop was not re-run.
+
 Scope: the delivery-honesty work 1.0.16 started, carried to the point where the adapter can
 say "the app did nothing" on the apps this user actually drives. Prompted by the 1.0.16 report
 (`docs/ftview-tree-activation-report.md`): a posted double-click on a FactoryTalk display item
