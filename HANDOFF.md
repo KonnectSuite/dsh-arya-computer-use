@@ -8,6 +8,13 @@ completeness" with `Cannot read properties of undefined (reading 'map')`. 1.0.20
 shapes (verified against an npm 10.9.2 shim). No runtime change; the engine pins are unchanged.
 `docs/preview.png` was re-captured from an installed 1.0.20 and now shows v1.0.20.
 
+Released as tag `v1.0.20`: code commit `ca5a2134e6f7bbc994e5856a9458961e877d7515`, listing commit
+`e59bd6cae1ccb0e6f692d85f6f535ad60b3d3700`, tarball 339,271 B, sha256
+`37d76952dcecc72007331ec0de5dc9160035dcf769a0ed353f87294e0023e534`. CI run `46919922494`
+(Node 22 + 24) is green; the tag-time release workflow also passed. jsDelivr `@v1.0.20` serves
+1.0.20, and `@latest` was purged so it serves the 1.0.20 listing. The in-app manual pass remains
+the one open release-gate item, as for 1.0.19.
+
 ## 1.0.19 — distribution moved to GitHub release tags (2026-12-02)
 
 1.0.18 is the last npm release. The artifact is now the repository at tag `v1.0.19`: code commit
