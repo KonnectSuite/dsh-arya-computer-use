@@ -56,7 +56,7 @@ Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-computer-us
    `https://cdn.jsdelivr.net/gh/KonnectSuite/dsh-arya-computer-use@latest/index.json`
 2. Install **Arya Computer Use** from the list, then restart AryaCode.
 
-The distributed artifact is this repository at a release tag (`v1.0.19`), installed as a pinned
+The distributed artifact is this repository at a release tag (`v1.0.20`), installed as a pinned
 git commit — there is no npm publish step. Everything it needs ships from the repo: the desktop
 adapter, the browser launcher, the takeover overlay sources and the skill. The two MCP lanes are
 mounted **in-process** by `index.js` (`ctx.plugin(<bridge>, …)`), so there are no absolute paths in
@@ -76,11 +76,11 @@ repaired at start-up; the status route reports the outcome under `mcp.engines`, 
 Point the plugin manager at a tag:
 
 ```
-github:KonnectSuite/dsh-arya-computer-use#v1.0.19
+github:KonnectSuite/dsh-arya-computer-use#v1.0.20
 ```
 
 The full repository URL
-(`https://github.com/KonnectSuite/dsh-arya-computer-use#v1.0.19`) works too, and the market card
+(`https://github.com/KonnectSuite/dsh-arya-computer-use#v1.0.20`) works too, and the market card
 installs the same pinned commit. The generic **Update** action only understands registry installs,
 so update from the market card (or remove and reinstall) when a new tag ships.
 

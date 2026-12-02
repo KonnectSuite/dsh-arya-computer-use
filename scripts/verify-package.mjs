@@ -21,12 +21,33 @@ function npmPack() {
     maxBuffer: 32 * 1024 * 1024,
     shell: process.platform === 'win32',
   });
-  const start = stdout.indexOf('{');
-  const end = stdout.lastIndexOf('}');
-  if (start < 0 || end < start) throw new Error(`npm pack --json printed no JSON:\n${stdout}`);
-  const parsed = JSON.parse(stdout.slice(start, end + 1));
-  // npm 12 keys the report by package name; npm 11 and earlier return an array.
-  return Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
+  // npm 10/11 print an array; npm 12 prints an object keyed by package name.
+  // Try both slices — a truncated array slice is still valid JSON (one object),
+  // so require the report to actually carry a `files` array.
+  const reports = [];
+  const arrayStart = stdout.indexOf('[');
+  const arrayEnd = stdout.lastIndexOf(']');
+  if (arrayStart >= 0 && arrayEnd > arrayStart) {
+    try {
+      const parsed = JSON.parse(stdout.slice(arrayStart, arrayEnd + 1));
+      if (Array.isArray(parsed)) reports.push(...parsed);
+    } catch {
+      // not the JSON array (a warning may contain brackets)
+    }
+  }
+  const objectStart = stdout.indexOf('{');
+  const objectEnd = stdout.lastIndexOf('}');
+  if (objectStart >= 0 && objectEnd > objectStart) {
+    try {
+      const parsed = JSON.parse(stdout.slice(objectStart, objectEnd + 1));
+      reports.push(...(Array.isArray(parsed) ? parsed : Object.values(parsed)));
+    } catch {
+      // not the JSON object either
+    }
+  }
+  const report = reports.find((entry) => entry && Array.isArray(entry.files));
+  if (!report) throw new Error(`npm pack --json printed no file list:\n${stdout}`);
+  return report;
 }
 
 const packed = new Set(npmPack().files.map((entry) => entry.path.replaceAll('\\', '/')));

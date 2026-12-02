@@ -1,5 +1,13 @@
 # Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
 
+## 1.0.20 — packaging-gate fix-forward (2026-12-02)
+
+1.0.19 shipped with a `verify:package` parser that only understood the object shape npm 12 prints
+for `npm pack --json`; npm 10/11 on Node 22/24 print an array, so CI failed at "Packaging
+completeness" with `Cannot read properties of undefined (reading 'map')`. 1.0.20 parses both
+shapes (verified against an npm 10.9.2 shim). No runtime change; the engine pins are unchanged.
+`docs/preview.png` was re-captured from an installed 1.0.20 and now shows v1.0.20.
+
 ## 1.0.19 — distribution moved to GitHub release tags (2026-12-02)
 
 1.0.18 is the last npm release. The artifact is now the repository at tag `v1.0.19`: code commit
@@ -13,8 +21,8 @@ Verified: `npm run check` (13 files), `npm run verify:package` (24 files, 18 run
 replay, and the 0.45.0 / 1.4.0 live desktop + browser drives listed in the 1.0.19 changelog.
 A scratch `pnpm add github:KonnectSuite/dsh-arya-computer-use#v1.0.19` resolved 1.0.19 with
 `docs/preview.png` and the adapter present. jsDelivr serves 1.0.19 from both `@v1.0.19` and
-`@latest`. Dev AryaCode shows the installed 1.0.19 settings page; `docs/preview.png` was
-re-captured from it (the old shot still said 1.0.10).
+`@latest`. Dev AryaCode showed the installed 1.0.19 settings page; `docs/preview.png` was
+re-captured from it and again from 1.0.20 (the old shot still said 1.0.10).
 
 Still to record for the release gate: the in-app manual pass (drive one window through a ref, load
 one page through the browser lane, Esc stops the takeover) on Dev AryaCode installed from the tag.

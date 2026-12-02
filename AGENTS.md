@@ -152,7 +152,7 @@ a git tag: the repo at `v<version>` is the artifact, and `index.json` — the li
 serves through jsDelivr and self-registers at first run (`index.js`, `MARKET_INDEX_URL`) —
 pins the tag's code commit. One command does the whole flow:
 
-    npm run release -- 1.0.19 --message "subject"
+    npm run release -- 1.0.20 --message "subject"
 
 It bumps `package.json`/`package-lock.json`, runs `npm run check`, `verify:package` and
 `verify:index`, commits the release tree, tags it, regenerates `index.json` from the tags,

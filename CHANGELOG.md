@@ -3,6 +3,10 @@
 All published versions of [Arya Computer Use](https://github.com/KonnectSuite/dsh-arya-computer-use), newest first.
 Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates before 1.0.19 are the npm publish times, later ones the tag date.
 
+## 1.0.20 — 2026-12-02
+
+**The packaging gate now passes on Node 22 and 24.** `scripts/verify-package.mjs` assumed npm 12's object-shaped `npm pack --json`; npm 10/11 (bundled with Node 22/24, and what CI runs) print an array. The check now accepts both shapes, so `npm run verify:package`, CI and the release gate are green on the supported Node versions. No runtime change: 1.0.19's shipped tree was correct, only its check was not. `docs/preview.png` now shows the 1.0.20 settings page.
+
 ## 1.0.19 — 2026-12-02
 
 **Distribution moves from npm to GitHub tags. 1.0.18 stays the last npm release; from here the repo tag is the artifact.** Installing is `github:KonnectSuite/dsh-arya-computer-use#v1.0.19` through the Plugin Manager or `plugin_manager install_bundle`; `npm publish` is no longer run for this package. The two engines and `@deepseek-ai/schemastery` remain pinned npm dependencies, resolved from the registry as before — this changes where *this plugin* comes from, not what it depends on.

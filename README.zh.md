@@ -49,7 +49,7 @@ MCP——[`agent-desktop`](https://github.com/vercel-labs/agent-desktop)（Windo
    `https://cdn.jsdelivr.net/gh/KonnectSuite/dsh-arya-computer-use@latest/index.json`
 2. 在列表里安装 **Arya Computer Use**，然后重启 AryaCode。
 
-发布产物就是本仓库的发布标签（`v1.0.19`），以固定的 git 提交安装——没有 npm 发布步骤。仓库自带全部所需：
+发布产物就是本仓库的发布标签（`v1.0.20`），以固定的 git 提交安装——没有 npm 发布步骤。仓库自带全部所需：
 桌面适配层、浏览器启动器、接管界面源码和技能文档。两条 MCP 通道由 `index.js` **进程内**挂载
 （`ctx.plugin(<bridge>, …)`），bundle patch 里没有绝对路径，也没有 `npx` 子进程——任何机器上安装
 效果一致。
@@ -66,10 +66,10 @@ git 安装就是配置档的一个普通 `pnpm` 依赖：需要 `git`、能访�
 让插件管理器指向一个标签：
 
 ```
-github:KonnectSuite/dsh-arya-computer-use#v1.0.19
+github:KonnectSuite/dsh-arya-computer-use#v1.0.20
 ```
 
-完整仓库 URL（`https://github.com/KonnectSuite/dsh-arya-computer-use#v1.0.19`）同样可用，插件市场
+完整仓库 URL（`https://github.com/KonnectSuite/dsh-arya-computer-use#v1.0.20`）同样可用，插件市场
 卡片安装的也是同一个固定提交。通用的**更新**动作只认仓库（registry）安装，所以新标签发布后请从市场
 卡片更新（或卸载后重装）。
 
