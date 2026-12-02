@@ -247,11 +247,23 @@
         },
         {
           "version": "1.0.19",
-          "publishTimestamp": 1796225918,
+          "publishTimestamp": 1796225923,
           "source": {
             "type": "git",
             "url": "https://github.com/KonnectSuite/dsh-arya-computer-use.git",
-            "commit": "156648ff12efe180f1c48b8621a5706f112d4a6a"
+            "commit": "0ccf17b2709ce7fe839758d8b9df52e608919144"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.3 <0.3.0-0"
+          }
+        },
+        {
+          "version": "1.0.20",
+          "publishTimestamp": 1796226736,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/KonnectSuite/dsh-arya-computer-use.git",
+            "commit": "ca5a2134e6f7bbc994e5856a9458961e877d7515"
           },
           "engines": {
             "dsh": ">=0.2.1-rc.3 <0.3.0-0"
