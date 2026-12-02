@@ -122,6 +122,10 @@ const TAKEOVER_STATE_FILE = join(PLUGIN_DIR, 'control', 'state.json');
 const ACTIVITY_FILE = join(PLUGIN_DIR, 'control', 'activity.json');
 
 const VERSION = '0.1.0';
+// The contract version this adapter speaks when IT authors an envelope (refusals,
+// posted-input results, batch panics). agent-desktop 1.4.0 emits 2.7; the value is
+// descriptive only — the adapter never parses it from the engine.
+const ENVELOPE_VERSION = '2.7';
 const MAX_BATCH = 20;
 
 // The engine's own batch runs entries in one process, through the same policy
@@ -323,7 +327,7 @@ function stoppedSeriesMessage() {
 
 function stoppedResult(name, message) {
   return envelopeResult({
-    version: '2.6',
+    version: ENVELOPE_VERSION,
     ok: false,
     command: name,
     error: {
@@ -692,7 +696,7 @@ function physicalAllowed(args) {
 
 function physicalRefusal(command, what) {
   return {
-    version: '2.6',
+    version: ENVELOPE_VERSION,
     ok: false,
     command,
     error: {
@@ -765,7 +769,7 @@ async function raiseForPhysical(refId) {
   const windowId = refRecord(refId)?.windowId ?? state.windowId;
   if (!windowId) {
     return {
-      version: '2.6',
+      version: ENVELOPE_VERSION,
       ok: false,
       command: 'focus_window',
       error: {
@@ -933,7 +937,7 @@ async function postedKey(combo, windowId) {
     : `Background key: the key message was posted to the control that window already has focused, so no keystroke was synthesized, the pointer did not move and the foreground never changed. A posted key only proves the queue took it. Re-read the app to confirm the effect${DIALOG_NAV_KEYS.has(key) && !DIALOG_DISMISS_KEYS.has(key) ? ' — a movement key does not close a dialog, so check that the selection/focus actually moved; if it did not, click the item ref directly instead of posting the key again (a second post moves the selection twice)' : ''}. If nothing changed, pass physical:true so the engine brings the window forward and synthesizes a real keystroke.`;
   return {
     envelope: {
-      version: '2.6',
+      version: ENVELOPE_VERSION,
       ok: true,
       command: 'press',
       data: {
@@ -1066,7 +1070,7 @@ async function postedPointer(command, refId, mode) {
   }
   return {
     envelope: {
-      version: '2.6',
+      version: ENVELOPE_VERSION,
       ok: true,
       command,
       data: {
@@ -1328,7 +1332,7 @@ async function finishPosted({ envelope, name, args, refId, target, before, what,
 // same activation judge decides it — and a provable miss is retryable.
 function selectionNoEffect(refId, evidence) {
   return {
-    version: '2.6',
+    version: ENVELOPE_VERSION,
     ok: false,
     command: 'select',
     error: {
@@ -1435,7 +1439,7 @@ function markPostedVerified(envelope, note) {
 // what was observed. The caller escalates to physical when consent is present.
 function postedNoEffect(command, what, evidence) {
   return {
-    version: '2.6',
+    version: ENVELOPE_VERSION,
     ok: false,
     command,
     error: {
@@ -1824,7 +1828,7 @@ function hardTimeoutMs() {
 
 function hardTimeoutEnvelope(args) {
   return JSON.stringify({
-    version: '2.6',
+    version: ENVELOPE_VERSION,
     ok: false,
     command: String(args[0] ?? ''),
     error: {
@@ -1916,7 +1920,7 @@ function parseEnvelope({ code, stdout, stderr }) {
     } catch {}
   }
   return {
-    version: '2.6',
+    version: ENVELOPE_VERSION,
     ok: false,
     error: {
       code: 'ADAPTER_CHILD_FAILURE',
@@ -2097,7 +2101,7 @@ async function dispatchTool(name, args = {}) {
   }
   if (REF_ARG_TOOLS.has(name) && (typeof args.ref_id !== 'string' || !args.ref_id.trim())) {
     return {
-      version: '2.6',
+      version: ENVELOPE_VERSION,
       ok: false,
       command: name,
       error: {
@@ -2122,7 +2126,7 @@ async function dispatchTool(name, args = {}) {
     if (hit) {
       const blocker = hit.blocker;
       return {
-        version: '2.6',
+        version: ENVELOPE_VERSION,
         ok: false,
         command: name,
         error: {
@@ -2524,7 +2528,7 @@ async function dispatchTool(name, args = {}) {
           // returned error OBJECTS where the caller reads an envelope, so the hint
           // landed on the wrong object. Report the real reason in envelope shape.
           const refusedPhysical = {
-            version: '2.6',
+            version: ENVELOPE_VERSION,
             ok: false,
             command: name,
             error: {
@@ -2581,7 +2585,7 @@ async function dispatchTool(name, args = {}) {
         // control nobody had asked to press).
         const text = String(args.text ?? '');
         if (!text) {
-          return { version: '2.6', ok: false, command: 'type', error: { code: 'INVALID_ARGS', message: 'type needs text', disposition: { delivery: 'not_delivered', retry: 'safe' } } };
+          return { version: ENVELOPE_VERSION, ok: false, command: 'type', error: { code: 'INVALID_ARGS', message: 'type needs text', disposition: { delivery: 'not_delivered', retry: 'safe' } } };
         }
         const known = new Set(windowBounds.keys());
         const attempts = [];
@@ -2624,7 +2628,7 @@ async function dispatchTool(name, args = {}) {
             const landed = observed != null && (observed === text || observed.includes(text));
             if (landed) {
               const envelope = {
-                version: '2.6',
+                version: ENVELOPE_VERSION,
                 ok: true,
                 command: 'type',
                 data: {
@@ -2671,7 +2675,7 @@ async function dispatchTool(name, args = {}) {
           // The channel is broken, not the app: never dress this up as "needs
           // physical input", which reads as a policy refusal that never happened.
           const broken = {
-            version: '2.6',
+            version: ENVELOPE_VERSION,
             ok: false,
             command: 'type',
             error: {

@@ -1,6 +1,6 @@
 {
   "name": "@aryacode/dsh-plugin-arya-computer-use",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "Computer use for DSH/AryaCode: agent-desktop UIA engine, agent-browser web lane, takeover UI with a ghost cursor",
   "license": "MIT",
   "type": "module",
@@ -46,8 +46,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0",
-    "agent-browser": "0.43.0",
-    "agent-desktop": "1.3.1"
+    "agent-browser": "0.45.0",
+    "agent-desktop": "1.4.0"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-mcp-client": ">=0.1.0-rc.2 || >=0.2.0-rc.2"

@@ -63,7 +63,7 @@ sources and the skill. The two MCP lanes are mounted **in-process** by `index.js
 child process — an install works the same on any machine.
 
 The plugin manager blocks dependency build scripts by default. Only **agent-desktop** needs one
-approved: its postinstall fetches the native binaries. **agent-browser** 0.43.0 delivers its native
+approved: its postinstall fetches the native binaries. **agent-browser** 0.45.0 delivers its native
 as an *optional platform package* (`@agent-browser/cli-win32-x64-msvc` and friends) — a plain
 dependency install, no script run — and the launcher resolves it wherever npm or pnpm put it. A
 blocked or partial engine install is repaired at start-up; the status route reports the outcome
@@ -115,7 +115,7 @@ install behave identically.
 | Progress panel detail | `summary` | What the on-screen step panel prints: `summary` = short action lines, `source` = the assistant's raw text stream (the old default — it paints model text on your desktop) |
 | Stop shortcut | Esc | Global kill switch; synthetic keystrokes are ignored, so it needs a real keypress. It also gates the driver: desktop input tools return `COMPUTER_USE_STOPPED_BY_USER` for that turn (reads keep working) |
 | Tool preset | `lite` | `lite` lists all 30 desktop tools; `lazy` starts with tools/snapshot/find/list_surfaces/click and reveals the rest on demand |
-| Tool surface (web) | `core` | agent-browser tool profile: core 33, network 9, state 27, debug 40, tabs 13, react 8, mobile 15, webmcp 4, all 160 |
+| Tool surface (web) | `core` | agent-browser tool profile: core 33, network 9, state 27, debug 40, tabs 14, react 8, mobile 15, webmcp 4, all 161 |
 | Chrome profile / Session | – / `arya` | Reuse a Chrome login state and name the browser session |
 | Connect to my browser | – | `--cdp` port or URL to attach to a Chrome you already have open |
 | Saved sign-in state | – | Absolute path to a cookies+localStorage JSON to reuse |
@@ -157,7 +157,7 @@ node mcp/browser-launcher.mjs   # → agent-browser mcp --tools core [--profile 
 So sign-in reuse and attaching to your own Chrome are settings, not hand-edited rows. Web-lane
 changes land on the next MCP restart; the settings page says so.
 
-The launcher resolves the engine's native itself. 0.43.0's `bin/agent-browser.js` is only a shim —
+The launcher resolves the engine's native itself. 0.45.0's `bin/agent-browser.js` is only a shim —
 the binary arrives as an optional platform package — so the launcher finds it through the engine's
 own anchor (`createRequire` at the engine's `package.json`) and spawns the native directly. That
 bypasses the shim's daemon spawn entirely (the console-window bug, issue #2, cannot come from our
@@ -166,9 +166,9 @@ beside the shim) or `platform-package` (the optional dependency).
 
 The host-wide web flags — idle timeout, namespace, CA, confirmation patterns — and the domain
 allow-list (env only; the flag is a no-op, measured) are applied by the launcher. That is what makes
-*Trim tool schemas* honest: `strip` removes 52 argument-key occurrences from the core profile (60
-unique keys across its 33 tools), taking the web lane's schema payload from 24,594 B to 17,793 B
-(≈ 1.7k tokens per conversation).
+*Trim tool schemas* honest: `strip` removes 52 argument-key occurrences from the core profile (63
+unique keys across its 33 tools), taking the web lane's schema payload from 27,996 B to 20,382 B
+(≈ 1.9k tokens per conversation).
 
 ## How clicks work
 
@@ -262,10 +262,10 @@ NOTICE.md             engine attribution (Apache-2.0)
 
 ## Engines (not vendored — pinned npm dependencies)
 
-- [`agent-desktop`](https://github.com/vercel-labs/agent-desktop) `1.3.1` (Apache-2.0) —
+- [`agent-desktop`](https://github.com/vercel-labs/agent-desktop) `1.4.0` (Apache-2.0) —
   accessibility-tree computer use CLI, native Windows binaries on npm. Reference mirror:
   [KonnectSuite/dsh-arya-agent-desktop](https://github.com/KonnectSuite/dsh-arya-agent-desktop).
-- [`agent-browser`](https://github.com/vercel-labs/agent-browser) `0.43.0` (Apache-2.0) — web lane
+- [`agent-browser`](https://github.com/vercel-labs/agent-browser) `0.45.0` (Apache-2.0) — web lane
   via CDP (`agent-browser mcp`); requires Node 22+, and its native binary installs as an optional
   platform package rather than through a build script.
 

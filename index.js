@@ -104,7 +104,7 @@ async function loadMcpBridge() {
 //    missing one in a postinstall script. pnpm (and therefore the plugin
 //    manager) refuses to run dependency build scripts unless they are approved,
 //    so the install can leave it without a binary.
-//  - agent-browser 0.43.0 ships bin/agent-browser.js only; the native arrives as
+//  - agent-browser 0.45.0 ships bin/agent-browser.js only; the native arrives as
 //    an optional platform package (@agent-browser/cli-<platform>), which the
 //    installer places WITHOUT running any script. Its postinstall is a
 //    convenience, not the delivery path — so a bin/ scan reports "missing" for

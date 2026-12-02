@@ -47,12 +47,12 @@ is not listed ships nothing at all.
    do not add a coordinate fallback, which is the defect this plugin exists to remove.
    Do not add a pixel path for canvas/game surfaces either; use `ocr` plus headed mouse
    input, and only where the tree genuinely does not exist.
-4. **The engines stay pinned npm dependencies.** `agent-desktop@1.3.1` and
-   `agent-browser@0.43.0` are Apache-2.0 third-party tools; keep them in `dependencies`
+4. **The engines stay pinned npm dependencies.** `agent-desktop@1.4.0` and
+   `agent-browser@0.45.0` are Apache-2.0 third-party tools; keep them in `dependencies`
    with `NOTICE.md` attribution, and do not vendor their binaries into this package. They
    deliver their native differently: agent-desktop keeps its natives in its own `bin/`
    (postinstall download, so it is the one build script to approve), while agent-browser
-   0.43.0 ships only `bin/agent-browser.js` — a shim — and brings its native in as an
+   0.45.0 ships only `bin/agent-browser.js` — a shim — and brings its native in as an
    *optional platform package* (`@agent-browser/cli-*`). Never judge agent-browser
    readiness by scanning its `bin/`: resolve it through `nativeBin()` in
    `mcp/browser-launcher.mjs` (the engine-anchored `createRequire`), which is also what
