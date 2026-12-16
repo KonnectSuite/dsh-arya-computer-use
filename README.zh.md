@@ -37,7 +37,7 @@ MCP——[`agent-desktop`](https://github.com/vercel-labs/agent-desktop)（Windo
   `{SYSTEM, Administrators, 令牌用户}`；非提权的中完整性令牌会校验失败
   （`lease_directory_untrusted`），适配层会明确提示“以管理员身份运行 AryaCode”。
 - 需要辅助功能权限（`desktop_status` 报告 `accessibility: granted`）。
-- AryaCode / DSH 宿主需匹配 `dsh.engines.dsh`（`>=0.2.1-rc.3 <0.3.0-0`）。
+- AryaCode / DSH 宿主需匹配 `dsh.engines.dsh`（`>=0.2.1-rc.3 <0.4.0 || ^0.3.0-rc.2`）。
 - 引擎状态目录用引擎默认值 `~/.agent-desktop`——**不要**把 `AGENT_DESKTOP_HOME` 指到
   `%LOCALAPPDATA%`（继承的 AppContainer ACE 会让引擎的私有 DACL 检查失败）。
 

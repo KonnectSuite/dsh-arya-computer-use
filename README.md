@@ -43,7 +43,7 @@ Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-computer-us
   validation (`lease_directory_untrusted`), and the adapter surfaces that as an explicit "run
   AryaCode as administrator" hint.
 - Accessibility permission (`desktop_status` reports `accessibility: granted`).
-- AryaCode / DSH host matching `dsh.engines.dsh` (`>=0.2.1-rc.3 <0.3.0-0`).
+- AryaCode / DSH host matching `dsh.engines.dsh` (`>=0.2.1-rc.3 <0.4.0 || ^0.3.0-rc.2`).
 - Engine state root is the engine default `~/.agent-desktop` — do **not** point
   `AGENT_DESKTOP_HOME` at `%LOCALAPPDATA%` (inherited AppContainer ACEs fail the engine's
   private-DACL check).
