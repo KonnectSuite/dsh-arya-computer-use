@@ -38,6 +38,8 @@ import { homedir, platform, arch } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { readJsonFile } from './settings.mjs';
+import { StringDecoder } from 'node:string_decoder';
+import { VAULT_TOOLS, isVaultTool, callVaultTool } from './vault-relay.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -329,6 +331,119 @@ function publishFacts(file, facts) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// The lane relay.
+//
+// Host stdin/stdout and the agent-browser MCP child stay byte-for-byte connected
+// except for two additions owned by this plugin:
+//  - tools/list responses gain two tools, vault_list and vault_fill (once, on
+//    the final page when the engine paginates its tool discovery);
+//  - tools/call for those two is answered here, in-process, driving the same
+//    child over its stdin/stdout pipe. The child's own answer to a fill (which
+//    could quote what was typed) is consumed and never forwarded.
+// Everything else - initialize, notifications, tools/list_changed, flag stripping
+// for the real agent-browser tools - behaves exactly as the transparent pipe did.
+// ---------------------------------------------------------------------------
+export function createLaneRelay({ child, stripKeys = [], vaultOptions = {}, write = (line) => process.stdout.write(line + '\n') }) {
+  const pendingVault = new Map();
+  const pendingList = new Set();
+  const outDecoder = new StringDecoder('utf8');
+  const inDecoder = new StringDecoder('utf8');
+  let outBuf = '';
+  let inBuf = '';
+  let seq = 0;
+
+  function callChildTool(name, args) {
+    return new Promise((resolve) => {
+      const id = `arya-vault-${++seq}`;
+      pendingVault.set(id, resolve);
+      try {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+      } catch (error) {
+        pendingVault.delete(id);
+        resolve({ isError: true, content: [{ type: 'text', text: String(error?.message ?? error) }] });
+      }
+    });
+  }
+
+  function handleChildLine(line) {
+    let msg = null;
+    try { msg = JSON.parse(line); } catch { /* not JSON: forward as-is */ }
+    if (!msg) { write(line); return; }
+    if (msg.id !== undefined && pendingVault.has(msg.id)) {
+      const resolve = pendingVault.get(msg.id);
+      pendingVault.delete(msg.id);
+      if (msg.error) resolve({ isError: true, content: [{ type: 'text', text: `browser lane error ${msg.error.code ?? ''}: ${msg.error.message ?? ''}`.trim() }] });
+      else resolve(msg.result);
+      return;
+    }
+    if (msg.id !== undefined && pendingList.has(msg.id)) {
+      pendingList.delete(msg.id);
+      const result = msg.result;
+      if (result && Array.isArray(result.tools)) {
+        if (stripKeys.length) stripToolFlags(result.tools, stripKeys);
+        // Paginated discovery: the SDK collects every page and uses the last one's
+        // tools; add ours only to the final page so they appear exactly once.
+        if (!result.nextCursor) {
+          for (const tool of VAULT_TOOLS) if (!result.tools.some((entry) => entry?.name === tool.name)) result.tools.push(tool);
+        }
+        write(JSON.stringify(msg));
+        return;
+      }
+    }
+    if (stripKeys.length && msg.result && Array.isArray(msg.result.tools)) {
+      if (stripToolFlags(msg.result.tools, stripKeys)) { write(JSON.stringify(msg)); return; }
+    }
+    write(line);
+  }
+
+  function handleHostLine(line) {
+    let msg = null;
+    try { msg = JSON.parse(line); } catch { /* not JSON */ }
+    if (!msg) { child.stdin.write(line + '\n'); return; }
+    if (msg.method === 'tools/call' && msg.id !== undefined && isVaultTool(msg.params?.name)) {
+      const id = msg.id;
+      const name = msg.params.name;
+      const args = msg.params.arguments ?? {};
+      Promise.resolve()
+        .then(() => callVaultTool(name, args, { call: callChildTool, ...vaultOptions }))
+        .then((result) => write(JSON.stringify({ jsonrpc: '2.0', id, result })))
+        .catch((error) => write(JSON.stringify({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'vault_error', message: String(error?.message ?? error).slice(0, 300) }) }] } })));
+      return;
+    }
+    if (msg.method === 'tools/list' && msg.id !== undefined) pendingList.add(msg.id);
+    child.stdin.write(line + '\n');
+  }
+
+  function onChildData(chunk) {
+    outBuf += typeof chunk === 'string' ? chunk : outDecoder.write(chunk);
+    let cut;
+    while ((cut = outBuf.indexOf('\n')) >= 0) {
+      const line = outBuf.slice(0, cut);
+      outBuf = outBuf.slice(cut + 1);
+      if (line.length) handleChildLine(line);
+    }
+  }
+  function endChild() {
+    outBuf += outDecoder.end();
+    if (outBuf) { handleChildLine(outBuf); outBuf = ''; }
+  }
+  function onHostData(chunk) {
+    inBuf += typeof chunk === 'string' ? chunk : inDecoder.write(chunk);
+    let cut;
+    while ((cut = inBuf.indexOf('\n')) >= 0) {
+      const line = inBuf.slice(0, cut);
+      inBuf = inBuf.slice(cut + 1);
+      if (line.length) handleHostLine(line);
+    }
+  }
+  function endHost() {
+    inBuf += inDecoder.end();
+    if (inBuf) { handleHostLine(inBuf); inBuf = ''; }
+  }
+  return { onChildData, endChild, onHostData, endHost, pendingVault, pendingList };
+}
+
 async function main() {
   const settings = readSettings();
   const args = browserArgs(settings);
@@ -363,9 +478,12 @@ async function main() {
     process.exit(1);
   });
   child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
-  process.stdin.pipe(child.stdin);
-  if (flagKeys_.length) child.stdout.pipe(createFlagStripTransform(flagKeys_)).pipe(process.stdout);
-  else child.stdout.pipe(process.stdout);
+  // Relay: the host <-> agent-browser pipe plus the vault tools (see createLaneRelay).
+  const relay = createLaneRelay({ child, stripKeys: flagKeys_ });
+  process.stdin.on('data', (chunk) => relay.onHostData(chunk));
+  process.stdin.on('end', () => { relay.endHost(); try { child.stdin.end(); } catch { /* child gone */ } });
+  child.stdout.on('data', (chunk) => relay.onChildData(chunk));
+  child.stdout.on('end', () => relay.endChild());
   child.stderr.pipe(process.stderr);
   child.stdin.on('error', () => { /* child gone mid-write; the exit handler ends us */ });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {

@@ -56,7 +56,7 @@ MCP——[`agent-desktop`](https://github.com/vercel-labs/agent-desktop)（Windo
 
 git 安装就是配置档的一个普通 `pnpm` 依赖：需要 `git`、能访问 GitHub，以及能访问 npm 仓库来安装两个
 引擎依赖。插件管理器默认拦截依赖的构建脚本。只有 **agent-desktop** 需要批准一个：它的 postinstall 会
-下载原生二进制。**agent-browser** 0.45.0 把原生二进制作为*可选平台包*
+下载原生二进制。**agent-browser** 0.45.1 把原生二进制作为*可选平台包*
 （`@agent-browser/cli-win32-x64-msvc` 等）交付——普通依赖安装，完全不跑脚本——启动器会在 npm/pnpm
 放置它的位置解析到它。引擎安装被拦截或不完整时会在启动时自行修复；状态路由在 `mcp.engines` 下报告
 结果，**设置 → Computer Use → 状态** 会显示每条通道实际解析到的模式。
@@ -148,7 +148,7 @@ node mcp/browser-launcher.mjs   # → agent-browser mcp --tools core [--profile 
 登录态复用和接入自己的 Chrome 都是设置项，不是手工改通道行。网页通道的设置在下次 MCP 重启时
 生效；设置页会说明这一点。
 
-启动器自己解析引擎的原生程序。0.45.0 的 `bin/agent-browser.js` 只是一层 shim——真正的二进制作为可选
+启动器自己解析引擎的原生程序。0.45.1 的 `bin/agent-browser.js` 只是一层 shim——真正的二进制作为可选
 平台包交付——所以启动器经引擎自身的锚点（引擎 `package.json` 上的 `createRequire`）找到它，并直接
 启动原生程序。这完全绕开了 shim 的守护进程启动（控制台窗口 bug，issue #2，不可能来自我们的通道），
 而 `control/info-browser.json` 会记录实际解析到的模式：`package-bin`（shim 旁的副本）或
@@ -241,10 +241,10 @@ NOTICE.md             引擎署名（Apache-2.0）
 
 ## 引擎（不内嵌——固定版本的 npm 依赖）
 
-- [`agent-desktop`](https://github.com/vercel-labs/agent-desktop) `1.4.0`（Apache-2.0）——辅助功能
+- [`agent-desktop`](https://github.com/vercel-labs/agent-desktop) `1.4.1`（Apache-2.0）——辅助功能
   树电脑操控 CLI，npm 提供 Windows 原生二进制。参考镜像：
   [KonnectSuite/dsh-arya-agent-desktop](https://github.com/KonnectSuite/dsh-arya-agent-desktop)。
-- [`agent-browser`](https://github.com/vercel-labs/agent-browser) `0.45.0`（Apache-2.0）——经 CDP
+- [`agent-browser`](https://github.com/vercel-labs/agent-browser) `0.45.1`（Apache-2.0）——经 CDP
   的网页通道（`agent-browser mcp`）；需要 Node 22+，原生二进制以可选平台包安装，不需要构建脚本。
 
 署名与许可边界见 [NOTICE.md](NOTICE.md)。

@@ -11,6 +11,8 @@
 //  - the driver lock (one conversation drives the desktop at a time —
 //    enforced in mcp/activity.mjs via the global tools/execute hook);
 //  - a loopback-only GET /plugins/arya/status for panels and diagnostics.
+//  - a loopback-only /plugins/arya/vault route (GET list, POST add/update/delete)
+//    for the password vault section of the settings page.
 //
 // The MCP adapter (mcp/adapter-server.mjs) runs as its own profile entry
 // (mcp-arya-desktop); it polls control/settings.json for the behavior
@@ -26,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_SETTINGS, normalizeSettings, STOP_SHORTCUT_PATTERN, repairStaleSettings, readJsonFile } from './mcp/settings.mjs';
 import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
+import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
 
 export const name = 'arya-computer-use';
 export const inject = ['tools'];
@@ -512,8 +515,10 @@ export async function apply(ctx, config) {
   });
 
   // Loopback-only status endpoint (pattern derived from @axyatech/dsh-plugin-rea).
+  const vaultHandler = createVaultHandler();
   ctx.inject(['webServer'], web => {
     web.effect(() => web.webServer.register({ kind: 'exact', path: STATUS_PATH, handler: statusHandler }), 'arya-computer-use: status route');
+    web.effect(() => web.webServer.register({ kind: 'exact', path: VAULT_PATH, handler: vaultHandler }), 'arya-computer-use: vault route');
   });
   function statusHandler(req, res) {
     if (!isLoopbackAddress(req?.socket?.remoteAddress)) return sendJson(res, 403, { error: 'loopback_only' });

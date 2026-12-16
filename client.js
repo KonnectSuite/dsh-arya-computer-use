@@ -18,6 +18,9 @@ window.__ModuleLoader__.load({
     // The host's own status route (index.js STATUS_PATH). Same-origin, loopback-only,
     // no token — the panel is read-only and the route already refuses non-loopback.
     const STATUS_PATH = '/plugins/arya/status';
+    // The host's password vault route (index.js VAULT_PATH). Same-origin, loopback-only:
+    // GET lists entries (never a password); POST adds, updates or deletes one.
+    const VAULT_PATH = '/plugins/arya/vault';
     // The component catalog, as a seed-table module: require resolves it to the host's
     // own singleton when the host ships one (packages/client/web/src/seed.ts), and
     // throws on hosts that do not. The guarded require keeps everything else alive.
@@ -98,6 +101,10 @@ window.__ModuleLoader__.load({
         invalidTimeout: '需为 0 或 1000–600000', invalidCallTimeout: '需为 10000–300000', invalidLeaseBase: '需为 0 或 100–10000',
         persistFailed: '宿主未确认设置已保存，请刷新后重试。', moreInfo: '更多说明',
         statusTitle: '状态', statusUnavailable: '状态不可用。', statusRefresh: '刷新',
+        vaultTitle: '密码保险库', vaultIntro: '已保存的登录信息，代理可在你指定的网站上使用。密码用你的 Windows 账户（DPAPI）加密，不会显示在此页面或模型面前；vault_list 只返回标签、站点和用户名，vault_fill 对主机不匹配的页面一律拒绝。', vaultAddHint: '点击按钮后才会发送。',
+        vaultEmpty: '还没有保存的登录信息，请在下方添加。', vaultSite: '站点', vaultSiteHint: '主机模式：example.com、www.example.com 或 *.example.com；可带协议和路径，例如 https://example.com/login。', vaultUsername: '用户名', vaultPassword: '密码', vaultLabel: '标签', vaultNotes: '备注',
+        vaultAdd: '添加登录信息', vaultEditTitle: '编辑登录信息', vaultSave: '保存修改', vaultEdit: '编辑', vaultCancel: '取消', vaultDelete: '删除', vaultConfirmDelete: '确认删除',
+        vaultPasswordKeep: '留空则保留已保存的密码。', vaultSaved: '已保存。', vaultDeleted: '已删除。', vaultLoaded: '无法连接到密码保险库。', vaultBusy: '处理中…', vaultSiteMismatch: '请输入站点，例如 example.com。', vaultNeedUsername: '请输入用户名。', vaultNeedPassword: '请输入密码。',
         statusLaneBrowser: '浏览器通道', statusLaneDesktop: '桌面通道', statusLaneSession: '本次会话',
         statusEngine: '引擎', statusNative: '原生程序', statusNativeMode: '解析方式', statusProfile: '工具集', statusStrip: '精简',
         statusTools: '暴露的工具', statusPreset: '预设', statusMount: 'MCP 挂载', statusMounted: '已挂载', statusNotMounted: '未挂载',
@@ -186,6 +193,10 @@ window.__ModuleLoader__.load({
         invalidTimeout: 'must be 0 or between 1000 and 600000', invalidCallTimeout: 'must be between 10000 and 300000', invalidLeaseBase: 'must be 0 or between 100 and 10000',
         persistFailed: 'The host did not confirm the saved settings. Refresh and retry.', moreInfo: 'More information',
         statusTitle: 'Status', statusUnavailable: 'Status unavailable.', statusRefresh: 'Refresh',
+        vaultTitle: 'Password vault', vaultIntro: 'Saved sign-ins the agent may use on the sites you name. Passwords are encrypted with your Windows account (DPAPI) and never shown to this page or to the model; vault_list returns only label, site and username, and vault_fill refuses any page whose host does not match the entry site.', vaultAddHint: 'Nothing is sent until you press the button.',
+        vaultEmpty: 'No saved sign-ins yet. Add one below.', vaultSite: 'Site', vaultSiteHint: 'Host pattern: example.com, www.example.com or *.example.com; optionally with a scheme and path such as https://example.com/login.', vaultUsername: 'Username', vaultPassword: 'Password', vaultLabel: 'Label', vaultNotes: 'Notes',
+        vaultAdd: 'Add sign-in', vaultEditTitle: 'Edit sign-in', vaultSave: 'Save changes', vaultEdit: 'Edit', vaultCancel: 'Cancel', vaultDelete: 'Delete', vaultConfirmDelete: 'Confirm delete',
+        vaultPasswordKeep: 'Leave blank to keep the saved password.', vaultSaved: 'Saved.', vaultDeleted: 'Deleted.', vaultLoaded: 'The vault could not be reached.', vaultBusy: 'Working…', vaultSiteMismatch: 'Enter a site such as example.com.', vaultNeedUsername: 'Enter a username.', vaultNeedPassword: 'Enter a password.',
         statusLaneBrowser: 'Browser lane', statusLaneDesktop: 'Desktop lane', statusLaneSession: 'This session',
         statusEngine: 'Engine', statusNative: 'Native binary', statusNativeMode: 'Resolved by', statusProfile: 'Tool profile', statusStrip: 'Trimming',
         statusTools: 'Exposed tools', statusPreset: 'Preset', statusMount: 'MCP mount', statusMounted: 'mounted', statusNotMounted: 'not mounted',
@@ -590,6 +601,127 @@ window.__ModuleLoader__.load({
             h(P.Button, { variant: 'ghost', size: 'sm', onClick: () => { Promise.resolve(P.writeClipboard(JSON.stringify(status, null, 2))).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); } }, copied ? tr('copied') : tr('copy')))
             : h('span', { style: descStyle }, tr('statusUnavailable'))));
     }
+    // ---------------------------------------------------------------- password vault
+    // Settings -> Computer Use -> Password vault. The page talks only to the
+    // host's loopback vault route: GET lists entries (label, site, username and
+    // notes - never a password), POST adds, updates or deletes one. The password
+    // input is write-only: it is cleared after every save, and the host never
+    // sends a saved password back to this page or to the model.
+    function VaultSection() {
+      const [entries, setEntries] = React.useState([]);
+      const [loadError, setLoadError] = React.useState('');
+      const [message, setMessage] = React.useState('');
+      const [busy, setBusy] = React.useState(false);
+      const [editingId, setEditingId] = React.useState(null);
+      const [confirmId, setConfirmId] = React.useState(null);
+      const [site, setSite] = React.useState('');
+      const [username, setUsername] = React.useState('');
+      const [password, setPassword] = React.useState('');
+      const [label, setLabel] = React.useState('');
+      const [notes, setNotes] = React.useState('');
+      const resetForm = () => { setEditingId(null); setSite(''); setUsername(''); setPassword(''); setLabel(''); setNotes(''); setConfirmId(null); };
+      const load = React.useCallback(() => fetch(VAULT_PATH, { credentials: 'same-origin' })
+        .then((response) => (response.ok ? response.json() : Promise.reject(Error(String(response.status)))))
+        .then((body) => { if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
+        .catch(() => setLoadError(tr('vaultLoaded'))), []);
+      React.useEffect(() => { load(); }, [load]);
+      const post = async (payload) => {
+        const response = await fetch(VAULT_PATH, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        let body = null;
+        try { body = await response.json(); } catch { body = null; }
+        if (!response.ok || !body || body.ok !== true) throw Error((body && (body.message || body.error)) || ('HTTP ' + response.status));
+        return body;
+      };
+      const submit = async (event) => {
+        if (event && event.preventDefault) event.preventDefault();
+        if (busy) return;
+        setMessage('');
+        if (!site.trim()) { setMessage(tr('vaultSiteMismatch')); return; }
+        if (!username.trim()) { setMessage(tr('vaultNeedUsername')); return; }
+        if (!editingId && !password) { setMessage(tr('vaultNeedPassword')); return; }
+        setBusy(true);
+        try {
+          const payload = editingId
+            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), notes: notes.trim(), ...(password ? { password } : {}) }
+            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), notes: notes.trim() };
+          await post(payload);
+          setPassword('');
+          resetForm();
+          await load();
+          setMessage(tr('vaultSaved'));
+        } catch (error) {
+          setPassword('');
+          setMessage(String((error && error.message) || error));
+        } finally {
+          setBusy(false);
+        }
+      };
+      const startEdit = (entry) => {
+        setEditingId(entry.id); setSite(entry.site || ''); setUsername(entry.username || ''); setLabel(entry.label || ''); setNotes(entry.notes || ''); setPassword('');
+        setConfirmId(null); setMessage('');
+      };
+      const remove = async (id) => {
+        if (busy) return;
+        setBusy(true);
+        setMessage('');
+        try {
+          await post({ action: 'delete', id });
+          setConfirmId(null);
+          if (editingId === id) resetForm();
+          await load();
+          setMessage(tr('vaultDeleted'));
+        } catch (error) {
+          setMessage(String((error && error.message) || error));
+        } finally {
+          setBusy(false);
+        }
+      };
+      const inputStyle = { width: '100%', boxSizing: 'border-box', padding: '6px 9px', border: '0.5px solid var(--dsw-alias-border-l4,#9996)', borderRadius: 'var(--dsw-radius-md,8px)', background: 'var(--dsw-alias-bg-layer-1,transparent)', color: 'inherit', font: 'inherit', fontSize: '13px' };
+      const cellStyle = { padding: '5px 8px', textAlign: 'left', verticalAlign: 'middle', fontSize: '12.5px', wordBreak: 'break-all' };
+      const buttonStyle = (primary) => ({ padding: '6px 12px', borderRadius: 'var(--dsw-radius-md,8px)', border: '0.5px solid var(--dsw-alias-border-l4,#9996)', background: primary ? 'var(--dsw-alias-label-primary,#1f2328)' : 'transparent', color: primary ? 'var(--dsw-alias-bg-layer-1,#fff)' : 'inherit', font: 'inherit', fontSize: '12.5px', cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.6 : 1 });
+      const textInput = (name, type, value, setter, extra) => h('input', { type, value, disabled: busy, name: 'arya-vault-' + name, 'data-arya-vault-input': name, autoComplete: 'off', spellCheck: false, style: inputStyle, onChange: (event) => setter(event.target.value), ...(extra || {}) });
+      const fieldBox = (name, text, hint, control) => h('div', { key: name, 'data-arya-vault-field': name, style: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 240px', minWidth: '190px' } },
+        h('span', { style: { fontSize: '12px', fontWeight: 600 } }, text),
+        hint ? h('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary,#61666b)' } }, hint) : null,
+        control);
+      const entryRow = (entry) => h('tr', { key: entry.id, 'data-arya-vault-row': entry.id },
+        h('td', { style: cellStyle }, entry.label || ''),
+        h('td', { style: cellStyle }, entry.site),
+        h('td', { style: cellStyle }, entry.username),
+        h('td', { style: { ...cellStyle, whiteSpace: 'nowrap' } },
+          h('button', { type: 'button', 'data-arya-vault-action': 'edit', 'data-arya-vault-id': entry.id, disabled: busy, style: { ...buttonStyle(false), marginRight: '6px' }, onClick: () => startEdit(entry) }, tr('vaultEdit')),
+          confirmId === entry.id
+            ? h('button', { type: 'button', 'data-arya-vault-action': 'confirm-delete', 'data-arya-vault-id': entry.id, disabled: busy, style: buttonStyle(false), onClick: () => remove(entry.id) }, tr('vaultConfirmDelete'))
+            : h('button', { type: 'button', 'data-arya-vault-action': 'delete', 'data-arya-vault-id': entry.id, disabled: busy, style: buttonStyle(false), onClick: () => setConfirmId(entry.id) }, tr('vaultDelete'))));
+      return h('div', { 'data-arya-vault': 'true' },
+        h('div', { style: { ...cardStyle, padding: '12px 14px 14px' } },
+          h('p', { style: { ...descStyle, marginTop: 0 } }, tr('vaultIntro')),
+          loadError ? h('p', { style: descStyle, 'data-arya-vault-error': 'true' }, loadError) : null,
+          entries.length === 0
+            ? h('p', { style: descStyle, 'data-arya-vault-empty': 'true' }, tr('vaultEmpty'))
+            : h('table', { 'data-arya-vault-table': 'true', style: { width: '100%', borderCollapse: 'collapse', marginBottom: '4px' } },
+              h('thead', null, h('tr', null,
+                h('th', { style: cellStyle }, tr('vaultLabel')),
+                h('th', { style: cellStyle }, tr('vaultSite')),
+                h('th', { style: cellStyle }, tr('vaultUsername')),
+                h('th', { style: cellStyle }, ''))),
+              h('tbody', null, ...entries.map(entryRow)))),
+        h('form', { 'data-arya-vault-form': editingId ? 'edit' : 'add', onSubmit: submit, style: { ...cardStyle, padding: '12px 14px 14px', marginTop: '12px' } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px', marginBottom: '10px', flexWrap: 'wrap' } },
+            h('span', { style: { fontSize: '13.5px', fontWeight: 600 } }, editingId ? tr('vaultEditTitle') : tr('vaultAdd')),
+            h('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary,#61666b)' } }, tr('vaultAddHint'))),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' } },
+            fieldBox('site', tr('vaultSite'), tr('vaultSiteHint'), textInput('site', 'text', site, setSite, { placeholder: 'example.com', autoCapitalize: 'off' })),
+            fieldBox('username', tr('vaultUsername'), null, textInput('username', 'text', username, setUsername, { autoCapitalize: 'off' })),
+            fieldBox('password', tr('vaultPassword'), editingId ? tr('vaultPasswordKeep') : null, textInput('password', 'password', password, setPassword, { autoComplete: 'new-password' })),
+            fieldBox('label', tr('vaultLabel'), null, textInput('label', 'text', label, setLabel, null)),
+            fieldBox('notes', tr('vaultNotes'), null, textInput('notes', 'text', notes, setNotes, null))),
+          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            h('button', { type: 'submit', 'data-arya-vault-action': 'save', disabled: busy, style: buttonStyle(true) }, editingId ? tr('vaultSave') : tr('vaultAdd')),
+            editingId ? h('button', { type: 'button', 'data-arya-vault-action': 'cancel', disabled: busy, style: buttonStyle(false), onClick: resetForm }, tr('vaultCancel')) : null,
+            busy ? h('span', { style: descStyle }, tr('vaultBusy')) : null)),
+        message ? h('p', { role: 'status', 'aria-live': 'polite', 'data-arya-vault-message': 'true', style: descStyle }, message) : null);
+    }
     function useShell(props, model) {
       // The reserved hooks compartment arrives bound as useCard (ui-slots
       // InjectFace); the plain store member is the fallback for hosts whose slot
@@ -660,7 +792,7 @@ window.__ModuleLoader__.load({
       };
       // One screenful per lane (the bili pill tabs); switching tabs never
       // unmounts the form, so staged drafts survive.
-      const tabs = [['desktop', 'desktopTitle'], ['indicator', 'indicatorTitle'], ['progress', 'progressTitle'], ['browser', 'browserTitle'], ['status', 'statusTitle']];
+      const tabs = [['desktop', 'desktopTitle'], ['indicator', 'indicatorTitle'], ['progress', 'progressTitle'], ['browser', 'browserTitle'], ['vault', 'vaultTitle'], ['status', 'statusTitle']];
       const [tab, setTab] = React.useState('desktop');
       return h(as, { 'data-arya-settings': 'true' },
         h('style', null, artCss),
@@ -749,6 +881,7 @@ window.__ModuleLoader__.load({
               ].map(([id, count]) => ({ id, short: id + ' · ' + count, label: id + ' · ' + count + ' ' + tr('toolsUnit') })) }),
               segRow('browserToolFlags', 'browserFlags', [{ value: 'strip', label: tr('browserFlagsStrip') }, { value: 'lean', label: tr('browserFlagsLean') }, { value: 'off', label: tr('browserFlagsOff') }], 'browserFlagsHint'),
             ], null, P.IconChecklistOutlineRegular)) : null,
+          tab === 'vault' ? h('div', { role: 'tabpanel', 'data-arya-vault-tab': true }, h(VaultSection)) : null,
           tab === 'status' ? h('div', { role: 'tabpanel', 'data-arya-status-tab': true },
             h('div', { style: { display: 'flex', justifyContent: 'flex-end', margin: '0 0 10px' } },
               h(P.Button, { variant: 'ghost', size: 'sm', icon: h(P.IconRefreshOutlineRegular, { size: 14 }), onClick: load }, tr('statusRefresh'))),

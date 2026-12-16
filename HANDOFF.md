@@ -1,5 +1,32 @@
 # Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
 
+## 1.1.0 — password vault + dependency pins (2026-12-16, staged on branch `update/1.1.0-vault`)
+
+Not released: prepared locally on branch `update/1.1.0-vault` from `40cb92d` (main at 1.0.21).
+Nothing pushed, tagged or published; the desktop profile is untouched.
+
+- Dependencies: `agent-browser` 0.45.1, `agent-desktop` 1.4.1 (exact pins; `package-lock.json`
+  refreshed by `npm install`). Upstream 0.45.1 adds dialog tools and `--observe`, keeps every
+  tool name used here; no adapter change. 1.4.1 is a patch release.
+- Password vault: `mcp/vault.mjs` (store + DPAPI through `scripts/dpapi.ps1`, CurrentUser;
+  file `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\vault.json`; no key on disk),
+  `mcp/vault-http.mjs` (route `/plugins/arya/vault`: loopback only, same-origin Origin check,
+  JSON only, 16 KiB body cap), `mcp/vault-relay.mjs` (tools `vault_list`, `vault_fill`;
+  `mcp/browser-launcher.mjs` is now the relay in front of `agent-browser mcp`), `client.js`
+  Password vault tab, login paragraph in `skills/arya-desktop/SKILL.md`.
+- Host rule for `vault_fill`: current page URL read first; refuse `host_mismatch` unless the
+  page host equals the entry site host (or is a subdomain for `*.domain`), with stored scheme,
+  port and path prefix honoured; nothing is decrypted or filled on a mismatch.
+- Checks: `npm test` 18 pass (18 total, Windows for DPAPI cases); `npm run check` 16 files;
+  `npm run verify:package`; `npm run verify:index` (23 versions after the index.json entry).
+- Not verified: a live `vault_fill` against a real page. Chrome could not auto-launch from the
+  bot shell (`driver_failed_to_start`, exits early even headed / `--no-sandbox`), so the fill is
+  covered by the relay tests with a fake agent-browser MCP child, and results are shaped on the
+  real agent-browser 0.45.1 MCP `tools/list` (36 core tools) and its result envelope.
+- Known gaps: `LegacyCard` (hosts without the primitives catalog) has no vault tab; there is no
+  master password (anything running as the Windows user can decrypt the vault); vault tools are
+  in the web lane only; no vault activity rows in the chat activity feed.
+
 ## 1.0.20 — packaging-gate fix-forward (2026-12-02)
 
 1.0.19 shipped with a `verify:package` parser that only understood the object shape npm 12 prints

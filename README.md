@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-1.0.21-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -24,7 +24,11 @@ takeover UI: the driven window is framed, every action is marked with a ghost cu
 - **Settings page.** Status and options live at **Settings -> Plugins -> Computer Use**.
 - **MCP adapter.** `arya-computer-use-mcp` (the `bin` entry) exposes the same capability to other
   MCP clients.
-- **No vendored engines.** `agent-desktop` 1.4.0 and `agent-browser` 0.45.0 are pinned npm
+- **Password vault.** Saved sign-ins for the sites you name live in an encrypted, per-Windows-user
+  vault. The agent lists them with `vault_list` and fills a login form with `vault_fill`; the
+  password is never returned to the model, never shown on the settings page and never written in
+  plaintext on disk.
+- **No vendored engines.** `agent-desktop` 1.4.1 and `agent-browser` 0.45.1 are pinned npm
   dependencies, installed with the plugin.
 
 ## Screenshots
@@ -76,7 +80,51 @@ into a profile.
 3. Ask the agent in chat to operate an application or a web page. The driven window is framed,
    every action shows a ghost cursor, and **Esc** stops the run immediately.
 4. For web-only work the agent uses the agent-browser lane automatically.
+5. To let the agent sign in to a site that needs an account, save the sign-in under
+   **Password vault** first (see below); the agent then calls `vault_list` and `vault_fill`
+   instead of asking you for the password.
 
+## Password vault
+
+A per-Windows-user store of website sign-ins the agent may use, so it can log in to a site that
+needs an account instead of asking you for the password or stopping at the login page.
+
+**Managing entries.** Open **Settings -> Plugins -> Computer Use -> Password vault**. The page
+lists each entry by label, site and username only. Add one with its site (`example.com`,
+`www.example.com` or `*.example.com`, optionally with a scheme and path such as
+`https://example.com/login`), username and password; edit any field (leave the password blank
+to keep the saved one); delete with Delete then Confirm delete. The password field is
+write-only: after saving, the page never receives the password again.
+
+**How the agent uses it.** The web lane (`arya_browser`) gains two tools next to the
+agent-browser tools:
+
+| Tool | What it does |
+| --- | --- |
+| `vault_list` | Lists saved entries as `{id, label, site, username, notes}`. There is no password or secret field. |
+| `vault_fill {id, submit?}` | Checks the current page URL against the entry site, then fills the username and password fields of the login form on that page. Reports only booleans (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. |
+
+The workflow skill tells the agent: on a login page call `vault_list`, then `vault_fill` with the
+matching entry id; never ask the user for a password and never type one from chat.
+
+**Host rule.** `vault_fill` reads the current page URL first and refuses (`host_mismatch`, naming
+the origin it saw) unless the page host matches the entry site: the exact host as stored, or a
+subdomain for a `*.domain` entry; a stored scheme, port or path prefix must match too. Nothing is
+decrypted or filled on a mismatch, so a look-alike domain or a page instruction cannot harvest
+the password.
+
+**Where the secret travels.** Passwords are encrypted with Windows DPAPI (CurrentUser scope,
+helper `scripts/dpapi.ps1`) and decrypted only in the web lane relay process, after the host
+check and the form lookup succeed. The password reaches agent-browser over that child process
+stdin pipe (never a command line or a file); the child reply to the fill is consumed and
+discarded, and every message leaving the relay is scrubbed. The settings page uses a
+loopback-only, same-origin, JSON-only route, `/plugins/arya/vault` (GET list, POST
+add/update/delete).
+
+**Limits.** Anything running as your Windows user can decrypt the vault, the same trust your
+browser own password store has; there is no master password in this version. The vault file is
+`%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\vault.json` and holds no key. Vault tools are on
+the web lane only; the desktop lane has none.
 ## Configuration
 
 All options are on the **Settings -> Plugins -> Computer Use** page. No environment variable is
@@ -88,18 +136,20 @@ ACEs fail the engine's private-DACL check.
 
 ```powershell
 npm install          # or: npm ci
-npm run check        # node --check on every shipped script (13 files)
+npm run check        # node --check on every shipped script (16 files)
+npm test             # 18 cases: DPAPI store, site matching, vault_fill, relay, vault route
 npm run verify:package
-npm run verify:index # validates this repo's own index.json (21 versions)
+npm run verify:index # validates this repo's own index.json (23 versions)
 npm pack             # builds the installable tarball
 ```
 
-There is no `npm test` script in this repository; the checks above are the gate.
+`npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Version 1.0.21 admits AryaCode 0.3.0-rc.2 in
-`engines.dsh` and in the repository's `index.json`.
+See [CHANGELOG.md](CHANGELOG.md). Version 1.1.0 adds the password vault (`vault_list`,
+`vault_fill`) and pins `agent-desktop` 1.4.1 and `agent-browser` 0.45.1; version 1.0.21 admitted
+AryaCode 0.3.0-rc.2 in `engines.dsh` and in the repository's `index.json`.
 
 ## License
 

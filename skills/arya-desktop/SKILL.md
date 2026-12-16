@@ -251,6 +251,13 @@ window tree — not the sheet — is the read you want.
   origin — running one is a single call instead of re-driving each step. Saving
   and running are engine-side writes the engine may gate behind its own
   confirmation (`flow_write:<id>`); never reach for `--allow-write`.
+- **Password vault (logins):** on a login page call `vault_list`, find the entry
+  whose site matches the page host, then call `vault_fill {id}` (add `submit: true`
+  to also submit the form). The password is never shown to you: never ask the user
+  for a password and never type one from chat. If `vault_fill` answers
+  `host_mismatch`, the page is not the entry site: stop and tell the user, do not
+  try other entries or another host. Entries are managed by the user at
+  Settings -> Plugins -> Computer Use -> Password vault.
 - **Menus:** open one with `click` on a `haspopup` item, then read it with
   `list_surfaces` / `snapshot {surface: "menu"}` and act on its refs. Win32 /
   WPF / Chromium menus are detected; WinUI3/MSIX menus may not be — then the

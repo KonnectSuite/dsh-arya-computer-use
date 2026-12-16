@@ -1,11 +1,12 @@
 {
   "name": "@aryacode/dsh-plugin-arya-computer-use",
-  "version": "1.0.21",
+  "version": "1.1.0",
   "description": "Computer use for DSH/AryaCode: agent-desktop UIA engine, agent-browser web lane, takeover UI with a ghost cursor",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "check": "node scripts/check.mjs",
+    "test": "node --test test/*.test.mjs",
     "verify:package": "node scripts/verify-package.mjs",
     "verify:index": "node scripts/verify-market-index.mjs",
     "release": "node scripts/release-git.mjs"
@@ -34,7 +35,10 @@
     "mcp/takeover.mjs",
     "mcp/activity.mjs",
     "mcp/browser-launcher.mjs",
+    "mcp/vault.mjs",
+    "mcp/vault-relay.mjs",
     "scripts/quiet-input.ps1",
+    "scripts/dpapi.ps1",
     "scripts/windows-takeover.ps1",
     "scripts/windows-takeover.cs",
     "scripts/ocr.ps1",
@@ -53,8 +57,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0",
-    "agent-browser": "0.45.0",
-    "agent-desktop": "1.4.0"
+    "agent-browser": "0.45.1",
+    "agent-desktop": "1.4.1"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-mcp-client": ">=0.1.0-rc.2 || >=0.2.0-rc.2"
