@@ -27,7 +27,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   indicatorEnabled: true, cursorIndicatorEnabled: true, remoteIndicatorVisible: true, indicatorText: 'Arya is controlling your computer', pointerLabel: 'Arya',
   indicatorPosition: 'top', indicatorIdleMs: 800, stopShortcut: '',
   resumeToken: 0, previewToken: 0,
-  headedDefault: false, overlayDefault: true, driverLockEnabled: true, toolPreset: 'lite',
+  headedDefault: false, overlayDefault: true, driverLockEnabled: true, toolPreset: 'lite', pixelTools: false,
   browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false,
   browserToolFlags: 'strip', browserExecutablePath: '',
   // Host-wide web-lane flags the launcher really passes (1.0.13): domains, idle
@@ -60,7 +60,7 @@ export function normalizeStopShortcut(value) {
 // returned so it can be reported. Values typed on the settings page (shortcut,
 // text, numbers) stay strict, so a mistyped one is still refused when saved.
 const SETTING_CHOICES = { indicatorPosition: ['top', 'bottom'] };
-const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'cursorIndicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'browserHeaded', 'browserUseSystemCa'];
+const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'cursorIndicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserUseSystemCa'];
 SETTING_CHOICES.progressOverlayPosition = ['top-right','top-left','bottom-right','bottom-left','custom'];
 SETTING_CHOICES.progressOverlayMode = ['source','summary'];
 SETTING_CHOICES.browserTools = ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'];

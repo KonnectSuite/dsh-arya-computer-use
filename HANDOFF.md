@@ -17,7 +17,7 @@ Nothing pushed, tagged or published; the desktop profile is untouched.
 - Host rule for `vault_fill`: current page URL read first; refuse `host_mismatch` unless the
   page host equals the entry site host (or is a subdomain for `*.domain`), with stored scheme,
   port and path prefix honoured; nothing is decrypted or filled on a mismatch.
-- Checks: `npm test` 18 pass (18 total, Windows for DPAPI cases); `npm run check` 16 files;
+- Checks: `npm test` 22 pass (22 total, Windows for DPAPI cases); `npm run check` 16 files;
   `npm run verify:package`; `npm run verify:index` (23 versions after the index.json entry).
 - Not verified: a live `vault_fill` against a real page. Chrome could not auto-launch from the
   bot shell (`driver_failed_to_start`, exits early even headed / `--no-sandbox`), so the fill is
@@ -26,6 +26,19 @@ Nothing pushed, tagged or published; the desktop profile is untouched.
 - Known gaps: `LegacyCard` (hosts without the primitives catalog) has no vault tab; there is no
   master password (anything running as the Windows user can decrypt the vault); vault tools are
   in the web lane only; no vault activity rows in the chat activity feed.
+- Desktop lane UIA-only by default (later commit on the branch): `screenshot` and `ocr` are opt-in
+  pixel tools behind the new `pixelTools` setting (default false; Settings -> Plugins -> Computer
+  Use -> Pixel tools). While off: not in tools/list under lite or lazy, `tools load` cannot reveal
+  them, a direct call answers `TOOL_DISABLED`, `batch` rejects them before anything runs, the
+  Screenshot folder row shows off. Toggling sends `notifications/tools/list_changed` both ways;
+  facts file gains `pixelTools` and `toolsHidden`.
+- Wording fixed (README, SKILL.md, adapter INSTRUCTIONS, click tool description): every click
+  names a UIA ref; the `physical: true` fallback clicks that ref's live UIA bounding-rectangle
+  centre at raw screen coordinates; no pixel-coordinate click and no tool takes x/y from a
+  screenshot; OCR is no longer described as always available.
+- `index.json` is unchanged by this pass: the 1.1.0 entry still pins `f8d9b81` (the first 1.1.0
+  commit). At release point it at the final code commit, or let sync-market-index regenerate it
+  from the tag.
 
 ## 1.0.20 — packaging-gate fix-forward (2026-12-02)
 

@@ -6,9 +6,11 @@
  * --headed) at server start. This adapter spawns the CLI per call so it can
  * inject per-conversation session ids, the headed toggle, and manage the
  * cursor overlay lifecycle. It also owns the tool surface (DSH's MCP client
- * registers every tool a server exposes, with no filtering), adds OCR
- * (agent-desktop has none) and screenshot-to-file, and surfaces the
- * elevation requirement as a readable diagnostic.
+ * registers every tool a server exposes, with no filtering), and surfaces the
+ * elevation requirement as a readable diagnostic. The engine is UIA-only; the
+ * adapter's own additions — screenshot-to-file and OCR — are pixel tools and
+ * stay off (not listed, not callable, refused in batch) until the person turns
+ * on the pixelTools setting.
  *
  * Tool names register as mcp__arya_desktop__<name>.
  */
@@ -146,6 +148,13 @@ const NATIVE_BATCH_COMMANDS = new Map([
 // --headed is global and applies to every native batch entry, so those steps can
 // never share one native batch with semantic steps.
 const LOOP_BATCH_ACTIONS = new Set(['click', 'type', 'screenshot', 'ocr', 'focus', 'double_click', 'right_click']);
+// Pixel tools: the engine itself is UIA-only. These two are the adapter's own
+// additions and the only things in this lane that turn what is on the user's
+// screen into an image (a PNG file, or OCR text with screen coordinates). They
+// are OFF unless the person turns on the pixelTools setting (Settings ->
+// Plugins -> Computer Use): not listed under either preset, not loadable, and
+// refused by name and in batch.
+const PIXEL_TOOLS = new Set(['screenshot', 'ocr']);
 const BATCH_ARG_KEYS = {
   snapshot: ['app', 'window_id', 'compact', 'skeleton', 'interactive_only', 'max_depth', 'root', 'timeout_ms', 'surface', 'wait_for', 'wait_for_gone', 'wait_timeout'],
   find: ['app', 'window_id', 'name', 'role', 'text', 'value', 'native_id', 'description', 'first', 'last', 'nth', 'limit', 'count', 'exact', 'root', 'timeout_ms', 'surface', 'wait_for', 'wait_for_gone', 'wait_timeout'],
@@ -204,6 +213,7 @@ const state = {
   overlayDefault: true,
   windowId: null,
   toolPreset: 'lite', // 'lite' = every tool in TOOLS, 'lazy' = the core to start, rest on demand
+  pixelTools: false, // opt-in screenshot/ocr (off = UIA-only, the default)
   extraTools: new Set(), // tools revealed by tools {operation:'load'} in the lazy preset
   // Desktop-lane limits that were compiled-in constants before 1.0.13. Polled
   // from the same control file as the behavior switches, so a change applies to
@@ -219,9 +229,14 @@ const state = {
 // notification. The harness re-syncs on that notification
 // (dsh-mcp-client wires listChanged.onChanged â†’ refreshTools).
 const LAZY_CORE = ['tools', 'snapshot', 'find', 'list_surfaces', 'click'];
-const exposedTools = () => (state.toolPreset === 'lazy'
-  ? TOOLS.filter((tool) => LAZY_CORE.includes(tool.name) || state.extraTools.has(tool.name))
-  : TOOLS);
+// Pixel tools are off unless the setting says true: the engine is UIA-only, and
+// screenshot/ocr are the adapter's own additions that turn the screen into an image.
+const pixelToolsEnabled = () => state.pixelTools === true;
+const exposedTools = () => TOOLS.filter((tool) => {
+  if (PIXEL_TOOLS.has(tool.name) && !pixelToolsEnabled()) return false;
+  if (state.toolPreset === 'lazy') return LAZY_CORE.includes(tool.name) || state.extraTools.has(tool.name);
+  return true;
+});
 
 function notifyToolsChanged() {
   // Advertised through capabilities.tools.listChanged; the client re-lists and
@@ -258,6 +273,16 @@ setInterval(() => {
     if (preset !== state.toolPreset) {
       state.toolPreset = preset;
       state.extraTools.clear();
+      notifyToolsChanged();
+      factsDirty = true;
+    }
+    // Pixel tools: strict like every switch here — a missing key means OFF. On a
+    // change the tool surface is re-listed (both directions, so a client always
+    // refreshes); turning them off also drops any lazy-preset reveal.
+    const pixel = settings.pixelTools === true;
+    if (pixel !== state.pixelTools) {
+      state.pixelTools = pixel;
+      if (!pixel) { state.extraTools.delete('screenshot'); state.extraTools.delete('ocr'); }
       notifyToolsChanged();
       factsDirty = true;
     }
@@ -1996,7 +2021,7 @@ const TOOLS = [
     { app: str, window_id: str, name: str, role: str, text: str, value: str, native_id: str, description: str, first: bool, last: bool, nth: int, limit: int, count: bool, exact: bool, root: str, timeout_ms: int, surface, wait_for: waitFor, wait_for_gone: waitForGone, wait_timeout: waitTimeout }),
   tool('get', 'Read one control: property text|value|title|bounds|role|states.', { ref_id: str, property: str }),
   tool('is', 'Check one control: visible|enabled|checked|focused|expanded|selected.', { ref_id: str, property: str }),
-  tool('click', 'Press a control with no pixels: the engine tries InvokePattern, then LegacyIAccessible. When both are refused the adapter retries the ref\u2019s own patterns (select/toggle/expand/collapse) and then posts a background WM_* click to the control window, so the user\u2019s pointer and foreground are untouched. That ladder runs in order and a failure names the rung that failed: when the posted click is the rung that failed, the app ignores background input and only physical:true with the user\u2019s consent can drive it \u2014 the error says which. One exception stops the ladder outright: if the engine reports the outcome as UNCERTAIN (error.disposition.retry unsafe \u2014 the handler may already have run, the usual case being a button that opens a modal dialog) nothing is re-delivered, because repeating it would duplicate the effect; read the state instead. A posted click only proves the queue took it, not that the app acted: re-read the control, and if nothing changed call again with physical:true. On a list/tree/tab/option item the adapter judges the posted click against the app itself - its state, its selection, the window title and the containers named after it - so a provable no-op comes back ok:false ACTION_FAILED details.kind posted_no_effect with retry:safe (nothing landed, retry or pass physical:true) instead of a success-looking delivered_unverified. Verify by re-snapshot.', { ref_id: str, timeout_ms: int, physical: bool }),
+  tool('click', 'Press a control named by its UIA ref: the engine tries InvokePattern, then LegacyIAccessible. When both are refused the adapter retries the ref\u2019s own patterns (select/toggle/expand/collapse) and then posts a background WM_* click to the control window, so the user\u2019s pointer and foreground are untouched. That ladder runs in order and a failure names the rung that failed: when the posted click is the rung that failed, the app ignores background input and only physical:true with the user\u2019s consent can drive it \u2014 the error says which. One exception stops the ladder outright: if the engine reports the outcome as UNCERTAIN (error.disposition.retry unsafe \u2014 the handler may already have run, the usual case being a button that opens a modal dialog) nothing is re-delivered, because repeating it would duplicate the effect; read the state instead. A posted click only proves the queue took it, not that the app acted: re-read the control, and if nothing changed call again with physical:true. On a list/tree/tab/option item the adapter judges the posted click against the app itself - its state, its selection, the window title and the containers named after it - so a provable no-op comes back ok:false ACTION_FAILED details.kind posted_no_effect with retry:safe (nothing landed, retry or pass physical:true) instead of a success-looking delivered_unverified. With physical:true the fallback clicks the live UIA bounding-rectangle centre of that ref at raw screen coordinates; the tool accepts no x/y and there is no pixel-coordinate click. Verify by re-snapshot.', { ref_id: str, timeout_ms: int, physical: bool }),
   tool('focus', 'Focus a control through UIA SetFocus. On Windows SetFocus takes the desktop foreground window, so it is physical by nature and runs only with physical:true. For text entry prefer set_value, which focuses the field itself; to press a control use click.', { ref_id: str, timeout_ms: int, physical: bool }),
   tool('double_click', 'Double-click a control. Default is a background posted double-click (WM_LBUTTONDBLCLK) at the element centre: no pointer movement, no foreground change. The adapter then checks whether a new window or surface appeared: if so the result is delivered_verified; if nothing is observable, re-read the control to confirm the effect. With physical:true a posted click that produced no observable effect (or could not be posted at all) escalates in the SAME call to the engine\u2019s own headed double-click, which resolves the element\u2019s clickable point internally \u2014 so it delivers even on WinUI/XAML controls that expose no live bounding rectangle \u2014 and brings the window forward; without consent it reports not_delivered. Verify by re-snapshot.', { ref_id: str, timeout_ms: int, physical: bool }),
   tool('right_click', 'Open a control\u2019s context menu. Default is a background posted right-click at the element centre: no pointer movement, no foreground change. The adapter then checks list_surfaces for a new menu: if one appeared the result is delivered_verified; if not, with physical:true it escalates in the SAME call to the engine\u2019s own headed right-click (which resolves the clickable point internally, so it works even on WinUI/XAML controls with no live bounding rectangle), and without consent it reports not_delivered. The menu is a separate surface: after this, look for it with list_surfaces or snapshot/find surface "menu" \u2014 a window snapshot will not show it (a WinUI context menu appears as a "PopupHost" window).', { ref_id: str, timeout_ms: int, physical: bool }),
@@ -2018,9 +2043,9 @@ const TOOLS = [
   tool('restore_window', 'Restore a minimized window so it has a tree to read. A background window is still readable and clickable, but a minimized one is not, so restore it first. No pointer movement and no foreground change.', { window_id: str, app: str }),
   tool('launch', 'Start an app. Bare names resolve only under System32; otherwise pass the absolute exe path. It attaches to a running instance by default; several instances of one name is AMBIGUOUS_TARGET with no pid flag, so drive the instance through its window_id instead of launching again.', { app: str, args: { type: 'array', items: str }, cwd: str, activate: bool, timeout_ms: int }),
   tool('wait', 'Pause (ms) or wait for a condition before acting: window/app/text/element. Prefer a condition over a blind pause — ms waits are the slowest way to look impatient. event window-opened|window-closed|app-launched|app-terminated|focus-changed|surface-appeared|surface-dismissed needs no id and catches dialogs and menus; menu/menu_closed wait for an open/closed menu; notification waits for a toast. An already-settled wait answers immediately instead of sitting on the timeout: window-closed for a window that is already gone, window-opened for one that is already open (data.already=true). A text wait can answer AMBIGUOUS_TARGET when several windows of the app qualify: narrow it with app, or use event instead. Measured: a text wait sees a CHANGED value only ~2s into the wait, so timeout_ms under 4000 usually misses a change that just happened — to confirm an action landed, read the control (find with its name, or get property value) instead of waiting for text.', { ms: int, app: str, window: str, window_id: str, element: str, text: str, timeout_ms: int, event: { type: 'string', enum: ['window-opened', 'window-closed', 'app-launched', 'app-terminated', 'focus-changed', 'surface-appeared', 'surface-dismissed'], description: 'Baseline-diff event: it detects a surface that appears or disappears during the wait without needing its id.' }, menu: str, menu_closed: str, notification: str, predicate: { type: 'string', enum: ['exists', 'enabled', 'visible', 'actionable', 'value'], description: 'Condition on element (a qualified ref), used with value/action.' }, value: str, count: int, action: str }),
-  tool('screenshot', 'Capture a window/screen PNG to a file; returns the file path. Use for visual evidence only — trees are the primary signal. Pass exactly one target: screen wins over window_id, window_id wins over app.', { app: str, window_id: str, screen: int }),
-  tool('ocr', 'Read text from a screenshot via Windows OCR (for canvas/games/no-a11y-tree UIs). Returns lines with SCREEN coordinates (not refs). query filters lines. Pass exactly one target: screen wins over window_id, window_id wins over app.', { app: str, window_id: str, screen: int, query: str }),
-  tool('batch', `Run 1-${MAX_BATCH} planned actions on one target; stops on first error, then observes once. Each step: {action, arguments}. Native single-process actions (fast path): snapshot,find,get,is,set_value,press,scroll,scroll_to,select,check,uncheck,clear,expand,collapse,toggle,wait. click,type,focus,double_click,right_click,screenshot,ocr run step by step so each can pick its own delivery.`, { commands_json: str, stop_on_error: bool, timeout_ms: int }, ['commands_json']),
+  tool('screenshot', 'Pixel tool, off by default (Settings -> Plugins -> Computer Use -> Pixel tools). Capture a window/screen PNG to a file; returns the file path. Use for visual evidence only — trees are the primary signal. Pass exactly one target: screen wins over window_id, window_id wins over app.', { app: str, window_id: str, screen: int }),
+  tool('ocr', 'Pixel tool, off by default (Settings -> Plugins -> Computer Use -> Pixel tools). Read text from a screenshot via Windows OCR (for canvas/games/no-a11y-tree UIs). Returns lines with SCREEN coordinates (not refs). query filters lines. Pass exactly one target: screen wins over window_id, window_id wins over app.', { app: str, window_id: str, screen: int, query: str }),
+  tool('batch', `Run 1-${MAX_BATCH} planned actions on one target; stops on first error, then observes once. Each step: {action, arguments}. Native single-process actions (fast path): snapshot,find,get,is,set_value,press,scroll,scroll_to,select,check,uncheck,clear,expand,collapse,toggle,wait. click,type,focus,double_click,right_click (and screenshot,ocr only when pixel tools are enabled) run step by step so each can pick its own delivery.`, { commands_json: str, stop_on_error: bool, timeout_ms: int }, ['commands_json']),
   tool('tools',
     'Manage the adapter: operation list|describe (tool surface + state), load {names} (reveal tools when the lazy preset is on), headed {on} (opts every physical path in this conversation in for five minutes; per-call physical:true is the narrower choice), overlay {on} (presentation cursor overlay), session_end {operation} (end this conversation\'s driver session).',
     { operation: str, name: str, names: { type: 'array', items: str }, on: bool }),
@@ -2051,8 +2076,10 @@ function publishDesktopFacts() {
       // shape issue #2 was about — so it must never be silent here either.
       nativeMode: NATIVE_BIN ? 'package-bin' : 'shim',
       toolPreset: state.toolPreset,
+      pixelTools: state.pixelTools,
       toolsExposed: exposedTools().length,
       toolsTotal: TOOLS.length,
+      toolsHidden: TOOLS.length - exposedTools().length,
       engineCallTimeoutMs: state.engineCallTimeoutMs,
       leaseRetryBaseMs: state.leaseRetryBaseMs,
       screenshotDir: state.screenshotDir || DEFAULT_SHOTS_DIR,
@@ -2093,6 +2120,21 @@ async function callTool(name, args = {}) {
 }
 
 async function dispatchTool(name, args = {}) {
+  // Pixel tools off (the default): refuse by name before anything is queued or
+  // spawned. Nothing was captured and nothing was sent.
+  if (PIXEL_TOOLS.has(name) && !pixelToolsEnabled()) {
+    return {
+      version: ENVELOPE_VERSION,
+      ok: false,
+      command: name,
+      error: {
+        code: 'TOOL_DISABLED',
+        message: `'${name}' is off: this desktop lane is UIA-only by default and does not capture the screen or read pixels. Every read is an accessibility tree and every action names a UIA ref.`,
+        suggestion: 'Read the window with snapshot or find, then act on a ref it returns. To add screenshot and ocr back, turn on "Pixel tools" in Settings -> Plugins -> Computer Use (pixelTools in the plugin settings).',
+        disposition: { delivery: 'not_delivered', retry: 'safe' },
+      },
+    };
+  }
   currentRefId = typeof args?.ref_id === 'string' && args.ref_id.trim() ? args.ref_id : null;
   if (currentRefId) lastTouchedRef = currentRefId;
   if (INPUT_TOOLS.has(name)) {
@@ -2889,11 +2931,27 @@ async function dispatchTool(name, args = {}) {
         return { content: [{ type: 'text', text: `batch needs 1-${MAX_BATCH} steps (got ${Array.isArray(commands) ? commands.length : 'non-array'}).` }], isError: true };
       }
       const actions = commands.map((step) => String(step?.action || ''));
-      const unknown = actions.filter((action) => !NATIVE_BATCH_COMMANDS.has(action) && !LOOP_BATCH_ACTIONS.has(action));
+      // screenshot and ocr are not batch actions while pixel tools are off: they
+      // are refused here as unknown, before anything is queued.
+      const loopActions = pixelToolsEnabled()
+        ? LOOP_BATCH_ACTIONS
+        : new Set([...LOOP_BATCH_ACTIONS].filter((action) => !PIXEL_TOOLS.has(action)));
+      const unknown = actions.filter((action) => !NATIVE_BATCH_COMMANDS.has(action) && !loopActions.has(action));
       if (unknown.length > 0) {
-        return { content: [{ type: 'text', text: JSON.stringify({ ok: false, unknown, supported: [...NATIVE_BATCH_COMMANDS.keys(), ...LOOP_BATCH_ACTIONS] }) }], isError: true };
+        const disabled = pixelToolsEnabled() ? [] : unknown.filter((action) => PIXEL_TOOLS.has(action));
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              ok: false, unknown,
+              ...(disabled.length > 0 ? { disabled, hint: 'screenshot and ocr are pixel tools and are off by default (Settings -> Plugins -> Computer Use -> Pixel tools); nothing in this batch ran.' } : {}),
+              supported: [...NATIVE_BATCH_COMMANDS.keys(), ...loopActions],
+            }),
+          }],
+          isError: true,
+        };
       }
-      if (!actions.some((action) => LOOP_BATCH_ACTIONS.has(action))) {
+      if (!actions.some((action) => loopActions.has(action))) {
         // One engine process for the whole batch. Every CLI call costs ~85 ms of
         // spawn plus UIA cold start, and the engine runs the same policy checks and
         // dispatch per entry, so this is ~1.7x faster than the loop and keeps each
@@ -2930,6 +2988,9 @@ async function dispatchTool(name, args = {}) {
         const op = args.operation || 'list';
         if (op === 'describe') {
           const t = TOOLS_BY_NAME.get(args.name);
+          if (t && PIXEL_TOOLS.has(t.name) && !pixelToolsEnabled()) {
+            return { content: [{ type: 'text', text: JSON.stringify({ ok: false, disabled: t.name, hint: 'pixel tools are off by default (Settings -> Plugins -> Computer Use -> Pixel tools); this lane is UIA-only while they are off' }) }], isError: true };
+          }
           if (t) return { content: [{ type: 'text', text: JSON.stringify(t) }] };
           // `describe` with no name is the model asking what this lane can do, not
           // asking after a tool literally named "undefined" — answer the question
@@ -2941,6 +3002,7 @@ async function dispatchTool(name, args = {}) {
                 text: JSON.stringify({
                   ok: true,
                   preset: state.toolPreset,
+                  pixelTools: pixelToolsEnabled(),
                   tools: exposedTools().map((tool) => ({ name: tool.name, description: tool.description })),
                   state: { session: state.sessionId, sessionStarted: state.sessionStarted, headed: effectiveHeaded(), headedDefault: state.headedDefault, overlay: effectiveOverlay(), overlayDefault: state.overlayDefault },
                   engine_state_root: ENGINE_STATE_ROOT,
@@ -2978,6 +3040,10 @@ async function dispatchTool(name, args = {}) {
             : typeof args.names === 'string' && args.names.trim()
               ? args.names.split(/[,\s]+/).filter(Boolean)
               : [];
+          const disabled = pixelToolsEnabled() ? [] : requested.filter((name) => PIXEL_TOOLS.has(name));
+          if (disabled.length > 0) {
+            return { content: [{ type: 'text', text: JSON.stringify({ ok: false, disabled, hint: 'screenshot and ocr are pixel tools and are off by default (Settings -> Plugins -> Computer Use -> Pixel tools); they cannot be loaded while off' }) }], isError: true };
+          }
           const unknown = requested.filter((name) => !TOOLS_BY_NAME.has(name));
           if (unknown.length > 0) {
             return { content: [{ type: 'text', text: JSON.stringify({ ok: false, unknown, hint: 'see tools {operation:"describe"} or the tool list' }) }], isError: true };
@@ -2985,6 +3051,7 @@ async function dispatchTool(name, args = {}) {
           const before = exposedTools().length;
           const revealAll = requested.length === 0 || requested.includes('all');
           for (const tool of TOOLS) {
+            if (PIXEL_TOOLS.has(tool.name) && !pixelToolsEnabled()) continue;
             if (revealAll || requested.includes(tool.name)) state.extraTools.add(tool.name);
           }
           const after = exposedTools().length;
@@ -3017,7 +3084,8 @@ async function dispatchTool(name, args = {}) {
             text: JSON.stringify({
               tools: exposedTools().map((t) => t.name),
               preset: state.toolPreset,
-              hidden: state.toolPreset === 'lazy' ? TOOLS.length - exposedTools().length : 0,
+              pixelTools: pixelToolsEnabled(),
+              hidden: TOOLS.length - exposedTools().length,
               state: { session: state.sessionId, sessionStarted: state.sessionStarted, headed: effectiveHeaded(), headedDefault: state.headedDefault, overlay: effectiveOverlay(), overlayDefault: state.overlayDefault },
               engine_state_root: ENGINE_STATE_ROOT,
             }),
@@ -3195,8 +3263,13 @@ const INSTRUCTIONS = [
   'Destructive actions (delete, send, pay, close unsaved) require user confirmation first.',
   'A wait whose condition is already settled answers at once with data.already true (window-closed for a window that is gone, window-opened for one that is open): do not sit on its timeout - read the window and continue.',
   'A surface "sheet" read the engine refuses (a modal that is not yet its app\'s focused window) is retried against the dialog window list_surfaces names and carries data.sheet_fallback; when no modal is up the refusal says so, and the window tree is the read you want.',
-  'No accessibility tree (games/canvas): ocr reads the pixels for text; there is no coordinate click path, and physical input still needs the user\'s consent.',
 ].join('\n');
+
+// The closing instruction depends on pixelTools at initialize time: with the pixel
+// tools off (the default) there is no OCR fallback to advertise.
+const PIXEL_TOOLS_ON_NOTE = 'Pixel tools are ON: screenshot saves a window or screen PNG to a file (visual evidence only) and ocr reads text from a screenshot with SCREEN coordinates (not refs) for an app with no accessibility tree. There is still no pixel-coordinate click: every click names a UIA ref, and the physical:true fallback clicks the live UIA bounding-rectangle centre of that ref at raw screen coordinates. Never pass coordinates as an argument — no tool accepts x/y from a screenshot.';
+const PIXEL_TOOLS_OFF_NOTE = 'This lane is UIA-only: pixel tools are off (the default), so there is no screenshot or ocr tool and no fallback for an app without an accessibility tree. Every read is a UIA tree and every action names a UIA ref; a click is delivered through the control UIA patterns or a posted window message, and with physical:true the fallback clicks the live UIA bounding-rectangle centre of that ref at raw screen coordinates. No tool accepts x/y from a screenshot, and an app with no accessibility tree cannot be driven — say so instead of inventing a pixel or coordinate path.';
+const instructionsText = () => `${INSTRUCTIONS}\n${pixelToolsEnabled() ? PIXEL_TOOLS_ON_NOTE : PIXEL_TOOLS_OFF_NOTE}`;
 
 const server = { name: 'arya_desktop', version: VERSION };
 
@@ -3228,7 +3301,7 @@ rl.on('line', (line) => {
       protocolVersion: '2025-06-18',
       capabilities: { tools: { listChanged: true } },
       serverInfo: server,
-      instructions: INSTRUCTIONS,
+      instructions: instructionsText(),
     });
     return;
   }

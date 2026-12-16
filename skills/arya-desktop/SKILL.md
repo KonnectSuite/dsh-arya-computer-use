@@ -1,14 +1,16 @@
 ---
 name: arya-desktop
-description: Drive Windows desktop applications through semantic UIA refs (snapshot -> act -> verify) with the arya_desktop MCP tools: click, select, check, toggle, expand, set_value, type, press, scroll, find, launch, windows, surfaces, OCR fallback, batch. Clicks and keystrokes run in the background and never move the user's mouse or take the foreground unless physical input is explicitly opted into. Use when asked to operate a native app (Notepad, Explorer, Office, Studio 5000, RSLogix, FTView, MotionWorks, any Win32/XAML window).
+description: Drive Windows desktop applications through semantic UIA refs (snapshot -> act -> verify) with the arya_desktop MCP tools: click, select, check, toggle, expand, set_value, type, press, scroll, find, launch, windows, surfaces, batch (screenshot and OCR are opt-in pixel tools, off by default). Clicks and keystrokes run in the background and never move the user's mouse or take the foreground unless physical input is explicitly opted into. Use when asked to operate a native app (Notepad, Explorer, Office, Studio 5000, RSLogix, FTView, MotionWorks, any Win32/XAML window).
 whenToUse: Any task that requires seeing or controlling a Windows desktop application.
 ---
 
 # Arya Desktop — observe, act, verify
 
 You drive Windows apps through `mcp__arya_desktop__*` tools. The engine reads
-UIA trees and presses controls by their **semantic actions** — never pixels.
-Screenshots are evidence, not input.
+UIA trees and presses controls by their **semantic actions**, not from pixels.
+The desktop lane is **UIA-only by default**: `screenshot` and `ocr` are pixel
+tools, off unless the person enables **Pixel tools** in Settings → Plugins →
+Computer Use. With them off neither tool is listed or callable.
 
 ## The loop
 
@@ -64,8 +66,11 @@ Screenshots are evidence, not input.
      changes. A ref the engine could not prove unique is a **read problem**, not
      a delivery problem: narrow the read (`root: <ref>` on the container, `find`
      with `exact: true`, or a longer `timeout_ms`) so the next snapshot yields a
-     unique ref. There is no coordinate-click path in this plugin — adding one
-     is the defect this plugin exists to remove.
+     unique ref. Every click names a UIA ref: `click`/`double_click`/`right_click`
+     go through the control's UIA patterns or a posted window message, and the
+     `physical: true` fallback clicks that ref's live UIA bounding-rectangle
+     centre at raw screen coordinates. There is no pixel-coordinate click and
+     no tool accepts x/y from a screenshot — do not invent one.
 
 ## Dialogs and menus are surfaces
 
@@ -239,10 +244,15 @@ window tree — not the sheet — is the read you want.
   flag — drive the instance by its `window_id` instead of launching again.
 - **Destructive actions** (delete, send, pay, submit, close unsaved work,
   kill processes) require the user's confirmation first.
-- **No UIA tree** (games, canvas UIs, remote desktops): `ocr` reads text with
-  screenshot pixel coordinates, and that is all this lane offers there. There is
-  no coordinate-click tool by design, so an app with no tree cannot be driven by
-  input — say so instead of inventing a pixel path.
+- **No UIA tree** (games, canvas UIs, remote desktops): this lane reads and acts
+  through UI Automation only. If the person has turned on **Pixel tools**
+  (Settings → Plugins → Computer Use), `screenshot` saves a PNG for visual
+  evidence and `ocr` reads text from it with screen coordinates — but there is
+  still no coordinate-click tool: every click names a UIA ref, and the
+  `physical: true` fallback clicks that ref's live UIA bounding-rectangle centre
+  at raw screen coordinates. With pixel tools off (the default) neither tool is
+  listed or callable. Either way an app with no accessibility tree cannot be
+  driven by pixel input — say so instead of inventing a pixel path.
 - **Web pages are not in the UIA tree.** Chrome/Electron page content needs
   the `arya_browser` lane (agent-browser MCP) — use `mcp__arya_browser__*`
   tools for anything inside a web page.
@@ -261,8 +271,8 @@ window tree — not the sheet — is the read you want.
 - **Menus:** open one with `click` on a `haspopup` item, then read it with
   `list_surfaces` / `snapshot {surface: "menu"}` and act on its refs. Win32 /
   WPF / Chromium menus are detected; WinUI3/MSIX menus may not be — then the
-  honest options are `ocr` to read it, or physical input with the user's consent
-  as the last resort.
+  honest options are `ocr` (only with pixel tools enabled) to read it, or
+  physical input with the user's consent as the last resort.
 - **End your turn clean:** when finished driving, call
   `tools {operation:"session_end"}` so the driver session and overlay release.
 
@@ -270,9 +280,10 @@ window tree — not the sheet — is the read you want.
 
 - Each conversation gets its own engine session automatically on first action
   (`tools` shows its id and state).
-- Screenshots land in files (paths returned in results) — open them with the
-  read tool when you need the picture. The folder keeps its newest few hundred
-  shots and drops anything older than a week; it is not an archive.
+- With **Pixel tools** on, screenshots land in files (paths returned in
+  results) — open them with the read tool when you need the picture. The folder
+  keeps its newest few hundred shots and drops anything older than a week; it is
+  not an archive. With pixel tools off nothing is captured.
 - `tools {operation:"list"}` shows the tool surface and current state
   (session, headed latch, overlay); `tools {operation:"describe"}` with no name
   describes the whole surface.

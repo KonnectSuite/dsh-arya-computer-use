@@ -3,9 +3,10 @@
 // (node --test test/*.test.mjs). DPAPI cases run on Windows only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 import {
   protectSecret, unprotectSecret, parseSiteSpec, checkSiteMatch,
   addEntry, updateEntry, deleteEntry, listEntries, findEntry,
@@ -609,4 +610,229 @@ test('settings page and host entry wire the Password vault tab to the vault rout
   // both dictionaries carry the tab title
   assert.ok(client.includes("vaultTitle: 'Password vault'"));
   assert.ok(client.includes("vaultTitle: '密码保险库'"));
+});
+
+/* ------------------------------------------- pixel tools (UIA-only default) */
+
+const ADAPTER = join(import.meta.dirname, '..', 'mcp', 'adapter-server.mjs');
+
+// The desktop lane is a stdio MCP server. Each case gets its own child with
+// LOCALAPPDATA/USERPROFILE pointed at a temp folder, so its control/settings.json,
+// facts file and screenshots dir never touch the real user profile. No engine
+// call is made: only initialize, tools/list, tools/call of tools/batch refusals.
+function startDesktopLane(settings) {
+  const root = tempDir();
+  const control = join(root, 'dsh-plugin-arya-desktop', 'control');
+  mkdirSync(control, { recursive: true });
+  const settingsFile = join(control, 'settings.json');
+  if (settings !== undefined) writeFileSync(settingsFile, JSON.stringify(settings));
+  const child = spawn(process.execPath, [ADAPTER], {
+    env: { ...process.env, LOCALAPPDATA: root, USERPROFILE: root, AGENT_DESKTOP_HOME: join(root, 'engine') },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let buffer = '', stderr = '', nextId = 1;
+  const pending = new Map(), notifications = [], watchers = [];
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    let nl;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (!line) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch { continue; }
+      if (msg.id !== undefined && pending.has(msg.id)) { pending.get(msg.id).resolve(msg); pending.delete(msg.id); continue; }
+      if (msg.method === 'notifications/tools/list_changed') {
+        notifications.push(msg);
+        for (const fn of watchers.slice()) fn();
+      }
+    }
+  });
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('timeout waiting for ' + method + '; stderr=' + stderr)); }, 8000).unref();
+  });
+  const notify = (method) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n');
+  const ready = request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'arya-test', version: '0' } })
+    .then((init) => { notify('notifications/initialized'); return init; });
+  const toolNames = async () => (await request('tools/list', {})).result.tools.map((t) => t.name);
+  const callTool = (name, args) => request('tools/call', { name, arguments: args });
+  const writeSettings = (value) => writeFileSync(settingsFile, JSON.stringify(value));
+  const waitForListChanged = (count) => new Promise((resolve, reject) => {
+    if (notifications.length >= count) { resolve(); return; }
+    const check = () => {
+      if (notifications.length < count) return;
+      clearTimeout(timer);
+      const i = watchers.indexOf(check);
+      if (i >= 0) watchers.splice(i, 1);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      const i = watchers.indexOf(check);
+      if (i >= 0) watchers.splice(i, 1);
+      reject(new Error('no tools/list_changed after ' + count + ' (have ' + notifications.length + '); stderr=' + stderr));
+    }, 6000);
+    watchers.push(check);
+  });
+  const stop = () => {
+    try { child.stdin.end(); } catch { /* closed */ }
+    try { child.kill(); } catch { /* gone */ }
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* temp dir */ }
+  };
+  return { ready, toolNames, callTool, writeSettings, waitForListChanged, notifications, stop };
+}
+
+test('desktop lane defaults to UIA-only: screenshot and ocr are not listed, loadable or callable', async () => {
+  const lane = startDesktopLane(); // no settings file yet = defaults
+  try {
+    const init = await lane.ready;
+    const instructions = init.result.instructions;
+    assert.match(instructions, /UIA-only/);
+    assert.ok(!instructions.includes('Pixel tools are ON'), 'the off instructions do not advertise OCR');
+    const names = await lane.toolNames();
+    assert.equal(names.length, 28, '28 of the 30 tools by default');
+    assert.ok(names.includes('snapshot') && names.includes('click') && names.includes('tools'));
+    assert.ok(!names.includes('screenshot'));
+    assert.ok(!names.includes('ocr'));
+    // a direct call by name is refused before anything runs
+    for (const name of ['screenshot', 'ocr']) {
+      const res = await lane.callTool(name, {});
+      assert.equal(res.result.isError, true);
+      assert.equal(res.result.structuredContent.ok, false);
+      assert.equal(res.result.structuredContent.error.code, 'TOOL_DISABLED');
+      assert.match(res.result.structuredContent.error.message, /UIA-only/);
+      assert.match(res.result.structuredContent.error.suggestion, /Pixel tools/);
+    }
+    // batch rejects them as unknown while off, before anything runs
+    for (const step of ['screenshot', 'ocr']) {
+      const res = await lane.callTool('batch', { commands_json: JSON.stringify([{ action: step, arguments: {} }]) });
+      assert.equal(res.result.isError, true);
+      const body = JSON.parse(res.result.content[0].text);
+      assert.deepEqual(body.unknown, [step]);
+      assert.deepEqual(body.disabled, [step]);
+      assert.ok(!body.supported.includes('screenshot') && !body.supported.includes('ocr'));
+      assert.match(body.hint, /pixel tools/i);
+    }
+    // load cannot reveal them; describe refuses them; list reports them hidden
+    const load = await lane.callTool('tools', { operation: 'load', names: ['screenshot'] });
+    assert.equal(load.result.isError, true);
+    assert.deepEqual(JSON.parse(load.result.content[0].text).disabled, ['screenshot']);
+    const loadAll = await lane.callTool('tools', { operation: 'load' }); // no names = reveal every loadable tool
+    assert.equal(loadAll.result.isError, undefined);
+    assert.equal(JSON.parse(loadAll.result.content[0].text).revealed, 0);
+    const afterLoad = await lane.toolNames();
+    assert.ok(!afterLoad.includes('screenshot') && !afterLoad.includes('ocr'));
+    const describe = await lane.callTool('tools', { operation: 'describe', name: 'ocr' });
+    assert.equal(describe.result.isError, true);
+    assert.equal(JSON.parse(describe.result.content[0].text).disabled, 'ocr');
+    const described = await lane.callTool('tools', { operation: 'describe' });
+    const catalog = JSON.parse(described.result.content[0].text);
+    assert.equal(catalog.pixelTools, false);
+    assert.ok(!catalog.tools.some((t) => t.name === 'screenshot' || t.name === 'ocr'));
+    const list = await lane.callTool('tools', { operation: 'list' });
+    const surface = JSON.parse(list.result.content[0].text);
+    assert.equal(surface.pixelTools, false);
+    assert.equal(surface.hidden, 2);
+    assert.ok(!surface.tools.includes('screenshot') && !surface.tools.includes('ocr'));
+  } finally {
+    lane.stop();
+  }
+});
+
+test('desktop lane: turning pixelTools on lists screenshot and ocr; turning it off hides them again with list_changed', async () => {
+  const lane = startDesktopLane({ pixelTools: false });
+  try {
+    await lane.ready;
+    assert.ok(!(await lane.toolNames()).includes('screenshot'));
+    lane.writeSettings({ pixelTools: true });
+    await lane.waitForListChanged(1);
+    const on = await lane.toolNames();
+    assert.equal(on.length, 30);
+    assert.ok(on.includes('screenshot') && on.includes('ocr'));
+    const ocr = await lane.callTool('tools', { operation: 'describe', name: 'ocr' });
+    assert.equal(ocr.result.isError, undefined);
+    assert.match(JSON.parse(ocr.result.content[0].text).description, /Pixel tool/);
+    const list = await lane.callTool('tools', { operation: 'list' });
+    const surface = JSON.parse(list.result.content[0].text);
+    assert.equal(surface.pixelTools, true);
+    assert.equal(surface.hidden, 0);
+    lane.writeSettings({ pixelTools: false });
+    await lane.waitForListChanged(2);
+    const off = await lane.toolNames();
+    assert.ok(!off.includes('screenshot') && !off.includes('ocr'));
+    const refused = await lane.callTool('screenshot', {});
+    assert.equal(refused.result.structuredContent.error.code, 'TOOL_DISABLED');
+  } finally {
+    lane.stop();
+  }
+});
+
+test('desktop lane lazy preset: pixel tools stay hidden and unloadable while off; on they load on demand and are dropped when off', async () => {
+  const lane = startDesktopLane({ toolPreset: 'lazy', pixelTools: false });
+  try {
+    await lane.ready;
+    await lane.waitForListChanged(1); // the lite -> lazy preset change is announced once
+    let names = await lane.toolNames();
+    assert.deepEqual(names.slice().sort(), ['click', 'find', 'list_surfaces', 'snapshot', 'tools']);
+    const loadAll = await lane.callTool('tools', { operation: 'load' }); // no names = reveal every loadable tool
+    assert.equal(loadAll.result.isError, undefined);
+    assert.equal(JSON.parse(loadAll.result.content[0].text).revealed, 23, 'the 23 other tools load; the two pixel tools never do');
+    names = await lane.toolNames();
+    assert.equal(names.length, 28);
+    assert.ok(!names.includes('screenshot') && !names.includes('ocr'));
+    const refusedLoad = await lane.callTool('tools', { operation: 'load', names: ['ocr'] });
+    assert.equal(refusedLoad.result.isError, true);
+    assert.deepEqual(JSON.parse(refusedLoad.result.content[0].text).disabled, ['ocr']);
+    // pixel tools on: the change is announced; lazy still lists only the core until loaded
+    const before = lane.notifications.length;
+    lane.writeSettings({ toolPreset: 'lazy', pixelTools: true });
+    await lane.waitForListChanged(before + 1);
+    const loadOcr = await lane.callTool('tools', { operation: 'load', names: ['ocr'] });
+    assert.equal(loadOcr.result.isError, undefined);
+    await lane.waitForListChanged(before + 2);
+    names = await lane.toolNames();
+    assert.ok(names.includes('ocr') && !names.includes('screenshot'));
+    // off again: the loaded reveal is dropped and the list changes once more
+    lane.writeSettings({ toolPreset: 'lazy', pixelTools: false });
+    await lane.waitForListChanged(before + 3);
+    names = await lane.toolNames();
+    assert.ok(!names.includes('ocr') && !names.includes('screenshot'), 'the pixel reveal is dropped when the setting goes off');
+    assert.equal(names.length, 28);
+    assert.ok(names.includes('snapshot'));
+    const again = await lane.callTool('tools', { operation: 'load', names: ['ocr'] });
+    assert.equal(again.result.isError, true);
+  } finally {
+    lane.stop();
+  }
+});
+
+test('pixel tools setting is wired through host config, defaults and the settings page; docs stop overclaiming', () => {
+  const root = join(import.meta.dirname, '..');
+  const settings = readFileSync(join(root, 'mcp', 'settings.mjs'), 'utf8');
+  const index = readFileSync(join(root, 'index.js'), 'utf8');
+  const client = readFileSync(join(root, 'client.js'), 'utf8');
+  const adapter = readFileSync(join(root, 'mcp', 'adapter-server.mjs'), 'utf8');
+  const skill = readFileSync(join(root, 'skills', 'arya-desktop', 'SKILL.md'), 'utf8');
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.ok(settings.includes("toolPreset: 'lite', pixelTools: false,"));
+  assert.ok(settings.includes("'driverLockEnabled', 'pixelTools', 'browserHeaded'"));
+  assert.match(index, /pixelTools: z\.boolean\(\)\.default\(false\)/);
+  assert.ok(client.includes("boolField('pixelTools')"));
+  assert.ok(client.includes("switchRow('pixelTools', 'pixelTools', 'pixelToolsHint'"));
+  assert.ok(client.includes("pixelTools: 'Pixel tools (screenshot, OCR)'"));
+  assert.ok(client.includes("pixelTools: '像素工具（截图、OCR）'"));
+  assert.ok(client.includes("pixelToolsOffTag: 'Off · pixel tools disabled'"));
+  assert.ok(adapter.includes("const PIXEL_TOOLS = new Set(['screenshot', 'ocr']);"));
+  assert.ok(adapter.includes("code: 'TOOL_DISABLED'"));
+  assert.ok(skill.includes('UIA-only by default'));
+  assert.ok(!skill.includes('There is no coordinate-click path in this plugin'));
+  assert.ok(skill.includes('bounding-rectangle'));
+  assert.ok(!readme.includes('click, type, scroll, take screenshots'));
+  assert.ok(readme.includes('no pixel-coordinate click'));
+  assert.ok(readme.includes('Pixel tools'));
 });
