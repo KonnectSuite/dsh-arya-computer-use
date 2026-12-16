@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-1.0.20-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.21-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -59,7 +59,7 @@ takeover UI: the driven window is framed, every action is marked with a ghost cu
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v1.0.20`.
+   `github:KonnectSuite/dsh-arya-computer-use#v1.0.21`.
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -98,7 +98,7 @@ There is no `npm test` script in this repository; the checks above are the gate.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Version 1.0.20 in this branch admits AryaCode 0.3.0-rc.2 in
+See [CHANGELOG.md](CHANGELOG.md). Version 1.0.21 admits AryaCode 0.3.0-rc.2 in
 `engines.dsh` and in the repository's `index.json`.
 
 ## License

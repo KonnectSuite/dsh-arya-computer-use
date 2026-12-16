@@ -3,6 +3,10 @@
 All published versions of [Arya Computer Use](https://github.com/KonnectSuite/dsh-arya-computer-use), newest first.
 Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates before 1.0.19 are the npm publish times, later ones the tag date.
 
+## 1.0.21 — 2026-12-16
+
+**Runs on AryaCode 0.3.0-rc.2, and the market listing follows.** `engines.dsh` and `dsh.engines.dsh` widened from `>=0.2.1-rc.3 <0.3.0-0` to `>=0.2.1-rc.3 <0.4.0 || ^0.3.0-rc.2`, and every earlier entry in `index.json` carries the same range, so the market offers this plugin on a 0.3.0 host. `README.md` and `README.zh.md` now follow the house shape: what it does, screenshots, requirements, install (index source or Git spec), usage, configuration, development. No runtime change.
+
 ## 1.0.20 — 2026-12-02
 
 **The packaging gate now passes on Node 22 and 24.** `scripts/verify-package.mjs` assumed npm 12's object-shaped `npm pack --json`; npm 10/11 (bundled with Node 22/24, and what CI runs) print an array. The check now accepts both shapes, so `npm run verify:package`, CI and the release gate are green on the supported Node versions. No runtime change: 1.0.19's shipped tree was correct, only its check was not. `docs/preview.png` now shows the 1.0.20 settings page.
