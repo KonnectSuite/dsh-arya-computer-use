@@ -21,13 +21,15 @@ ghost cursor, and a global **Esc** stops it.
   ship them: **75 desktop tools** (`desktop_snapshot`, `desktop_click`, `desktop_find`,
   `desktop_list_windows`, `desktop_skills_get`, `desktop_batch`, …; 74 listed by default because
   pixel tools are off) and **36 browser tools** in the default `core` profile (`agent_browser_open`,
-  `agent_browser_snapshot`, `agent_browser_fill`, …, 35 listed by default), plus the plugin's two
-  vault tools.
+  `agent_browser_snapshot`, `agent_browser_fill`, …, 35 listed by default), plus the plugin's three
+  vault tools (`vault_list`, `vault_get`, `vault_fill`).
 - **Policy relay (`mcp/policy-relay.mjs`).** One small relay in front of each Vercel server. It
   relays MCP JSON-RPC verbatim except: (a) while **Pixel tools** is off — the default — it drops
   `desktop_screenshot` and `agent_browser_screenshot` from every tool list and refuses a call to
-  them with a fixed `TOOL_DISABLED` error; (b) it appends `vault_list`/`vault_fill` to the browser
-  lane and answers them in-process; (c) it observes successful desktop results to feed the takeover
+  them with a fixed `TOOL_DISABLED` error; (b) it appends `vault_list`, `vault_get` and `vault_fill` to
+  the browser lane and answers them in-process — `vault_list`'s description carries a live
+  "Saved sign-ins: label — when to use" line built from the vault, and a vault edit raises
+  `notifications/tools/list_changed`; (c) it observes successful desktop results to feed the takeover
   overlay's target file. No tool schema or result is rewritten.
 - **UIA-only desktop by default.** With pixel tools off the desktop lane captures nothing: the
   engine drives apps through UI Automation accessibility refs only.
@@ -35,8 +37,8 @@ ghost cursor, and a global **Esc** stops it.
   MCP server with `--headed`, so every call may use physical input. It applies when the lane
   reconnects; there is no per-call flag.
 - **Tool loading.** The 75 desktop tools are loaded on demand through the harness (`toolLoading:
-  'on-demand'`, the `mcp__arya_desktop__load_tools` loader and catalogue); the 38 browser-lane
-  tools are listed eagerly.
+  'on-demand'`, the `mcp__arya_desktop__load_tools` loader and catalogue); the browser-lane tools
+  (35 agent-browser tools listed by default plus the 3 vault tools = 38) are listed eagerly.
 - **Takeover UI.** While a desktop call is in flight the target window is framed and each action is
   marked with a ghost cursor; the progress panel shows the step. All of it ends when the call
   returns, fails or times out, on `desktop_session_end`, when the framed window is closed or
@@ -45,9 +47,13 @@ ghost cursor, and a global **Esc** stops it.
   virtual-screen coordinates included), the ghost cursor and progress panel follow it, and the
   panel uses that display's per-monitor DPI. Press **Esc** to stop. One conversation drives the
   desktop at a time (driver lock).
-- **Password vault.** Saved sign-ins live in an encrypted, per-Windows-user vault. The agent lists
-  them with `vault_list` and fills a login form with `vault_fill`; the password is never returned to
-  the model, never shown on the settings page and never written in plaintext on disk.
+- **Password vault.** Saved sign-ins live in an encrypted, per-Windows-user vault. Each entry can
+  carry two optional notes for the agent — **When to use this login** (one line of keywords) and
+  **How to sign in — for the agent** (the steps a plain password does not cover). `vault_list`'s
+  tool description lists the saved sign-ins by label and keywords, `vault_list {query}` and
+  `vault_get` read entries, and `vault_fill` fills a login form and returns the sign-in steps as
+  `ownerGuide`; the password is never returned to the model, never shown on the settings page and
+  never written in plaintext on disk.
 - **Settings page.** Status and options live at **Settings -> Plugins -> Computer Use**.
 - **No vendored engines.** `agent-desktop` 1.4.1 and `agent-browser` 0.45.1 are pinned npm
   dependencies, installed with the plugin.
@@ -102,8 +108,9 @@ into a profile.
 3. Ask the agent in chat to operate an application or a web page. Vercel's own tools do the work;
    the driven window is framed, every action shows a ghost cursor, and **Esc** stops the run.
 4. To let the agent sign in to a site that needs an account, save the sign-in under
-   **Password vault** first (see below); the agent then calls `vault_list` and `vault_fill`
-   instead of asking you for the password.
+   **Password vault** first (see below) — its **When to use this login** and **How to sign in**
+   notes are what the agent reads to pick it and follow your steps; the agent then calls
+   `vault_list`, `vault_get` and `vault_fill` instead of asking you for the password.
 5. For the desktop engine's own guidance the agent reads `desktop_skills_get` (`desktop`,
    `platform`); the plugin's own skill (`skills/arya-desktop/SKILL.md`) covers the vault, the
    headed rule and the pixel-tools default.
@@ -114,27 +121,51 @@ A per-Windows-user store of website sign-ins the agent may use, so it can log in
 needs an account instead of asking you for the password or stopping at the login page.
 
 **Managing entries.** Open **Settings -> Plugins -> Computer Use -> Password vault**. The tab is a
-card grid: a header with a lock icon, the count ("N saved sign-ins"), a search box and a primary
-**Add sign-in** button; one card per entry with a coloured site monogram, the label, the site host,
-the username, the password shown only as dots and the last-updated date, with **Edit** and
-**Delete** (two-step confirm) on each card. With nothing saved it shows an empty state with an
-**Add your first sign-in** button. Add and Edit open a dialog (two columns where there is room, Esc
-closes, Enter saves) with Site (`example.com`, `www.example.com` or `*.example.com`, optionally
-with a scheme and path such as `https://example.com/login`), Username, Password (a show/hide eye;
-never pre-filled when editing — leave it blank to keep the saved one), Label and Notes; results
-appear as a notice, and the dialog is busy-locked while a save runs. Loading, error and
-no-search-match states have their own panels. Light and dark follow the host theme.
+card grid: a header with a lock icon, the count ("N saved sign-ins"), a search box (name, site or
+keyword) and a primary **Add sign-in** button; one card per entry with a coloured site monogram,
+the label, the site host, the username, the password shown only as dots and the last-updated date,
+with **Edit** and **Delete** (two-step confirm) on each card. With nothing saved it shows an empty
+state with an **Add your first sign-in** button. Add and Edit open a two-column dialog (720 px):
+Label, Site (`example.com`, `www.example.com` or `*.example.com`, optionally with a scheme and
+path such as `https://example.com/login`), Username and Password (a show/hide eye; never pre-filled
+when editing — leave it blank to keep the saved one) on the left, and on the right a column headed
+**For your agent** with two optional fields:
 
-**How the agent uses it.** The web lane (`arya_browser`) gains two tools next to the
+- **When to use this login** — one line, up to 300 characters: the words a task would mention, what
+  the login unlocks and how you would ask for it (for example `Rockwell knowledge base,
+  TechConnect, KB articles, e300`).
+- **How to sign in — for the agent** — up to 4,000 characters and 40 lines: anything beyond
+  username and password (a two-step sign-in, "pick No on Stay signed in", an MFA number match you
+  approve on your phone). Enter is a newline there; Ctrl+Enter saves.
+
+Esc closes the dialog, Enter saves from the short fields, and a counter appears as a limit
+approaches; over a limit it says how many characters (or lines) to shorten and holds **Save**
+disabled. A save failure keeps the dialog open with the reason inside it. Old entries that carried
+their text in **Notes** show it in *When to use this login* and migrate on the next save (the file
+stays format 1). On a card the keywords appear as one muted line under the host, and a small
+**Agent guide** chip beside the username opens your sign-in steps. Results appear as a notice;
+loading, error and no-search-match states have their own panels. Light and dark follow the host
+theme; below 640 px the dialog stacks to one column.
+
+**How the agent uses it.** The web lane (`arya_browser`) gains three tools next to the
 agent-browser tools:
 
 | Tool | What it does |
 | --- | --- |
-| `vault_list {session?}` | Lists saved entries as `{id, label, site, username, notes}` and names the browser session it answered for. There is no password or secret field. |
-| `vault_fill {id, session?, submit?}` | Checks the current page URL of that browser session — pass the same `session` you give the `agent_browser_*` tools (default `default`) — against the entry site, then fills the username and password fields of the login form on that page. Reports only booleans (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. |
+| `vault_list {query?, session?}` | Lists saved entries as `{id, label, site, username, whenToUse, instructions}` and names the browser session it answered for. `query` keeps the entries where every word appears in the label, site, username, whenToUse or instructions. There is no password or secret field. |
+| `vault_get {id}` | One entry in full, instructions included. The password is never returned and is not decrypted; no host check applies to reading. |
+| `vault_fill {id, session?, submit?}` | Checks the current page URL of that browser session — pass the same `session` you give the `agent_browser_*` tools (default `default`) — against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries the entry's instructions as `ownerGuide` (named as the vault owner's guidance for this sign-in). |
 
-The workflow skill tells the agent: on a login page call `vault_list`, then `vault_fill` with the
-matching entry id; never ask the user for a password and never type one from chat.
+**How the agent knows a sign-in exists.** `vault_list`'s tool description states the rule — call
+`vault_list` before saying you cannot access a site, before asking the person for a login, and
+whenever a task names a system — and ends with a live line built from the vault:
+`Saved sign-ins: Rockwell Automation — Rockwell knowledge base, TechConnect, …; SAP Concur — …`
+(label and keywords only: no username, no site). The relay rebuilds it on every `tools/list` and
+raises `notifications/tools/list_changed` within a second of a vault edit or a pixel-tools change.
+
+The workflow skill (`skills/arya-desktop/SKILL.md`) teaches the same order: `vault_list` (with
+`query` from the task's own words) → read `whenToUse` → `vault_get` for the steps → `vault_fill` on
+the login page; never ask the user for a password and never type one from chat.
 
 **Host rule.** `vault_fill` reads the current page URL first and refuses (`host_mismatch`, naming
 the browser session it checked and the page it saw there, e.g. "session 'default' is on
@@ -190,11 +221,12 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 2.1.0 suite has 30 cases: the vault store, DPAPI, site matching and fill, the relay (policy
-filter, vault tools, overlay target), the 2.1.0 UI wiring, the dialog-surface pins, `vault_fill`
-session pass-through and naming, the username-only two-step step, `agent_browser_click` `ref` ->
-`selector` mapping, the headed-mode error note and the browser-lane `browserCdp` ->
-`AGENT_BROWSER_CDP` mapping.
+The 2.2.0 suite has 41 cases: the 2.1.0 ones plus the entry metadata round trip and the notes ->
+whenToUse migration, the limits and the password-in-instructions refusal, the `vault_list` query
+and `vault_get`, the catalogue line and the `list_changed` watcher, `ownerGuide` in `vault_fill`,
+the canary (the password in no tool result, route response or file), the session-bad35ccb replay,
+the host gate, the skill frontmatter parsed by the harness’s own yaml parser, the provider’s
+catalogue entry and the 2.2.0 UI wiring.
 
 ## Changelog
 
@@ -205,6 +237,9 @@ adapter, the OCR tool and the quiet-input helper are gone; tool names change to 
 UIA-only default (both carried into 2.0.0). Version 2.1.0 redesigns the Password vault tab as a
 card grid with an add/edit dialog, ties the overlay to the desktop call in flight, places the
 progress panel on the driven window's monitor and teaches the vault tools the browser session.
+Version 2.2.0 lets each vault entry introduce itself — keywords for when to use the login and the
+sign-in steps for the agent — lists the saved sign-ins in `vault_list`'s description, and fixes
+the workflow skill so the harness actually offers it.
 
 ## License
 

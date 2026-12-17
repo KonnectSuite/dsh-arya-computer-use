@@ -96,11 +96,12 @@ window.__ModuleLoader__.load({
         invalidTimeout: '需为 0 或 1000–600000', invalidCallTimeout: '需为 10000–300000', invalidLeaseBase: '需为 0 或 100–10000',
         persistFailed: '宿主未确认设置已保存，请刷新后重试。', moreInfo: '更多说明',
         statusTitle: '状态', statusUnavailable: '状态不可用。', statusRefresh: '刷新',
-        vaultTitle: '密码保险库', vaultIntro: '已保存的登录信息，代理可在你指定的网站上使用。密码用你的 Windows 账户（DPAPI）加密，不会显示在此页面或模型面前；vault_list 只返回标签、站点和用户名，vault_fill 对主机不匹配的页面一律拒绝。', vaultAddHint: '点击按钮后才会发送。',
+        vaultTitle: '密码保险库', vaultIntro: '已保存的登录信息，代理可在你指定的网站上使用。密码用你的 Windows 账户（DPAPI）加密，不会显示在此页面或模型面前：vault_list 不返回密码，vault_fill 对主机不匹配的页面一律拒绝。写在“供代理使用”里的内容——何时使用这条登录、如何登录——就是代理挑选登录信息并按你的步骤操作的依据。', vaultAddHint: '点击按钮后才会发送。',
         vaultEmpty: '添加一条登录信息，代理就能在需要登录的网站上使用它，而不必向你索要密码。', vaultSite: '站点', vaultSiteHint: '主机模式：example.com、www.example.com 或 *.example.com；可带协议和路径，例如 https://example.com/login。', vaultUsername: '用户名', vaultPassword: '密码', vaultLabel: '标签', vaultNotes: '备注',
         vaultAdd: '添加登录信息', vaultEditTitle: '编辑登录信息', vaultSave: '保存修改', vaultEdit: '编辑', vaultCancel: '取消', vaultDelete: '删除', vaultConfirmDelete: '确认删除',
-        vaultPasswordKeep: '留空则保留已保存的密码。', vaultSaved: '已保存。', vaultDeleted: '已删除。', vaultLoaded: '无法连接到密码保险库。', vaultBusy: '处理中…', vaultSiteMismatch: '请输入站点，例如 example.com。', vaultNeedUsername: '请输入用户名。', vaultNeedPassword: '请输入密码。',
-        vaultCount: '{n} 条已保存的登录信息', vaultSearch: '搜索登录信息', vaultSearchPlaceholder: '搜索标签、站点或用户名', vaultUntitled: '未命名登录信息', vaultHidden: '已隐藏', vaultHiddenAria: '密码已隐藏', vaultUpdated: '更新于', vaultLoading: '正在加载登录信息…', vaultEmptyTitle: '还没有保存的登录信息', vaultEmptyCta: '添加第一条登录信息', vaultNoMatch: '没有匹配“{q}”的登录信息。', vaultClearSearch: '清除搜索', vaultRetry: '重试', vaultShowPassword: '显示密码', vaultHidePassword: '隐藏密码', vaultAddSub: '保存后密码会被加密，之后不会再显示。', vaultEditSub: '密码留空则保留已保存的密码。', vaultPasswordHint: '用你的 Windows 账户（DPAPI）加密。', vaultSaveAdd: '保存登录信息',
+        vaultPasswordKeep: '留空则保留已保存的密码。', vaultSaved: '已保存。', vaultDeleted: '已删除。', vaultLoaded: '无法连接到密码保险库。', vaultBusy: '处理中…', vaultSiteMismatch: '请输入站点，例如 example.com。', vaultNeedUsername: '请输入用户名。', vaultNeedPassword: '请输入密码。',
+        vaultCount: '{n} 条已保存的登录信息', vaultSearch: '搜索登录信息', vaultSearchPlaceholder: '按名称、站点或关键词搜索', vaultUntitled: '未命名登录信息', vaultHidden: '已隐藏', vaultHiddenAria: '密码已隐藏', vaultUpdated: '更新于', vaultLoading: '正在加载登录信息…', vaultEmptyTitle: '还没有保存的登录信息', vaultEmptyCta: '添加第一条登录信息', vaultNoMatch: '没有匹配“{q}”的登录信息。', vaultClearSearch: '清除搜索', vaultRetry: '重试', vaultShowPassword: '显示密码', vaultHidePassword: '隐藏密码', vaultAddSub: '保存后密码会被加密，之后不会再显示。', vaultEditSub: '密码留空则保留已保存的密码。', vaultPasswordHint: '用你的 Windows 账户（DPAPI）加密。', vaultSaveAdd: '保存登录信息',
+        vaultAgentTitle: '供代理使用', vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。', vaultWhenToUse: '何时使用这条登录', vaultWhenToUseHint: '供匹配的关键词：它能进入什么，以及你会怎么提它。', vaultWhenToUsePh: 'Rockwell 知识库、TechConnect、KB 文章、e300', vaultWhenToUseOver: '超出 {n} 个字符（最多 300）', vaultWhenToUseLeft: '还剩 {n} 个字符', vaultInstructions: '如何登录——写给代理', vaultInstructionsHint: '用户名和密码之外的任何步骤。普通登录请留空。', vaultInstructionsPh: '输入用户名，点继续，再输入密码。“保持登录”选“否”。Microsoft 可能要求数字匹配——我会在手机上批准。', vaultInstrCount: '{n} / 4,000 字符 · {l} / 40 行', vaultInstrCharsOver: '请缩短 {n} 个字符（最多 4,000）', vaultInstrLinesOver: '请缩短 {n} 行（最多 40 行）', vaultGuideChip: '代理指南', vaultGuideChipTitle: '写给代理的登录说明——点击查看', vaultGuideHead: '如何登录——写给代理', vaultSaveFailed: '无法保存这条登录信息——请重试。', vaultGuideHasPassword: '登录说明中不能包含密码。',
         statusLaneBrowser: '浏览器通道', statusLaneDesktop: '桌面通道', statusLaneSession: '本次会话',
         statusEngine: '引擎', statusNative: '原生程序', statusNativeMode: '解析方式', statusProfile: '工具集', statusStrip: '精简',
         statusTools: '暴露的工具', statusPreset: '预设', statusMount: 'MCP 挂载', statusMounted: '已挂载', statusNotMounted: '未挂载',
@@ -188,11 +189,12 @@ window.__ModuleLoader__.load({
         invalidTimeout: 'must be 0 or between 1000 and 600000', invalidCallTimeout: 'must be between 10000 and 300000', invalidLeaseBase: 'must be 0 or between 100 and 10000',
         persistFailed: 'The host did not confirm the saved settings. Refresh and retry.', moreInfo: 'More information',
         statusTitle: 'Status', statusUnavailable: 'Status unavailable.', statusRefresh: 'Refresh',
-        vaultTitle: 'Password vault', vaultIntro: 'Saved sign-ins the agent may use on the sites you name. Passwords are encrypted with your Windows account (DPAPI) and never shown to this page or to the model; vault_list returns only label, site and username, and vault_fill refuses any page whose host does not match the entry site.', vaultAddHint: 'Nothing is sent until you press the button.',
+        vaultTitle: 'Password vault', vaultIntro: 'Saved sign-ins the agent may use on the sites you name. Passwords are encrypted with your Windows account (DPAPI) and never shown to this page or to the model: vault_list returns no password and vault_fill refuses any page whose host does not match the entry site. What you write under "For your agent" - when to use the login and how to sign in - is what the agent reads to pick the right login and follow your steps.', vaultAddHint: 'Nothing is sent until you press the button.',
         vaultEmpty: 'Add a sign-in to let the agent log in to a site instead of asking you for a password.', vaultSite: 'Site', vaultSiteHint: 'Host pattern: example.com, www.example.com or *.example.com; optionally with a scheme and path such as https://example.com/login.', vaultUsername: 'Username', vaultPassword: 'Password', vaultLabel: 'Label', vaultNotes: 'Notes',
         vaultAdd: 'Add sign-in', vaultEditTitle: 'Edit sign-in', vaultSave: 'Save changes', vaultEdit: 'Edit', vaultCancel: 'Cancel', vaultDelete: 'Delete', vaultConfirmDelete: 'Confirm delete',
-        vaultPasswordKeep: 'Leave blank to keep the saved password.', vaultSaved: 'Saved.', vaultDeleted: 'Deleted.', vaultLoaded: 'The vault could not be reached.', vaultBusy: 'Working…', vaultSiteMismatch: 'Enter a site such as example.com.', vaultNeedUsername: 'Enter a username.', vaultNeedPassword: 'Enter a password.',
-        vaultCount: '{n} saved sign-ins', vaultSearch: 'Search sign-ins', vaultSearchPlaceholder: 'Search label, site or username', vaultUntitled: 'Untitled sign-in', vaultHidden: 'hidden', vaultHiddenAria: 'Password hidden', vaultUpdated: 'Updated', vaultLoading: 'Loading saved sign-ins…', vaultEmptyTitle: 'No saved sign-ins yet', vaultEmptyCta: 'Add your first sign-in', vaultNoMatch: 'No sign-ins match “{q}”.', vaultClearSearch: 'Clear search', vaultRetry: 'Try again', vaultShowPassword: 'Show password', vaultHidePassword: 'Hide password', vaultAddSub: 'The password is encrypted when saved and never shown again.', vaultEditSub: 'Leave the password blank to keep the saved one.', vaultPasswordHint: 'Encrypted with your Windows account (DPAPI).', vaultSaveAdd: 'Save sign-in',
+        vaultPasswordKeep: 'Leave blank to keep the saved password.', vaultSaved: 'Saved.', vaultDeleted: 'Deleted.', vaultLoaded: 'The vault could not be reached.', vaultBusy: 'Working…', vaultSiteMismatch: 'Enter a site such as example.com.', vaultNeedUsername: 'Enter a username.', vaultNeedPassword: 'Enter a password.',
+        vaultCount: '{n} saved sign-ins', vaultSearch: 'Search sign-ins', vaultSearchPlaceholder: 'Search by name, site, or keyword', vaultUntitled: 'Untitled sign-in', vaultHidden: 'hidden', vaultHiddenAria: 'Password hidden', vaultUpdated: 'Updated', vaultLoading: 'Loading saved sign-ins…', vaultEmptyTitle: 'No saved sign-ins yet', vaultEmptyCta: 'Add your first sign-in', vaultNoMatch: 'No sign-ins match “{q}”.', vaultClearSearch: 'Clear search', vaultRetry: 'Try again', vaultShowPassword: 'Show password', vaultHidePassword: 'Hide password', vaultAddSub: 'The password is encrypted when saved and never shown again.', vaultEditSub: 'Leave the password blank to keep the saved one.', vaultPasswordHint: 'Encrypted with your Windows account (DPAPI).', vaultSaveAdd: 'Save sign-in',
+        vaultAgentTitle: 'For your agent', vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.', vaultWhenToUse: 'When to use this login', vaultWhenToUseHint: "Words to match: what it unlocks, and how you'd ask for it.", vaultWhenToUsePh: 'Rockwell knowledge base, TechConnect, KB articles, e300', vaultWhenToUseOver: '{n} characters too many (300 max)', vaultWhenToUseLeft: '{n} characters left', vaultInstructions: 'How to sign in — for the agent', vaultInstructionsHint: 'Anything beyond username and password. Leave blank for a plain login.', vaultInstructionsPh: 'Enter username, Continue, then password. Pick "No" on Stay signed in. Microsoft may ask for a number match — I approve it on my phone.', vaultInstrCount: '{n} / 4,000 characters · {l} / 40 lines', vaultInstrCharsOver: 'Shorten by {n} characters (4,000 max)', vaultInstrLinesOver: 'Shorten by {n} lines (40 max)', vaultGuideChip: 'Agent guide', vaultGuideChipTitle: 'Sign-in instructions for the agent — click to read', vaultGuideHead: 'How to sign in — for the agent', vaultSaveFailed: "Couldn't save this login — try again.", vaultGuideHasPassword: 'The sign-in instructions must not contain the password.',
         statusLaneBrowser: 'Browser lane', statusLaneDesktop: 'Desktop lane', statusLaneSession: 'This session',
         statusEngine: 'Engine', statusNative: 'Native binary', statusNativeMode: 'Resolved by', statusProfile: 'Tool profile', statusStrip: 'Trimming',
         statusTools: 'Exposed tools', statusPreset: 'Preset', statusMount: 'MCP mount', statusMounted: 'mounted', statusNotMounted: 'not mounted',
@@ -594,14 +596,23 @@ window.__ModuleLoader__.load({
     }
     // ---------------------------------------------------------------- password vault
     // Settings -> Computer Use -> Password vault. The page talks only to the
-    // host's loopback vault route: GET lists entries (label, site, username and
-    // notes - never a password), POST adds, updates or deletes one. The password
-    // input is write-only: it is cleared after every save, and the host never
-    // sends a saved password back to this page or to the model.
+    // host's loopback vault route: GET lists entries (label, site, username,
+    // whenToUse and instructions - never a password), POST adds, updates or
+    // deletes one. The password input is write-only: it is cleared after every
+    // save, and the host never sends a saved password back to this page or to
+    // the model.
     //
     // 2.1.0: the tab is a card grid with a search box, an empty state, a styled
     // notice and an add/edit dialog. The data-arya-vault* attributes are the
     // contract the tests and the harness read.
+    //
+    // 2.2.0: every sign-in can carry two optional notes for the agent - "When
+    // to use this login" (one line of keywords) and "How to sign in - for the
+    // agent" (the steps a plain password does not cover). The card shows the
+    // keywords under the host and an "Agent guide" chip beside the username;
+    // the chip opens the instructions. The dialog is a two-column sheet whose
+    // right column is headed "For your agent". An older entry's notes text is
+    // shown in "When to use this login" (the host maps notes -> whenToUse).
     const vaultCss = `
       [data-arya-vault]{--v-fg:var(--dsw-alias-label-primary,CanvasText);--v-muted:var(--dsw-alias-label-secondary,#61666b);--v-subtle:var(--dsw-alias-label-tertiary,#81858c);--v-line:var(--dsw-alias-border-l2,rgba(128,128,128,.22));--v-line-strong:var(--dsw-alias-border-l3,rgba(128,128,128,.34));--v-card:var(--dsw-alias-bg-layer-1,Canvas);--v-sunk:var(--dsw-alias-bg-module-platform,color-mix(in srgb,CanvasText 4%,Canvas));--v-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));--v-accent:var(--dsw-alias-state-business-primary,#4176e6);--v-danger:var(--dsw-alias-state-error-primary,#d9414a);--v-ok:var(--dsw-alias-state-success-primary,#1a9b5c);--v-shadow:0 24px 64px rgba(0,0,0,.32),0 10px 24px rgba(0,0,0,.16);--v-dialog-bg:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1,#ffffff));--v-dialog-line:color-mix(in srgb,var(--v-fg) 20%,transparent);--v-field-bg:color-mix(in srgb,var(--v-fg) 5%,var(--v-dialog-bg));--v-field-line:color-mix(in srgb,var(--v-fg) 26%,transparent);--v-scrim:rgba(6,8,12,.56);color:var(--v-fg);font-size:13px}
       [data-arya-vault] *{box-sizing:border-box}
@@ -614,8 +625,8 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
       [data-arya-vault] .v-search{position:relative;display:flex;align-items:center}
       [data-arya-vault] .v-search svg{position:absolute;left:9px;width:14px;height:14px;color:var(--v-subtle);pointer-events:none}
-      [data-arya-vault] .v-search .v-input{width:210px;height:32px;padding-left:28px;font-size:12.5px}
-      [data-arya-vault] .v-intro{margin:8px 0 14px;font-size:12.5px;line-height:1.5;color:var(--v-muted);max-width:70ch}
+      [data-arya-vault] .v-search .v-input{width:240px;height:32px;padding-left:28px;font-size:12.5px}
+      [data-arya-vault] .v-intro{margin:8px 0 14px;font-size:12.5px;line-height:1.5;color:var(--v-muted);max-width:78ch}
       [data-arya-vault] .v-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:0.5px solid var(--v-line-strong);background:transparent;color:var(--v-fg);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
       [data-arya-vault] .v-btn:hover{background:var(--v-hover)}
       [data-arya-vault] .v-btn:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:2px}
@@ -636,6 +647,7 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-card-id{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
       [data-arya-vault] .v-card-label{font-size:13.5px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       [data-arya-vault] .v-card-host{font-size:12px;color:var(--v-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      [data-arya-vault] .v-card-when{font-size:11.5px;line-height:1.4;color:var(--v-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       [data-arya-vault] .v-card-date{flex:none;align-self:flex-start;font-size:11px;color:var(--v-subtle);padding-top:2px}
       [data-arya-vault] .v-rows{margin:0;display:flex;flex-direction:column;gap:5px}
       [data-arya-vault] .v-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
@@ -643,6 +655,12 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-row dd{margin:0;min-width:0;font-size:12.5px;text-align:right;overflow-wrap:anywhere}
       [data-arya-vault] .v-mask{font-family:var(--ds-font-family-code,ui-monospace,monospace);letter-spacing:.1em;color:var(--v-muted);white-space:nowrap}
       [data-arya-vault] .v-mask-note{font-family:inherit;letter-spacing:normal;font-size:11px;margin-left:6px;opacity:.72}
+      [data-arya-vault] .v-chip{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 8px;border-radius:999px;font:inherit;font-size:10.5px;font-weight:600;letter-spacing:.01em;line-height:1.6;color:var(--v-accent);background:color-mix(in srgb,var(--v-accent) 12%,transparent);border:0.5px solid color-mix(in srgb,var(--v-accent) 32%,transparent);vertical-align:1px;white-space:nowrap}
+      [data-arya-vault] button.v-chip{cursor:pointer}
+      [data-arya-vault] button.v-chip:hover{background:color-mix(in srgb,var(--v-accent) 20%,transparent)}
+      [data-arya-vault] button.v-chip:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:2px}
+      [data-arya-vault] .v-guide{margin:0;padding:9px 11px;border-radius:10px;border:0.5px solid var(--v-line);background:var(--v-field-bg);font-size:12px;line-height:1.5;color:var(--v-fg);white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto}
+      [data-arya-vault] .v-guide-head{font-size:11px;font-weight:600;color:var(--v-muted);margin:0 0 3px;white-space:normal}
       [data-arya-vault] .v-notes{margin:0;font-size:12px;line-height:1.45;color:var(--v-muted);white-space:pre-wrap;overflow-wrap:anywhere}
       [data-arya-vault] .v-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:auto;padding-top:2px;flex-wrap:wrap}
       [data-arya-vault] .v-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:30px 20px 26px;border:1px dashed var(--v-line-strong);border-radius:14px;background:var(--v-sunk)}
@@ -661,8 +679,8 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-notice-error{border-color:color-mix(in srgb,var(--v-danger) 42%,transparent);background:color-mix(in srgb,var(--v-danger) 10%,transparent)}
       [data-arya-vault] .v-notice-error svg{color:var(--v-danger)}
       [data-arya-vault] .v-notice .v-grow{flex:1;min-width:0;overflow-wrap:anywhere}
-      [data-arya-vault] .v-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:flex-start;justify-content:center;padding:8vh 16px 24px;overflow-y:auto;background:var(--v-scrim)}
-      [data-arya-vault] .v-dialog{width:min(560px,100%);background:var(--v-dialog-bg);color:var(--v-fg);border:1px solid var(--v-dialog-line);border-radius:16px;box-shadow:var(--v-shadow);padding:18px 18px 16px;animation:v-pop .16s ease-out}
+      [data-arya-vault] .v-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px 24px;overflow-y:auto;background:var(--v-scrim)}
+      [data-arya-vault] .v-dialog{width:min(720px,100%);background:var(--v-dialog-bg);color:var(--v-fg);border:1px solid var(--v-dialog-line);border-radius:16px;box-shadow:var(--v-shadow);padding:18px 18px 16px;animation:v-pop .16s ease-out}
       @keyframes v-pop{from{transform:translateY(4px) scale(.99)}to{transform:none}}
       [data-arya-vault] .v-dialog-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px}
       [data-arya-vault] .v-dialog-head .v-head-icon{margin-top:1px}
@@ -671,26 +689,41 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-iconbtn{flex:none;width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--v-muted);font-size:18px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
       [data-arya-vault] .v-iconbtn:hover{background:var(--v-hover);color:var(--v-fg)}
       [data-arya-vault] .v-iconbtn:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:2px}
+      [data-arya-vault] .v-form-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 20px;align-items:start}
+      [data-arya-vault] .v-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+      [data-arya-vault] .v-agent{border-left:1px solid var(--v-dialog-line);padding-left:18px}
+      [data-arya-vault] .v-agent-head{display:flex;flex-direction:column;gap:2px;margin:0 0 -2px}
+      [data-arya-vault] .v-agent-title{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--v-muted)}
+      [data-arya-vault] .v-agent-sub{font-size:11.5px;line-height:1.45;color:var(--v-subtle)}
       [data-arya-vault] .v-form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 14px}
       [data-arya-vault] .v-field{display:flex;flex-direction:column;gap:4px;min-width:0}
       [data-arya-vault] .v-field-wide{grid-column:1/-1}
       [data-arya-vault] .v-label{font-size:12px;font-weight:600}
       [data-arya-vault] .v-hint{font-size:11.5px;line-height:1.4;color:var(--v-muted)}
+      [data-arya-vault] .v-counter{font-size:11.5px;line-height:1.4;color:var(--v-muted);font-variant-numeric:tabular-nums}
+      [data-arya-vault] .v-counter.v-over{color:var(--v-danger);font-weight:600}
       [data-arya-vault] .v-input{width:100%;height:34px;padding:0 10px;border:1px solid var(--v-field-line);border-radius:8px;background:var(--v-field-bg);color:inherit;font:inherit;font-size:13px;transition:border-color .12s,box-shadow .12s}
       [data-arya-vault] .v-input::placeholder{color:var(--v-subtle)}
       [data-arya-vault] .v-input:focus{outline:none;border-color:var(--v-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--v-accent) 22%,transparent)}
       [data-arya-vault] .v-input:disabled{opacity:.6}
+      [data-arya-vault] .v-textarea{height:auto;min-height:128px;padding:8px 10px;line-height:1.5;font-size:12.5px;resize:vertical}
       [data-arya-vault] .v-pw-wrap{position:relative;display:flex}
       [data-arya-vault] .v-pw-wrap .v-input{padding-right:38px}
       [data-arya-vault] .v-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--v-muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
       [data-arya-vault] .v-eye:hover{background:var(--v-hover);color:var(--v-fg)}
       [data-arya-vault] .v-eye:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:1px}
       [data-arya-vault] .v-eye svg{width:16px;height:16px}
+      [data-arya-vault] .v-dialog-error{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;padding:8px 11px;border-radius:10px;border:0.5px solid color-mix(in srgb,var(--v-danger) 42%,transparent);background:color-mix(in srgb,var(--v-danger) 10%,transparent);font-size:12.5px;line-height:1.45}
+      [data-arya-vault] .v-dialog-error svg{width:15px;height:15px;flex:none;margin-top:1px;color:var(--v-danger)}
+      [data-arya-vault] .v-dialog-error .v-grow{flex:1;min-width:0;overflow-wrap:anywhere}
       [data-arya-vault] .v-dialog-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:16px}
       [data-arya-vault] .v-dialog-actions .v-busy{margin-right:auto;font-size:12px;color:var(--v-muted)}
-      @media (max-width:600px){[data-arya-vault] .v-tools{width:100%;margin-left:0}[data-arya-vault] .v-search{flex:1}[data-arya-vault] .v-search .v-input{width:100%}[data-arya-vault] .v-form-grid{grid-template-columns:minmax(0,1fr)}[data-arya-vault] .v-overlay{padding:3vh 10px 16px}}
+      @media (max-width:640px){[data-arya-vault] .v-form-cols{grid-template-columns:minmax(0,1fr)}[data-arya-vault] .v-agent{border-left:0;padding-left:0;border-top:1px solid var(--v-dialog-line);padding-top:12px}}
+      @media (max-width:600px){[data-arya-vault] .v-tools{width:100%;margin-left:0}[data-arya-vault] .v-search{flex:1}[data-arya-vault] .v-search .v-input{width:100%}[data-arya-vault] .v-overlay{padding:3vh 10px 16px}}
       @media (prefers-reduced-motion:reduce){[data-arya-vault] .v-card,[data-arya-vault] .v-btn,[data-arya-vault] .v-input{transition:none}[data-arya-vault] .v-dialog{animation:none}[data-arya-vault] .v-skel{animation:none;background:var(--v-sunk)}}
     `;
+    // The two agent notes are optional and bounded; the same limits are enforced by the host (mcp/vault.mjs).
+    const VAULT_WHEN_MAX = 300, VAULT_INSTR_MAX = 4000, VAULT_INSTR_LINES_MAX = 40;
     function VaultSection() {
       const [entries, setEntries] = React.useState([]);
       const [loaded, setLoaded] = React.useState(false);
@@ -701,23 +734,26 @@ window.__ModuleLoader__.load({
       // editingId === null: dialog closed; 'new': adding; any other string: the entry id being edited.
       const [editingId, setEditingId] = React.useState(null);
       const [confirmId, setConfirmId] = React.useState(null);
+      const [guideOpenId, setGuideOpenId] = React.useState(null);
+      const [label, setLabel] = React.useState('');
       const [site, setSite] = React.useState('');
       const [username, setUsername] = React.useState('');
       const [password, setPassword] = React.useState('');
       const [showPassword, setShowPassword] = React.useState(false);
-      const [label, setLabel] = React.useState('');
-      const [notes, setNotes] = React.useState('');
+      const [whenToUse, setWhenToUse] = React.useState('');
+      const [instructions, setInstructions] = React.useState('');
+      const [dialogError, setDialogError] = React.useState('');
       const firstField = React.useRef(null);
       const isEdit = editingId !== null && editingId !== 'new';
       const dialogOpen = editingId !== null;
       const say = (kind, text) => setNotice(text ? { kind, text } : null);
-      const resetFields = () => { setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setLabel(''); setNotes(''); };
+      const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setWhenToUse(''); setInstructions(''); setDialogError(''); };
       const load = React.useCallback(() => fetch(VAULT_PATH, { credentials: 'same-origin' })
         .then((response) => (response.ok ? response.json() : Promise.reject(Error(String(response.status)))))
         .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
         .catch(() => { setLoaded(true); setLoadError(tr('vaultLoaded')); }), []);
       React.useEffect(() => { load(); }, [load]);
-      // The dialog: focus the first field when it opens, close on Escape.
+      // The dialog: focus the first field (Label) when it opens, close on Escape.
       React.useEffect(() => {
         if (!dialogOpen) return undefined;
         const focus = setTimeout(() => { try { if (firstField.current) firstField.current.focus(); } catch { /* not mounted */ } }, 30);
@@ -740,30 +776,51 @@ window.__ModuleLoader__.load({
       };
       function openAdd() { resetFields(); setConfirmId(null); setNotice(null); setEditingId('new'); }
       function openEdit(entry) {
-        setSite(entry.site || ''); setUsername(entry.username || ''); setLabel(entry.label || ''); setNotes(entry.notes || ''); setPassword(''); setShowPassword(false);
-        setConfirmId(null); setNotice(null); setEditingId(entry.id);
+        setLabel(entry.label || ''); setSite(entry.site || ''); setUsername(entry.username || ''); setPassword(''); setShowPassword(false);
+        // An entry saved before 2.2.0 keeps its text in notes; the host maps notes -> whenToUse.
+        setWhenToUse(entry.whenToUse || entry.notes || ''); setInstructions(entry.instructions || '');
+        setConfirmId(null); setNotice(null); setDialogError(''); setEditingId(entry.id);
       }
       function closeDialog() { setEditingId(null); resetFields(); }
+      // ---- the agent notes: limits live; Save is held while either is over ----
+      const whenClean = whenToUse.trim();
+      const whenOver = whenClean.length > VAULT_WHEN_MAX;
+      const whenNear = !whenOver && whenClean.length > 0 && whenClean.length >= VAULT_WHEN_MAX - 30;
+      const whenCounterText = whenOver ? tr('vaultWhenToUseOver').replace('{n}', String(whenClean.length - VAULT_WHEN_MAX)) : tr('vaultWhenToUseLeft').replace('{n}', String(VAULT_WHEN_MAX - whenClean.length));
+      const instrClean = instructions.replace(/\r\n?/g, '\n').trim();
+      const instrLen = instrClean.length;
+      const instrLines = instrClean ? instrClean.split('\n').length : 0;
+      const instrCharsOver = Math.max(0, instrLen - VAULT_INSTR_MAX);
+      const instrLinesOver = Math.max(0, instrLines - VAULT_INSTR_LINES_MAX);
+      const instrOver = instrCharsOver > 0 || instrLinesOver > 0;
+      const instrNear = !instrOver && (instrLen >= VAULT_INSTR_MAX - 400 || instrLines >= VAULT_INSTR_LINES_MAX - 4);
+      const saveBlocked = busy || whenOver || instrOver;
+      const instrCounterText = instrOver
+        ? [instrCharsOver > 0 ? tr('vaultInstrCharsOver').replace('{n}', String(instrCharsOver)) : '', instrLinesOver > 0 ? tr('vaultInstrLinesOver').replace('{n}', String(instrLinesOver)) : ''].filter(Boolean).join(' · ')
+        : tr('vaultInstrCount').replace('{n}', String(instrLen)).replace('{l}', String(instrLines));
       const submit = async (event) => {
         if (event && event.preventDefault) event.preventDefault();
         if (busy) return;
-        setNotice(null);
-        if (!site.trim()) { say('error', tr('vaultSiteMismatch')); return; }
-        if (!username.trim()) { say('error', tr('vaultNeedUsername')); return; }
-        if (!isEdit && !password) { say('error', tr('vaultNeedPassword')); return; }
+        setDialogError('');
+        if (!site.trim()) { setDialogError(tr('vaultSiteMismatch')); return; }
+        if (!username.trim()) { setDialogError(tr('vaultNeedUsername')); return; }
+        if (!isEdit && !password) { setDialogError(tr('vaultNeedPassword')); return; }
+        if (whenOver || instrOver) return; // Save is disabled; belt and braces.
         setBusy(true);
         try {
           const payload = isEdit
-            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), notes: notes.trim(), ...(password ? { password } : {}) }
-            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), notes: notes.trim() };
+            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), whenToUse: whenClean, instructions: instrClean, ...(password ? { password } : {}) }
+            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), whenToUse: whenClean, instructions: instrClean };
           await post(payload);
           setPassword('');
           closeDialog();
           await load();
           say('ok', tr('vaultSaved'));
         } catch (error) {
+          // Keep the dialog open (nothing typed is lost) and say so inside it: a notice behind the overlay would not be seen.
           setPassword('');
-          say('error', String((error && error.message) || error));
+          const message = String((error && error.message) || error);
+          setDialogError(/must not contain the password/i.test(message) ? tr('vaultGuideHasPassword') : tr('vaultSaveFailed'));
         } finally {
           setBusy(false);
         }
@@ -789,8 +846,10 @@ window.__ModuleLoader__.load({
       const initialOf = (entry) => { const name = String(entry.label || '').trim() || hostOf(entry.site) || '?'; return name.charAt(0).toUpperCase(); };
       const avatarColor = (entry) => { const seed = String(entry.site || entry.label || entry.id || '?'); let sum = 0; for (let i = 0; i < seed.length; i++) sum = (sum * 31 + seed.charCodeAt(i)) >>> 0; return ['#4176e6', '#7c5cff', '#0e9f8a', '#c2680a', '#d9414a', '#0a83c4'][sum % 6]; };
       const dateOf = (entry) => { const raw = entry.updatedAt || entry.createdAt; if (!raw) return ''; const when = new Date(raw); if (Number.isNaN(when.getTime())) return ''; try { return when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); } catch { return ''; } };
+      const whenOf = (entry) => String(entry.whenToUse || entry.notes || '').trim();
+      const guideOf = (entry) => String(entry.instructions || '').trim();
       const needle = query.trim().toLowerCase();
-      const visible = !needle ? entries : entries.filter((entry) => [entry.label, entry.site, entry.username, entry.notes].some((value) => String(value || '').toLowerCase().includes(needle)));
+      const visible = !needle ? entries : entries.filter((entry) => [entry.label, entry.site, entry.username, entry.whenToUse, entry.instructions].some((value) => String(value || '').toLowerCase().includes(needle)));
       // ---- small inline icons (currentColor, no external asset) ----
       const svg = (size, ...children) => h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: false }, ...children);
       const lockIcon = () => svg(18, h('rect', { x: 5, y: 11, width: 14, height: 10, rx: 2.5 }), h('path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }), h('circle', { cx: 12, cy: 16, r: 1.3 }));
@@ -805,18 +864,23 @@ window.__ModuleLoader__.load({
       const cardFor = (entry) => {
         const host = hostOf(entry.site) || entry.site || '';
         const date = dateOf(entry);
+        const when = whenOf(entry);
+        const guide = guideOf(entry);
+        const guideOpen = guideOpenId === entry.id;
         return h('article', { key: entry.id, className: 'v-card', 'data-arya-vault-row': entry.id },
           h('div', { className: 'v-card-top' },
             h('span', { className: 'v-avatar', 'aria-hidden': 'true', style: { background: avatarColor(entry) } }, initialOf(entry)),
             h('div', { className: 'v-card-id' },
               h('div', { className: 'v-card-label', title: entry.label || host }, entry.label || host || tr('vaultUntitled')),
-              h('div', { className: 'v-card-host', title: entry.site || '' }, host)),
+              h('div', { className: 'v-card-host', title: entry.site || '' }, host),
+              when ? h('div', { className: 'v-card-when', 'data-arya-vault-when': 'true', title: when }, when) : null),
             date ? h('span', { className: 'v-card-date', 'data-arya-vault-date': 'true', title: entry.updatedAt || entry.createdAt || '' }, tr('vaultUpdated') + ' ' + date) : null),
           h('dl', { className: 'v-rows' },
-            h('div', { className: 'v-row' }, h('dt', null, tr('vaultUsername')), h('dd', { 'data-arya-vault-username': 'true' }, entry.username || '—')),
+            h('div', { className: 'v-row' }, h('dt', null, tr('vaultUsername')), h('dd', { 'data-arya-vault-username': 'true' }, entry.username || '—',
+              guide ? h('button', { type: 'button', className: 'v-chip', 'data-arya-vault-guide-chip': 'true', 'aria-expanded': guideOpen ? 'true' : 'false', 'aria-controls': 'arya-vault-guide-' + entry.id, title: tr('vaultGuideChipTitle'), onClick: () => setGuideOpenId(guideOpen ? null : entry.id) }, tr('vaultGuideChip')) : null)),
             h('div', { className: 'v-row' }, h('dt', null, tr('vaultPassword')), h('dd', null,
-              h('span', { className: 'v-mask', 'data-arya-vault-mask': 'true', 'aria-label': tr('vaultHiddenAria'), title: tr('vaultHiddenAria') }, dotMask, h('span', { className: 'v-mask-note' }, tr('vaultHidden')))))),
-          entry.notes ? h('p', { className: 'v-notes', 'data-arya-vault-notes': 'true' }, entry.notes) : null,
+              h('span', { className: 'v-mask', 'data-arya-vault-mask': 'true', 'aria-label': tr('vaultHiddenAria'), title: tr('vaultHiddenAria') }, dotMask, h('span', { className: 'v-mask-note' }, tr('vaultHidden')))))), 
+          guideOpen ? h('div', { className: 'v-guide', id: 'arya-vault-guide-' + entry.id, 'data-arya-vault-guide': 'true', role: 'region', 'aria-label': tr('vaultGuideHead') }, h('div', { className: 'v-guide-head' }, tr('vaultGuideHead')), guide) : null,
           h('div', { className: 'v-card-actions' },
             h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'edit', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultEdit') + ' ' + (entry.label || host), onClick: () => openEdit(entry) }, tr('vaultEdit')),
             confirmId === entry.id
@@ -825,23 +889,31 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'cancel-delete', 'data-arya-vault-id': entry.id, disabled: busy, onClick: () => setConfirmId(null) }, tr('vaultCancel')))
               : h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'delete', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultDelete') + ' ' + (entry.label || host), onClick: () => { setConfirmId(entry.id); setNotice(null); } }, tr('vaultDelete'))));
       };
-      // ---- one labelled field of the dialog ----
+      // ---- one labelled field of the dialog (input, or textarea with area:true) ----
       const field = (name, text, value, setter, extra) => {
         const options = extra || {};
-        const input = h('input', {
-          ref: name === 'site' ? firstField : undefined,
-          type: options.type || 'text', id: 'arya-vault-f-' + name, name: 'arya-vault-' + name,
+        const shared = {
+          ref: name === 'label' ? firstField : undefined,
+          id: 'arya-vault-f-' + name, name: 'arya-vault-' + name,
           'data-arya-vault-input': name, value, disabled: busy, autoComplete: 'off', spellCheck: false,
           placeholder: options.placeholder || '', 'aria-label': text,
-          className: 'v-input', onChange: (event) => setter(event.target.value),
-        });
-        return h('div', { key: name, className: 'v-field' + (options.wide ? ' v-field-wide' : ''), 'data-arya-vault-field': name },
+          className: 'v-input' + (options.area ? ' v-textarea' : ''),
+        };
+        const control = options.area
+          ? h('textarea', Object.assign({}, shared, {
+            rows: 6,
+            onKeyDown: (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); } },
+            onChange: (event) => setter(event.target.value),
+          }))
+          : h('input', Object.assign({}, shared, { type: options.type || 'text', onChange: (event) => setter(event.target.value) }));
+        return h('div', { key: name, className: 'v-field', 'data-arya-vault-field': name },
           h('label', { className: 'v-label', htmlFor: 'arya-vault-f-' + name }, text),
           options.eye
-            ? h('div', { className: 'v-pw-wrap' }, input,
+            ? h('div', { className: 'v-pw-wrap' }, control,
               h('button', { type: 'button', className: 'v-eye', 'data-arya-vault-action': 'toggle-password', 'aria-label': tr(showPassword ? 'vaultHidePassword' : 'vaultShowPassword'), 'aria-pressed': showPassword ? 'true' : 'false', title: tr(showPassword ? 'vaultHidePassword' : 'vaultShowPassword'), onClick: () => setShowPassword((v) => !v) }, eyeIcon(showPassword)))
-            : input,
-          options.hint ? h('span', { className: 'v-hint' }, options.hint) : null);
+            : control,
+          options.hint ? h('span', { className: 'v-hint' }, options.hint) : null,
+          options.extra || null);
       };
       const dialog = !dialogOpen ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) closeDialog(); } },
         h('div', { className: 'v-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-dialog-title', 'data-arya-vault-dialog': isEdit ? 'edit' : 'add' },
@@ -852,16 +924,29 @@ window.__ModuleLoader__.load({
               h('p', { className: 'v-dialog-sub' }, isEdit ? tr('vaultEditSub') : tr('vaultAddSub'))),
             h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close', 'aria-label': tr('vaultCancel'), title: tr('vaultCancel'), disabled: busy, onClick: closeDialog }, '×')),
           h('form', { 'data-arya-vault-form': isEdit ? 'edit' : 'add', onSubmit: submit, noValidate: true },
-            h('div', { className: 'v-form-grid' },
-              field('site', tr('vaultSite'), site, setSite, { placeholder: 'example.com', hint: tr('vaultSiteHint'), wide: false }),
-              field('username', tr('vaultUsername'), username, setUsername, { placeholder: '' }),
-              field('password', tr('vaultPassword'), password, setPassword, { type: showPassword ? 'text' : 'password', eye: true, hint: isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint') }),
-              field('label', tr('vaultLabel'), label, setLabel, { placeholder: '' }),
-              field('notes', tr('vaultNotes'), notes, setNotes, { wide: true, placeholder: '' })),
+            h('div', { className: 'v-form-cols' },
+              h('div', { className: 'v-col', 'data-arya-vault-col': 'login' },
+                field('label', tr('vaultLabel'), label, setLabel, { placeholder: '' }),
+                field('site', tr('vaultSite'), site, setSite, { placeholder: 'example.com', hint: tr('vaultSiteHint') }),
+                field('username', tr('vaultUsername'), username, setUsername, { placeholder: '' }),
+                field('password', tr('vaultPassword'), password, setPassword, { type: showPassword ? 'text' : 'password', eye: true, hint: isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint') })),
+              h('div', { className: 'v-col v-agent', 'data-arya-vault-col': 'agent' },
+                h('div', { className: 'v-agent-head' },
+                  h('span', { className: 'v-agent-title' }, tr('vaultAgentTitle')),
+                  h('span', { className: 'v-agent-sub' }, tr('vaultAgentSub'))),
+                field('whenToUse', tr('vaultWhenToUse'), whenToUse, setWhenToUse, {
+                  placeholder: tr('vaultWhenToUsePh'), hint: tr('vaultWhenToUseHint'),
+                  extra: whenOver || whenNear ? h('span', { className: 'v-counter' + (whenOver ? ' v-over' : ''), 'data-arya-vault-counter': 'whenToUse', role: whenOver ? 'alert' : undefined }, whenCounterText) : null,
+                }),
+                field('instructions', tr('vaultInstructions'), instructions, setInstructions, {
+                  area: true, placeholder: tr('vaultInstructionsPh'), hint: tr('vaultInstructionsHint'),
+                  extra: instrOver || instrNear ? h('span', { className: 'v-counter' + (instrOver ? ' v-over' : ''), 'data-arya-vault-counter': 'instructions', role: instrOver ? 'alert' : undefined }, instrCounterText) : null,
+                }))),
+            dialogError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-dialog-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, dialogError)) : null,
             h('div', { className: 'v-dialog-actions' },
               busy ? h('span', { className: 'v-busy', role: 'status', 'aria-live': 'polite' }, tr('vaultBusy')) : null,
               h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'cancel', disabled: busy, onClick: closeDialog }, tr('vaultCancel')),
-              h('button', { type: 'submit', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'save', disabled: busy, 'aria-busy': busy ? 'true' : 'false' }, isEdit ? tr('vaultSave') : tr('vaultSaveAdd'))))));
+              h('button', { type: 'submit', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'save', disabled: saveBlocked, 'aria-busy': busy ? 'true' : 'false' }, isEdit ? tr('vaultSave') : tr('vaultSaveAdd'))))));
       const noticeBar = notice ? h('div', { className: 'v-notice v-notice-' + notice.kind, role: notice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-message': 'true', 'data-arya-vault-notice': notice.kind }, notice.kind === 'ok' ? checkIcon() : warnIcon(), h('span', { className: 'v-grow' }, notice.text)) : null;
       const body = !loaded && !loadError ? h('div', { className: 'v-loading', 'data-arya-vault-loading': 'true' }, h('div', { className: 'v-skel' }), h('div', { className: 'v-skel', style: { height: '64px' } }), h('span', { className: 'v-loading-text' }, tr('vaultLoading')))
         : loadError ? h('div', { className: 'v-empty', 'data-arya-vault-error': 'true' },

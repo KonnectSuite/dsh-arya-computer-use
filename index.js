@@ -23,7 +23,10 @@
 
 import z from '@deepseek-ai/schemastery';
 import os from 'node:os';
-import { readFile, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+// 2.2.0: readSkill used the callback-style node:fs readFile as if it returned a promise, so it
+// always threw into the catch below and the workflow skill was never offered (zero candidates).
+import { readFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -728,7 +731,8 @@ function registerSkillProvider(ctx) {
   });
 }
 
-function createSkillProvider() {
+// Exported for the tests: the provider the harness skill registry receives (list/get).
+export function createSkillProvider() {
   return {
     name: PROVIDER_NAME,
     async list(options) {

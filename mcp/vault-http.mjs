@@ -3,10 +3,11 @@
 // Mounted by index.js on the harness web server at /plugins/arya/vault, next to
 // the loopback-only status route. Two verbs:
 //
-//   GET  -> { ok: true, entries: [{ id, label, site, username, notes, createdAt, updatedAt }] }
-//   POST -> { action: 'add',    site, username, password, label?, notes? }
-//           { action: 'update', id, site?, username?, password? (blank keeps), label?, notes? }
+//   GET  -> { ok: true, entries: [{ id, label, site, username, whenToUse, instructions, createdAt, updatedAt }] }
+//   POST -> { action: 'add',    site, username, password, label?, whenToUse?, instructions? }
+//           { action: 'update', id, site?, username?, password? (blank keeps), label?, whenToUse?, instructions? }
 //           { action: 'delete', id }
+// (`notes` is still accepted as the legacy name of `whenToUse`.)
 //
 // Rules this module enforces:
 //  - loopback clients only (same check as the status route); anything else 403;
@@ -93,11 +94,11 @@ export function readJsonBody(req, limit = MAX_BODY_BYTES) {
 // Field allow-lists: nothing a client sends is passed through wholesale, and a
 // secret only ever travels in the one `password` slot.
 function pickAdd(body) {
-  return { site: body.site, username: body.username, password: body.password, label: body.label, notes: body.notes };
+  return { site: body.site, username: body.username, password: body.password, label: body.label, whenToUse: body.whenToUse, instructions: body.instructions, notes: body.notes };
 }
 function pickUpdate(body) {
   const patch = {};
-  for (const key of ['site', 'username', 'password', 'label', 'notes']) {
+  for (const key of ['site', 'username', 'password', 'label', 'whenToUse', 'instructions', 'notes']) {
     if (body[key] !== undefined) patch[key] = body[key];
   }
   return patch;
@@ -113,6 +114,9 @@ const KNOWN_VALIDATION = [
   'password is required', 'password must be at most 1024 characters',
   'label must be text', 'label must be at most 80 characters', 'label must be one line',
   'notes must be text', 'notes must be at most 400 characters', 'notes must be one line',
+  'whenToUse must be text', 'whenToUse must be at most 300 characters', 'whenToUse must be one line',
+  'instructions must be text', 'instructions must be at most 4000 characters', 'instructions must be at most 40 lines',
+  'instructions contain characters that are not allowed', 'instructions must not contain the password',
   'the password vault needs Windows DPAPI and is available on Windows only',
 ];
 function safeVaultMessage(error) {

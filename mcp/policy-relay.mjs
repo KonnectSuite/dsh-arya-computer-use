@@ -15,9 +15,12 @@
 //    file is re-read for every tools/list and tools/call, so a toggle applies
 //    to the next call; a change is also announced to the host with
 //    notifications/tools/list_changed so the harness re-lists.
-//  - Password vault tools (browser lane only): `vault_list` and `vault_fill`
-//    are appended once to the final tools/list page and answered in-process
-//    while driving the same agent-browser session (mcp/vault-relay.mjs).
+//  - Password vault tools (browser lane only): `vault_list`, `vault_get` and
+//    `vault_fill` are appended once to the final tools/list page and answered
+//    in-process while driving the same agent-browser session
+//    (mcp/vault-relay.mjs). vault_list's description carries the live
+//    "Saved sign-ins: label — whenToUse" catalogue; a change to the vault (or to
+//    the pixel-tools policy) raises notifications/tools/list_changed.
 //  - Overlay target (desktop lane only, observation): a successful desktop
 //    tool result that names a window rectangle updates control/target.json,
 //    the file the takeover overlay already reads. No tool or argument changes.
@@ -31,7 +34,8 @@ import { homedir, platform, arch } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { readJsonFile } from './settings.mjs';
-import { VAULT_TOOLS, isVaultTool, callVaultTool } from './vault-relay.mjs';
+import { isVaultTool, callVaultTool, vaultToolsFor } from './vault-relay.mjs';
+import { listEntries, vaultFilePath } from './vault.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -465,7 +469,9 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         // are appended only to the final page so they appear exactly once.
         let added = 0;
         if (vault && !result.nextCursor) {
-          for (const tool of VAULT_TOOLS) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; }
+          // vaultToolsFor() reads the vault now, so vault_list's description carries
+          // the current "Saved sign-ins: ..." catalogue line (label + whenToUse only).
+          for (const tool of vaultToolsFor(vaultOptions.file)) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; }
         }
         listingTotal += engineOffered;
         listingKept += result.tools.length - added;
@@ -550,6 +556,32 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     if (inBuf) { handleHostLine(inBuf); inBuf = ''; }
   }
   return { onChildData, endChild, onHostData, endHost, pendingVault, pendingList, facts: () => ({ ...facts }), state: () => ({ ...state }) };
+}
+
+// Re-list notification: the host's cached tools/list answer depends on the
+// pixel-tools policy and (browser lane) on the saved sign-ins that make up
+// vault_list's catalogue line. One tick compares a compact snapshot with the
+// previous one and raises ONE notifications/tools/list_changed on any change;
+// the first tick only records the baseline. Exported so a test can drive it.
+export function createListChangedWatcher({ getDenied = () => [], getVault = null, notify = () => {} } = {}) {
+  let last = null;
+  const snapshot = () => {
+    let denied = [];
+    let vault = null;
+    try { denied = getDenied() ?? []; } catch { denied = []; }
+    if (typeof getVault === 'function') { try { vault = getVault() ?? null; } catch { vault = null; } }
+    return JSON.stringify({ denied, vault });
+  };
+  return {
+    tick() {
+      const now = snapshot();
+      const first = last === null;
+      const changed = !first && now !== last;
+      last = now;
+      if (changed) { try { notify(); } catch { /* host gone */ } }
+      return changed;
+    },
+  };
 }
 
 /* ------------------------------------------------------------------- main */
@@ -648,16 +680,16 @@ async function main() {
     process.on(signal, () => { try { child.kill(signal); } catch { /* already gone */ } });
   }
 
-  // A pixelTools toggle re-lists on the next request anyway; also tell the
-  // host so its cached tool list refreshes now (the harness re-syncs on
-  // notifications/tools/list_changed).
-  let lastDenied = JSON.stringify(deniedTools(lane, settings));
-  const timer = setInterval(() => {
-    const now = JSON.stringify(deniedTools(lane, readSettings()));
-    if (now === lastDenied) return;
-    lastDenied = now;
-    try { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n'); } catch { /* host gone */ }
-  }, 1000);
+  // A pixelTools toggle or an edit to the saved sign-ins re-lists on the next
+  // request anyway; also tell the host so its cached tool list refreshes now
+  // (the harness re-syncs on notifications/tools/list_changed).
+  const watcher = createListChangedWatcher({
+    getDenied: () => deniedTools(lane, readSettings()),
+    getVault: lane === 'browser' ? () => listEntries(vaultFilePath()) : null,
+    notify: () => { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n'); },
+  });
+  watcher.tick();
+  const timer = setInterval(() => { try { watcher.tick(); } catch { /* ignore */ } }, 1000);
   timer.unref?.();
 }
 

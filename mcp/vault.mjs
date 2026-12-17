@@ -193,6 +193,31 @@ function writeStore(file, store) {
   try { chmodSync(file, 0o600); } catch { /* Windows chmod does not change the inherited user-only ACL */ }
 }
 
+// 2.2.0 entry metadata, written by the person in the settings dialog:
+//   whenToUse     one line (<=300 chars): what the login unlocks and how the
+//                 person would ask for it - the words a task would mention.
+//   instructions  up to 4000 chars / 40 lines: how to sign in when it is more
+//                 than a username and a password (two-step sign-in, MFA, ...).
+// Both are plaintext, person-authored guidance like the `notes` line they
+// replace: they are never on the decrypt path, never mistaken for the password,
+// and never logged. An entry saved by an older version keeps its text in
+// `notes` on disk; it is read back as `whenToUse` (notes -> whenToUse) and the
+// legacy key is removed the next time the entry is saved. The file stays
+// format 1.
+export const MAX_WHEN_TO_USE = 300;
+export const MAX_INSTRUCTIONS = 4000;
+export const MAX_INSTRUCTION_LINES = 40;
+
+export function whenToUseOf(entry) {
+  const current = typeof entry?.whenToUse === 'string' ? entry.whenToUse : '';
+  if (current) return current;
+  return typeof entry?.notes === 'string' ? entry.notes : '';
+}
+
+export function instructionsOf(entry) {
+  return typeof entry?.instructions === 'string' ? entry.instructions : '';
+}
+
 // The model-facing / page-facing view of an entry. No secret field, ever.
 export function publicEntry(entry) {
   return {
@@ -200,10 +225,41 @@ export function publicEntry(entry) {
     label: entry.label ?? '',
     site: entry.site,
     username: entry.username,
-    notes: entry.notes ?? '',
+    whenToUse: whenToUseOf(entry),
+    instructions: instructionsOf(entry),
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
   };
+}
+
+function cleanWhenToUse(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new Error('whenToUse must be text');
+  const text = value.trim();
+  if (text.length > MAX_WHEN_TO_USE) throw new Error('whenToUse must be at most 300 characters');
+  if (/[\r\n\x00-\x1f]/.test(text)) throw new Error('whenToUse must be one line');
+  return text;
+}
+
+function cleanInstructions(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new Error('instructions must be text');
+  const text = value.replace(/\r\n?/g, '\n').trim();
+  if (text === '') return '';
+  if (text.length > MAX_INSTRUCTIONS) throw new Error('instructions must be at most 4000 characters');
+  if (text.split('\n').length > MAX_INSTRUCTION_LINES) throw new Error('instructions must be at most 40 lines');
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) throw new Error('instructions contain characters that are not allowed');
+  return text;
+}
+
+// The sign-in instructions are read back to the model by vault_fill, so they
+// must never carry the password itself. Checked on save: exact match, and the
+// trimmed password when it is long enough to be meaningful.
+function containsPassword(text, password) {
+  if (typeof password !== 'string' || password.length === 0) return false;
+  if (text.includes(password)) return true;
+  const trimmed = password.trim();
+  return trimmed.length >= 4 && trimmed !== password && text.includes(trimmed);
 }
 
 function optionalLine(value, name, max) {
@@ -243,13 +299,16 @@ export function addEntry(input = {}, file = vaultFilePath()) {
   const site = checkSiteInput(input.site);
   const username = requireLine(input.username, 'username', 200);
   const password = requirePassword(input.password);
-  const notes = optionalLine(input.notes, 'notes', 400);
+  // `notes` is the legacy alias of `whenToUse` (an older settings page still sends it).
+  const whenToUse = cleanWhenToUse(input.whenToUse !== undefined ? input.whenToUse : input.notes);
+  const instructions = cleanInstructions(input.instructions);
+  if (instructions && containsPassword(instructions, password)) throw new Error('instructions must not contain the password');
   const label = optionalLine(input.label, 'label', 80) || (parseSiteSpec(site)?.host ?? 'sign-in');
   const store = readStore(file);
   const now = new Date().toISOString();
   const entry = {
     id: `v-${randomBytes(6).toString('hex')}`,
-    label, site, username, notes,
+    label, site, username, whenToUse, instructions,
     createdAt: now, updatedAt: now,
     secret: protectSecret(password),
   };
@@ -267,10 +326,28 @@ export function updateEntry(id, patch = {}, file = vaultFilePath()) {
   if (patch.site !== undefined) entry.site = checkSiteInput(patch.site);
   if (patch.username !== undefined) entry.username = requireLine(patch.username, 'username', 200);
   if (patch.label !== undefined) entry.label = optionalLine(patch.label, 'label', 80) || (parseSiteSpec(entry.site)?.host ?? 'sign-in');
-  if (patch.notes !== undefined) entry.notes = optionalLine(patch.notes, 'notes', 400);
-  if (typeof patch.password === 'string' && patch.password.length > 0) {
-    entry.secret = protectSecret(requirePassword(patch.password));
+  // Metadata. `notes` is the legacy name of `whenToUse`: accepted as an alias and removed from the entry on save.
+  const whenInput = patch.whenToUse !== undefined ? patch.whenToUse : patch.notes;
+  if (whenInput !== undefined) {
+    entry.whenToUse = cleanWhenToUse(whenInput);
+    delete entry.notes;
   }
+  if (patch.instructions !== undefined) entry.instructions = cleanInstructions(patch.instructions);
+  let newPassword = null;
+  if (typeof patch.password === 'string' && patch.password.length > 0) newPassword = requirePassword(patch.password);
+  // The sign-in instructions must never carry the password: check a new password
+  // directly, or - only when the instructions themselves change - the stored one.
+  const guidance = instructionsOf(entry);
+  if (guidance) {
+    if (newPassword !== null) {
+      if (containsPassword(guidance, newPassword)) throw new Error('instructions must not contain the password');
+    } else if (patch.instructions !== undefined && entry.secret) {
+      let stored = null;
+      try { stored = unprotectSecret(entry.secret); } catch { stored = null; }
+      if (stored && containsPassword(guidance, stored)) throw new Error('instructions must not contain the password');
+    }
+  }
+  if (newPassword !== null) entry.secret = protectSecret(newPassword);
   entry.updatedAt = new Date().toISOString();
   writeStore(file, store);
   return publicEntry(entry);

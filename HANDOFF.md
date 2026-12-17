@@ -1,5 +1,39 @@
 # Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
 
+## 2.2.0 — vault entries that introduce themselves (2026-12-17, staged on branch `update/2.2.0-vault-metadata`)
+
+Not released: a local commit on `update/2.2.0-vault-metadata` (from `origin/main` 1471fff); nothing
+pushed, tagged, published or installed; `package.json` stays 2.1.0 until the release step.
+
+- Vault entry metadata: `whenToUse` (one line, ≤300) + `instructions` (multiline, ≤4,000 chars /
+  40 lines), stored plaintext beside the DPAPI secret, format 1 kept. Legacy `notes` is read as
+  `whenToUse` and removed on the next save; `notes` is still accepted as the alias on route/store.
+- `publicEntry` = `{id, label, site, username, whenToUse, instructions, createdAt, updatedAt}`.
+- Limits enforced in `mcp/vault.mjs`; instructions containing the entry's own password are refused
+  (a new password compared directly; the stored one decrypted in memory only when instructions change).
+- `mcp/vault-relay.mjs`: `vault_list {query?, session?}`, new `vault_get {id}`, descriptions
+  rewritten (proactive rule), `vaultCatalogue()` / `vaultToolsFor(file)` (700-char cap, "+N more"),
+  `ownerGuide` in `vault_fill` success results (password step and username-only step).
+- `mcp/policy-relay.mjs`: serves `vaultToolsFor()` on the final tools/list page;
+  `createListChangedWatcher` (exported) raises `notifications/tools/list_changed` on a vault edit or
+  a pixel-tools change (main() timer, 1 s).
+- `client.js`: vault block rewritten — 720 px two-column dialog (Label, Site, Username, Password |
+  "For your agent": When to use, How to sign in textarea), counters + held Save, inline dialog
+  error, card keyword line (`.v-card-when`) and Agent guide chip opening `.v-guide`, search over
+  metadata, en + zh strings. `.v-form-grid` is no longer used (kept in the stylesheet harmlessly).
+- `skills/arya-desktop/SKILL.md`: frontmatter quoted (valid YAML for yaml@2.9.0), vault-first rule,
+  `vault_get` / `ownerGuide`, headed-mode "do not retry" note.
+- `index.js`: BUG FIX — `readSkill` awaited the callback-style `node:fs` `readFile`, threw into its
+  own catch and the provider returned zero candidates (the skill was never offered on any build);
+  now `node:fs/promises` `readFile`. `createSkillProvider` exported for tests.
+- Tests: 41 (30 existing + `test/vault-metadata.test.mjs` 11). Three existing assertions updated for
+  the new public shape (see CHANGELOG); one pin followed the first dialog field (Label).
+- Evidence: `C:\Tools\_arya\cu-2.2.0-shots\` (before = 2.1.0 captures, after = this build),
+  `C:\Tools\_arya\cu220\shots.txt` (UI walk), `C:\Tools\_arya\cu220\relay-e2e.txt` (real lane).
+- Not done: `README.zh.md` not updated for 2.2.0; no in-app desktop render; no live `vault_fill` page
+  run this pass.
+
+
 ## 2.0.0 — thin bridge around the Vercel MCP servers (2026-12-16, staged on branch `update/1.1.0-vault`)
 
 Not released: a local commit on `update/1.1.0-vault` on top of the three 1.1.0 commits (vault,
