@@ -10,6 +10,9 @@
 //           2.3.0:
 //           { action: 'export', id }                       -> { ok, guide, fileName, text } (never a password)
 //           { action: 'import', guide: text|object, mode?: 'add'|'update-guide', dryRun?: boolean }
+//                                                          -> a single guide, OR a whole-inventory backup (kind detected);
+//                                                             a backup adds kind: 'inventory' with total/added/skipped/refused
+//           { action: 'export-all' }                       -> { ok, kind: 'inventory', count, fileName, text, bundle } (never a password)
 //           { action: 'approve-guide', id }                -> applies the EXACT proposed text (metadata only)
 //           { action: 'reject-guide', id }                 -> vault.json is not opened at all
 //
@@ -28,14 +31,18 @@
 //
 // The store and DPAPI live in mcp/vault.mjs; this file is only the wire.
 
-import { addEntry, deleteEntry, listEntries, updateEntry, vaultFilePath, exportGuide, importGuide, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
+import { addEntry, deleteEntry, listEntries, updateEntry, vaultFilePath, exportGuide, importGuide, exportInventory, importInventory, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
+import { looksLikeInventory } from './login-inventory.mjs';
 import { livePendingProposals, proposalsFilePath } from './vault-proposals.mjs';
 
 export const VAULT_PATH = '/plugins/arya/vault';
 export const MAX_BODY_BYTES = 16 * 1024;
-// A guide is at most 12 KB (MAX_GUIDE_BYTES); the body may also carry a pasted
-// text longer than that, which the guide parser refuses in its own words.
-const BODY_LIMIT = 80 * 1024;
+// A single guide is at most 12 KB (MAX_GUIDE_BYTES) and a whole-inventory
+// backup at most 2 MB (MAX_INVENTORY_BYTES); a JSON body can be up to about
+// twice the pasted text (escaped newlines and quotes), so `import` may carry up
+// to 6 MB. The guide and inventory parsers refuse an oversized text in their own
+// words. Every other action keeps the 16 KB ceiling (MAX_BODY_BYTES).
+const BODY_LIMIT = 6 * 1024 * 1024;
 
 export function isLoopbackAddress(address) {
   if (typeof address !== 'string') return false;
@@ -220,15 +227,25 @@ export function createVaultHandler(options = {}) {
           // The guide is built from the public view: no password, no id, no timestamps.
           return sendJson(res, 200, { ok: true, guide: result.guide, fileName: result.fileName, text: result.text });
         }
+        if (action === 'export-all') {
+          const result = exportInventory(file);
+          // Every item is built from the public view: no password, no id, no timestamps.
+          return sendJson(res, 200, { ok: true, kind: 'inventory', count: result.count, fileName: result.fileName, text: result.text, bundle: result.bundle });
+        }
         if (action === 'import') {
+          if (looksLikeInventory(body.guide)) {
+            const result = importInventory(body.guide, { dryRun: body.dryRun === true }, file);
+            if (!result.ok) return sendJson(res, result.status || 400, { ok: false, error: result.error, message: result.message });
+            return sendJson(res, 200, result);
+          }
           const result = importGuide(body.guide, { mode: body.mode, dryRun: body.dryRun === true }, file);
           if (!result.ok) {
             const extra = {};
             if (result.existingId) { extra.existingId = result.existingId; extra.existingLabel = result.existingLabel; }
             return sendJson(res, result.status || 400, { ok: false, error: result.error, message: result.message, ...extra });
           }
-          if (body.dryRun === true) return sendJson(res, 200, { ok: true, guide: result.guide, duplicate: result.duplicate || null, labelClash: result.labelClash === true });
-          return sendJson(res, 200, { ok: true, entry: result.entry, updatedExisting: result.updatedExisting === true });
+          if (body.dryRun === true) return sendJson(res, 200, { ok: true, kind: 'guide', guide: result.guide, duplicate: result.duplicate || null, labelClash: result.labelClash === true });
+          return sendJson(res, 200, { ok: true, kind: 'guide', entry: result.entry, updatedExisting: result.updatedExisting === true });
         }
         if (action === 'approve-guide') {
           const id = typeof body.id === 'string' ? body.id.trim() : '';

@@ -110,7 +110,7 @@ export function guideFileName(label, site) {
 
 // Pull the first JSON object out of text: the whole text, or a ```json fence, or
 // the first balanced {...} block inside surrounding prose.
-function extractObject(text) {
+export function extractObject(text) {
   const trimmed = text.trim();
   try { const direct = JSON.parse(trimmed); return direct; } catch { /* look inside */ }
   let from = trimmed.indexOf('{');

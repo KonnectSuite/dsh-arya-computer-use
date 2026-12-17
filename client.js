@@ -102,7 +102,7 @@ window.__ModuleLoader__.load({
         vaultAdd: '添加登录信息', vaultEditTitle: '编辑登录信息', vaultSave: '保存修改', vaultEdit: '编辑', vaultCancel: '取消', vaultDelete: '删除', vaultConfirmDelete: '确认删除',
         vaultPasswordKeep: '留空则保留已保存的密码。', vaultSaved: '已保存。', vaultDeleted: '已删除。', vaultLoaded: '无法连接到密码保险库。', vaultBusy: '处理中…', vaultSiteMismatch: '请输入站点，例如 example.com。', vaultNeedUsername: '请输入用户名。', vaultNeedPassword: '请输入密码。',
         vaultCount: '{n} 条已保存的登录信息', vaultSearch: '搜索登录信息', vaultSearchPlaceholder: '按名称、站点或关键词搜索', vaultUntitled: '未命名登录信息', vaultHidden: '已隐藏', vaultHiddenAria: '密码已隐藏', vaultUpdated: '更新于', vaultLoading: '正在加载登录信息…', vaultEmptyTitle: '还没有保存的登录信息', vaultEmptyCta: '添加第一条登录信息', vaultNoMatch: '没有匹配“{q}”的登录信息。', vaultClearSearch: '清除搜索', vaultRetry: '重试', vaultShowPassword: '显示密码', vaultHidePassword: '隐藏密码', vaultAddSub: '保存后密码会被加密，之后不会再显示。', vaultEditSub: '密码留空则保留已保存的密码。', vaultPasswordHint: '用你的 Windows 账户（DPAPI）加密。', vaultSaveAdd: '保存登录信息',
-        vaultAgentTitle: '供代理使用', vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。', vaultWhenToUse: '何时使用这条登录', vaultWhenToUseHint: '供匹配的关键词：它能进入什么，以及你会怎么提它。', vaultWhenToUsePh: 'Rockwell 知识库、TechConnect、KB 文章、e300', vaultWhenToUseOver: '超出 {n} 个字符（最多 300）', vaultWhenToUseLeft: '还剩 {n} 个字符', vaultInstructions: '如何登录——写给代理', vaultInstructionsHint: '用户名和密码之外的任何步骤。普通登录请留空。', vaultInstructionsPh: '输入用户名，点继续，再输入密码。“保持登录”选“否”。Microsoft 可能要求数字匹配——我会在手机上批准。', vaultInstrCount: '{n} / 4,000 字符 · {l} / 40 行', vaultInstrCharsOver: '请缩短 {n} 个字符（最多 4,000）', vaultInstrLinesOver: '请缩短 {n} 行（最多 40 行）', vaultGuideChip: '代理指南', vaultGuideChipTitle: '写给代理的登录说明——点击查看', vaultGuideHead: '如何登录——写给代理', vaultSaveFailed: '无法保存这条登录信息——请重试。', vaultGuideHasPassword: '登录说明中不能包含密码。', vaultWaitingCount: "{m} 条等待批准", vaultPendingStrip: "代理的更新等待你的批准", vaultReview: "查看", vaultReviewAria: "查看代理更新：", vaultAgentWritten: "由代理撰写", vaultAgentWrittenLong: "由代理撰写", vaultAgentWrittenNote: "这些说明是代理登录后写的。请核对，如有不对请修改。", vaultAgentCaption: "由代理撰写——有不对的地方请修改或清空。", vaultNeedPasswordPill: "未设置密码", vaultSetPassword: "设置密码", vaultSetPasswordAria: "设置密码：", vaultNeedPasswordHint: "在这台电脑上设置密码后即可使用。", vaultPasswordNotSetPh: "尚未设置密码——在这里输入密码", vaultPasswordNeedsHint: "这条登录信息来自指南，这台电脑上还没有设置密码。留空则保持现状。", vaultSavedReady: "已保存。这条登录信息现在可以用了。", vaultSavedStillNeeds: "已保存。这条登录信息仍需设置密码。", vaultSavedDiscarded: "已保存。代理等待中的更新已作废。", vaultImport: "导入指南…", vaultImportEmptyCta: "导入指南…", vaultEmptyImportHint: "有人分享了指南？导入它，然后设置你自己的密码。", vaultImportTitle: "导入登录指南", vaultImportSub: "粘贴别人分享给你的指南，或选择对方发来的文件。它会添加登录信息和给代理的说明。指南从不包含密码。", vaultImportInputLabel: "指南文本或文件", vaultImportPlaceholder: "在这里粘贴指南…", vaultImportChoose: "选择文件…", vaultImportChooseAnother: "选择其他文件…", vaultImportFile: "文件：{f}", vaultImportTooBig: "该文件太大，不可能是登录指南。", vaultImportReady: "指南可以导入了。", vaultImportWillAdd: "这份指南将添加", vaultImportNoPassword: "不包含密码。添加后，你需要在这台电脑上设置自己的密码。", vaultImportClash: "你已经有一条名为“{l}”的登录信息。这会再添加一条。", vaultImportAdd: "添加登录", vaultImportAdding: "正在添加…", vaultImportDifferent: "换一份指南", vaultImportAddFailed: "无法添加这份指南——请重试。", vaultImported: "已添加登录指南。在这台电脑上设置密码后即可使用。", vaultImportInstrAria: "如何登录——指南预览", vaultExport: "导出指南…", vaultExportAria: "导出登录指南：", vaultExportTitle: "导出这条登录指南", vaultExportSub: "对方在自己的电脑上导入这份指南，并输入自己的密码。", vaultExportSecure: "不包含密码。你的密码留在本机。", vaultExportWhat: "将分享的内容", vaultExportInstrAria: "如何登录——给代理的预览", vaultExportAgentNote: "由代理撰写——分享前请核对。", vaultExportPendingNote: "有一项代理更新等待批准，不包含在这份指南里。", vaultExportNoNotes: "这条登录信息还没有代理说明。指南只包含标签、站点和用户名。", vaultExportEditLogin: "编辑登录信息", vaultExportCopy: "复制指南", vaultExportCopiedBtn: "已复制", vaultExportSave: "保存为文件…", vaultExportCopied: "已复制指南。把它粘贴给对方——其中不含密码。", vaultExportCopyFailed: "无法自动复制。请选中预览文字手动复制，或改为保存文件。", vaultExportSaved: "已保存 {f}——不含密码。", vaultExportSaveFailed: "无法保存文件——请重试。", vaultExportFailed: "无法生成这份登录指南——请重试。", vaultClose: "关闭", vaultCloseSheet: "关闭", vaultNotSet: "未设置", vaultApproveTitle: "批准登录指南更新？", vaultApproveIntro: "代理想更新这条登录信息的说明。在你批准之前不会有任何更改。", vaultNoChange: "无更改", vaultNow: "现在", vaultProposedByAgent: "代理提议", vaultWillClear: "未设置——这将清空该字段", vaultApprove: "批准更新", vaultApproving: "正在批准…", vaultReject: "拒绝", vaultApproveFoot: "你可以关闭它稍后再决定；更新会留在保险库里等待。", vaultApproved: "更新已批准。代理的说明已保存到“{l}”。", vaultRejected: "更新已拒绝。“{l}”没有任何更改。", vaultProposalExpired: "这项更新已过期，没有任何更改。", vaultProposalGone: "那项更新已不再等待批准。", vaultDecideFailed: "无法保存该决定——请重试。", vaultGuidePendingLine: "代理提议了新的说明，正等待你的批准。", vaultRememberMe: "记住我", vaultRememberLabel: "记住我", vaultRememberHelp: "告诉代理登录时是否勾选网站的“记住我”选项。未设置表示由代理自行决定。", vaultRememberUnset: "未设置", vaultRememberYes: "是 — 勾选记住我", vaultRememberNo: "否 — 不要勾选", vaultRememberMarkYes: "记住我：是", vaultRememberMarkNo: "记住我：否", vaultRememberClears: "未设置 — 将清除该设置", browserRememberSessions: "记住浏览器会话", browserRememberSessionsHint: "在会话之间保持登录：浏览器通道会在这台电脑上保存 Cookie 和本地存储。清除浏览器数据会让所有记住的站点退出登录。", browserRememberSessionsCaption: "在会话之间保持登录——会在这台电脑上保存 Cookie 和本地存储。", browserClearData: "清除浏览器数据", browserClearTitle: "清除浏览器数据？", browserClearText: "代理自己的浏览器中记住的所有站点都会被退出登录。密码库中的登录信息不受影响。", browserClearConfirm: "清除", browserClearCancel: "取消", browserClearDone: "浏览器数据已清除。", browserClearFailed: "无法清除浏览器数据——请重试。", browserClearHint: "关闭代理浏览器会话，并删除它在这台电脑上记住的 Cookie 和本地存储。密码库中保存的登录信息不受影响。", browserClearNone: "目前没有可清除的数据。", browserClearAttached: "网页通道正在使用你自己的浏览器，它的 Cookie 留在那个浏览器里。", browserClearUnavailable: "无法检查浏览器保存的数据。", browserClearChecking: "正在检查…", browserClearBusy: "正在清除…",
+        vaultAgentTitle: '供代理使用', vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。', vaultWhenToUse: '何时使用这条登录', vaultWhenToUseHint: '供匹配的关键词：它能进入什么，以及你会怎么提它。', vaultWhenToUsePh: 'Rockwell 知识库、TechConnect、KB 文章、e300', vaultWhenToUseOver: '超出 {n} 个字符（最多 300）', vaultWhenToUseLeft: '还剩 {n} 个字符', vaultInstructions: '如何登录——写给代理', vaultInstructionsHint: '用户名和密码之外的任何步骤。普通登录请留空。', vaultInstructionsPh: '输入用户名，点继续，再输入密码。“保持登录”选“否”。Microsoft 可能要求数字匹配——我会在手机上批准。', vaultInstrCount: '{n} / 4,000 字符 · {l} / 40 行', vaultInstrCharsOver: '请缩短 {n} 个字符（最多 4,000）', vaultInstrLinesOver: '请缩短 {n} 行（最多 40 行）', vaultGuideChip: '代理指南', vaultGuideChipTitle: '写给代理的登录说明——点击查看', vaultGuideHead: '如何登录——写给代理', vaultSaveFailed: '无法保存这条登录信息——请重试。', vaultGuideHasPassword: '登录说明中不能包含密码。', vaultWaitingCount: "{m} 条等待批准", vaultPendingStrip: "代理的更新等待你的批准", vaultReview: "查看", vaultReviewAria: "查看代理更新：", vaultAgentWritten: "由代理撰写", vaultAgentWrittenLong: "由代理撰写", vaultAgentWrittenNote: "这些说明是代理登录后写的。请核对，如有不对请修改。", vaultAgentCaption: "由代理撰写——有不对的地方请修改或清空。", vaultNeedPasswordPill: "未设置密码", vaultSetPassword: "设置密码", vaultSetPasswordAria: "设置密码：", vaultNeedPasswordHint: "在这台电脑上设置密码后即可使用。", vaultPasswordNotSetPh: "尚未设置密码——在这里输入密码", vaultPasswordNeedsHint: "这条登录信息来自指南，这台电脑上还没有设置密码。留空则保持现状。", vaultSavedReady: "已保存。这条登录信息现在可以用了。", vaultSavedStillNeeds: "已保存。这条登录信息仍需设置密码。", vaultSavedDiscarded: "已保存。代理等待中的更新已作废。", vaultImport: "导入指南…", vaultImportEmptyCta: "导入指南…", vaultEmptyImportHint: "有人分享了指南？导入它，然后设置你自己的密码。", vaultImportTitle: "导入登录指南或备份", vaultImportSub: "粘贴团队分享的登录指南或备份，或选择对方发来的文件。它会添加登录信息和给代理的说明。从不包含密码。", vaultImportInputLabel: "指南或备份，或文件", vaultImportPlaceholder: "在这里粘贴指南或备份…", vaultImportChoose: "选择文件…", vaultImportChooseAnother: "选择其他文件…", vaultImportFile: "文件：{f}", vaultImportTooBig: "该文件太大（指南或备份最大 2 MB）。", vaultImportReady: "指南可以导入了。", vaultImportWillAdd: "这份指南将添加", vaultImportNoPassword: "不包含密码。添加后，你需要在这台电脑上设置自己的密码。", vaultImportClash: "你已经有一条名为“{l}”的登录信息。这会再添加一条。", vaultImportAdd: "添加登录", vaultImportAdding: "正在添加…", vaultImportDifferent: "换一份指南", vaultImportAddFailed: "无法添加这份指南——请重试。", vaultImported: "已添加登录指南。在这台电脑上设置密码后即可使用。", vaultImportInstrAria: "如何登录——指南预览", vaultExport: "导出指南…", vaultExportAria: "导出登录指南：", vaultExportTitle: "导出这条登录指南", vaultExportSub: "对方在自己的电脑上导入这份指南，并输入自己的密码。", vaultExportSecure: "不包含密码。你的密码留在本机。", vaultExportWhat: "将分享的内容", vaultExportInstrAria: "如何登录——给代理的预览", vaultExportAgentNote: "由代理撰写——分享前请核对。", vaultExportPendingNote: "有一项代理更新等待批准，不包含在这份指南里。", vaultExportNoNotes: "这条登录信息还没有代理说明。指南只包含标签、站点和用户名。", vaultExportEditLogin: "编辑登录信息", vaultExportCopy: "复制指南", vaultExportCopiedBtn: "已复制", vaultExportSave: "保存为文件…", vaultExportCopied: "已复制指南。把它粘贴给对方——其中不含密码。", vaultExportCopyFailed: "无法自动复制。请选中预览文字手动复制，或改为保存文件。", vaultExportSaved: "已保存 {f}——不含密码。", vaultExportSaveFailed: "无法保存文件——请重试。", vaultExportFailed: "无法生成这份登录指南——请重试。", vaultExportAll: "导出全部指南…", vaultExportAllAria: "导出全部登录指南", vaultExportAllTitle: "导出全部登录指南", vaultExportAllSub: "给代理用的所有登录信息的备份——请妥善保存，或与团队分享。", vaultExportAllSecure: "不包含任何密码。密码留在本机。", vaultExportAllWhat: "文件里会有哪些登录", vaultExportAllCount: "{n} 条登录——不含密码", vaultExportAllCountOne: "1 条登录——不含密码", vaultExportAllCopy: "复制备份", vaultExportAllCopiedBtn: "已复制", vaultExportAllSave: "另存为文件…", vaultExportAllCopied: "已复制备份。可以发给团队——不含任何密码。", vaultExportAllSaved: "已保存 {f}——不含任何密码。", vaultExportAllFailed: "无法生成备份——请重试。", vaultInventoryHeading: "这个备份里有 {n} 条登录", vaultInventoryHeadingOne: "这个备份里有 1 条登录", vaultInventoryNew: "{n} 条新登录——将被添加。每条都需要在这台电脑上设置自己的密码。", vaultInventoryNewOne: "1 条新登录——将被添加。需要在这台电脑上为它设置密码。", vaultInventorySkipped: "{n} 条已在你的保险库中——已跳过。", vaultInventoryRefused: "{n} 条无法导入：", vaultInventoryItem: "第 {n} 项", vaultInventoryAdd: "添加 {n} 条登录", vaultInventoryAddOne: "添加 1 条登录", vaultInventoryNothingNew: "没有新的可添加", vaultInventoryAdded: "已添加 {n} 条，跳过 {m} 条（已在你的保险库中），拒绝 {k} 条。", vaultInventoryAddFailed: "无法添加这个备份——请重试。", vaultInventoryNoPassword: "不含密码。每添加一条登录，都需要在这台电脑上设置自己的密码。", vaultInventoryReady: "备份可以导入了。", vaultClose: "关闭", vaultCloseSheet: "关闭", vaultNotSet: "未设置", vaultApproveTitle: "批准登录指南更新？", vaultApproveIntro: "代理想更新这条登录信息的说明。在你批准之前不会有任何更改。", vaultNoChange: "无更改", vaultNow: "现在", vaultProposedByAgent: "代理提议", vaultWillClear: "未设置——这将清空该字段", vaultApprove: "批准更新", vaultApproving: "正在批准…", vaultReject: "拒绝", vaultApproveFoot: "你可以关闭它稍后再决定；更新会留在保险库里等待。", vaultApproved: "更新已批准。代理的说明已保存到“{l}”。", vaultRejected: "更新已拒绝。“{l}”没有任何更改。", vaultProposalExpired: "这项更新已过期，没有任何更改。", vaultProposalGone: "那项更新已不再等待批准。", vaultDecideFailed: "无法保存该决定——请重试。", vaultGuidePendingLine: "代理提议了新的说明，正等待你的批准。", vaultRememberMe: "记住我", vaultRememberLabel: "记住我", vaultRememberHelp: "告诉代理登录时是否勾选网站的“记住我”选项。未设置表示由代理自行决定。", vaultRememberUnset: "未设置", vaultRememberYes: "是 — 勾选记住我", vaultRememberNo: "否 — 不要勾选", vaultRememberMarkYes: "记住我：是", vaultRememberMarkNo: "记住我：否", vaultRememberClears: "未设置 — 将清除该设置", browserRememberSessions: "记住浏览器会话", browserRememberSessionsHint: "在会话之间保持登录：浏览器通道会在这台电脑上保存 Cookie 和本地存储。清除浏览器数据会让所有记住的站点退出登录。", browserRememberSessionsCaption: "在会话之间保持登录——会在这台电脑上保存 Cookie 和本地存储。", browserClearData: "清除浏览器数据", browserClearTitle: "清除浏览器数据？", browserClearText: "代理自己的浏览器中记住的所有站点都会被退出登录。密码库中的登录信息不受影响。", browserClearConfirm: "清除", browserClearCancel: "取消", browserClearDone: "浏览器数据已清除。", browserClearFailed: "无法清除浏览器数据——请重试。", browserClearHint: "关闭代理浏览器会话，并删除它在这台电脑上记住的 Cookie 和本地存储。密码库中保存的登录信息不受影响。", browserClearNone: "目前没有可清除的数据。", browserClearAttached: "网页通道正在使用你自己的浏览器，它的 Cookie 留在那个浏览器里。", browserClearUnavailable: "无法检查浏览器保存的数据。", browserClearChecking: "正在检查…", browserClearBusy: "正在清除…",
         statusLaneBrowser: '浏览器通道', statusLaneDesktop: '桌面通道', statusLaneSession: '本次会话',
         statusEngine: '引擎', statusNative: '原生程序', statusNativeMode: '解析方式', statusProfile: '工具集', statusStrip: '精简',
         statusTools: '暴露的工具', statusPreset: '预设', statusMount: 'MCP 挂载', statusMounted: '已挂载', statusNotMounted: '未挂载',
@@ -195,7 +195,7 @@ window.__ModuleLoader__.load({
         vaultAdd: 'Add sign-in', vaultEditTitle: 'Edit sign-in', vaultSave: 'Save changes', vaultEdit: 'Edit', vaultCancel: 'Cancel', vaultDelete: 'Delete', vaultConfirmDelete: 'Confirm delete',
         vaultPasswordKeep: 'Leave blank to keep the saved password.', vaultSaved: 'Saved.', vaultDeleted: 'Deleted.', vaultLoaded: 'The vault could not be reached.', vaultBusy: 'Working…', vaultSiteMismatch: 'Enter a site such as example.com.', vaultNeedUsername: 'Enter a username.', vaultNeedPassword: 'Enter a password.',
         vaultCount: '{n} saved sign-ins', vaultSearch: 'Search sign-ins', vaultSearchPlaceholder: 'Search by name, site, or keyword', vaultUntitled: 'Untitled sign-in', vaultHidden: 'hidden', vaultHiddenAria: 'Password hidden', vaultUpdated: 'Updated', vaultLoading: 'Loading saved sign-ins…', vaultEmptyTitle: 'No saved sign-ins yet', vaultEmptyCta: 'Add your first sign-in', vaultNoMatch: 'No sign-ins match “{q}”.', vaultClearSearch: 'Clear search', vaultRetry: 'Try again', vaultShowPassword: 'Show password', vaultHidePassword: 'Hide password', vaultAddSub: 'The password is encrypted when saved and never shown again.', vaultEditSub: 'Leave the password blank to keep the saved one.', vaultPasswordHint: 'Encrypted with your Windows account (DPAPI).', vaultSaveAdd: 'Save sign-in',
-        vaultAgentTitle: 'For your agent', vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.', vaultWhenToUse: 'When to use this login', vaultWhenToUseHint: "Words to match: what it unlocks, and how you'd ask for it.", vaultWhenToUsePh: 'Rockwell knowledge base, TechConnect, KB articles, e300', vaultWhenToUseOver: '{n} characters too many (300 max)', vaultWhenToUseLeft: '{n} characters left', vaultInstructions: 'How to sign in — for the agent', vaultInstructionsHint: 'Anything beyond username and password. Leave blank for a plain login.', vaultInstructionsPh: 'Enter username, Continue, then password. Pick "No" on Stay signed in. Microsoft may ask for a number match — I approve it on my phone.', vaultInstrCount: '{n} / 4,000 characters · {l} / 40 lines', vaultInstrCharsOver: 'Shorten by {n} characters (4,000 max)', vaultInstrLinesOver: 'Shorten by {n} lines (40 max)', vaultGuideChip: 'Agent guide', vaultGuideChipTitle: 'Sign-in instructions for the agent — click to read', vaultGuideHead: 'How to sign in — for the agent', vaultSaveFailed: "Couldn't save this login — try again.", vaultGuideHasPassword: 'The sign-in instructions must not contain the password.', vaultWaitingCount: "{m} waiting for approval", vaultPendingStrip: "Agent update waiting for your approval", vaultReview: "Review", vaultReviewAria: "Review agent update for", vaultAgentWritten: "written by the agent", vaultAgentWrittenLong: "Written by the agent", vaultAgentWrittenNote: "The agent wrote these notes after signing in. Check they are right and edit them if needed.", vaultAgentCaption: "Written by the agent — edit or clear anything that is wrong.", vaultNeedPasswordPill: "Password not set", vaultSetPassword: "Set password", vaultSetPasswordAria: "Set password for", vaultNeedPasswordHint: "Set the password on this computer to use it.", vaultPasswordNotSetPh: "No password set yet — type the password here", vaultPasswordNeedsHint: "This login came from a guide and still has no password on this computer. Leave blank to keep it that way.", vaultSavedReady: "Saved. This login is ready to use.", vaultSavedStillNeeds: "Saved. This login still needs a password.", vaultSavedDiscarded: "Saved. The agent's waiting update was discarded.", vaultImport: "Import guide…", vaultImportEmptyCta: "Import a guide…", vaultEmptyImportHint: "Have a guide someone shared? Import it and set your own password.", vaultImportTitle: "Import a login guide", vaultImportSub: "Paste a guide someone shared with you or choose the file they sent. It adds the login details and notes for your agent. A guide never includes a password.", vaultImportInputLabel: "Guide text or file", vaultImportPlaceholder: "Paste the guide here…", vaultImportChoose: "Choose file…", vaultImportChooseAnother: "Choose another file…", vaultImportFile: "File: {f}", vaultImportTooBig: "That file is too big to be a login guide.", vaultImportReady: "Guide ready to import.", vaultImportWillAdd: "This guide will add", vaultImportNoPassword: "The password is not included. You will set your own password on this computer after adding it.", vaultImportClash: "You already have a login called {l}. This will add a second one.", vaultImportAdd: "Add login", vaultImportAdding: "Adding…", vaultImportDifferent: "Use a different guide", vaultImportAddFailed: "Couldn't add this guide — try again.", vaultImported: "Login guide added. Set the password on this computer to use it.", vaultImportInstrAria: "How to sign in — for the agent preview", vaultExport: "Export guide…", vaultExportAria: "Export login guide for", vaultExportTitle: "Export this login guide", vaultExportSub: "The other person imports this guide on their own computer and enters their own password.", vaultExportSecure: "No password is included. Your password stays on this PC.", vaultExportWhat: "What will be shared", vaultExportInstrAria: "How to sign in — for the agent preview", vaultExportAgentNote: "Written by the agent — check it before sharing.", vaultExportPendingNote: "An agent update is waiting for approval. It is not included in this guide.", vaultExportNoNotes: "This login has no agent notes yet. The guide will contain only the label and site and username.", vaultExportEditLogin: "Edit login", vaultExportCopy: "Copy guide", vaultExportCopiedBtn: "Copied", vaultExportSave: "Save as file…", vaultExportCopied: "Guide copied. Paste it to the other person — the password is not included.", vaultExportCopyFailed: "Couldn't copy automatically. Select the preview text and copy it; or save the file instead.", vaultExportSaved: "Saved {f} — no password is included.", vaultExportSaveFailed: "Couldn't save the file — try again.", vaultExportFailed: "Couldn't prepare this login guide — try again.", vaultClose: "Close", vaultCloseSheet: "Close", vaultNotSet: "Not set", vaultApproveTitle: "Approve login guide update?", vaultApproveIntro: "The agent wants to update the notes for this login. Nothing changes until you approve.", vaultNoChange: "No change", vaultNow: "Now", vaultProposedByAgent: "Proposed by the agent", vaultWillClear: "Not set — this will clear the field", vaultApprove: "Approve update", vaultApproving: "Approving…", vaultReject: "Reject", vaultApproveFoot: "You can close this and decide later; the update stays waiting in the vault.", vaultApproved: "Update approved. The agent's notes are now saved for {l}.", vaultRejected: "Update rejected. Nothing changed for {l}.", vaultProposalExpired: "This update expired. Nothing was changed.", vaultProposalGone: "That update is no longer waiting.", vaultDecideFailed: "Couldn't save that decision — try again.", vaultGuidePendingLine: "The agent proposed new notes. They are waiting for your approval.", vaultRememberMe: "Remember me", vaultRememberLabel: "Remember me", vaultRememberHelp: "Tells the agent whether to tick the website's \"Remember me\" box when it signs in. Not set means the agent decides for itself.", vaultRememberUnset: "Not set", vaultRememberYes: "Yes — tick Remember me", vaultRememberNo: "No — leave it unticked", vaultRememberMarkYes: "Remember me: Yes", vaultRememberMarkNo: "Remember me: No", vaultRememberClears: "Not set — this will clear the setting", browserRememberSessions: "Remember browser sessions", browserRememberSessionsHint: "Keeps you signed in between sessions: the browser lane saves cookies and local storage on this PC. Clear browser data signs every remembered site out again.", browserRememberSessionsCaption: "Keeps you signed in between sessions — saves cookies and local storage on this PC.", browserClearData: "Clear browser data", browserClearTitle: "Clear browser data?", browserClearText: "Every site the agent's own browser remembered is signed out. The sign-ins in the password vault are not affected.", browserClearConfirm: "Clear", browserClearCancel: "Cancel", browserClearDone: "Browser data cleared.", browserClearFailed: "Couldn't clear browser data — try again.", browserClearHint: "Closes the agent's browser session and deletes the cookies and local storage it remembered on this PC. The logins in the password vault are not affected.", browserClearNone: "Nothing to clear yet.", browserClearAttached: "The web lane is using your own browser; its cookies stay in that browser.", browserClearUnavailable: "Couldn't check the browser's saved data.", browserClearChecking: "Checking…", browserClearBusy: "Clearing…",
+        vaultAgentTitle: 'For your agent', vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.', vaultWhenToUse: 'When to use this login', vaultWhenToUseHint: "Words to match: what it unlocks, and how you'd ask for it.", vaultWhenToUsePh: 'Rockwell knowledge base, TechConnect, KB articles, e300', vaultWhenToUseOver: '{n} characters too many (300 max)', vaultWhenToUseLeft: '{n} characters left', vaultInstructions: 'How to sign in — for the agent', vaultInstructionsHint: 'Anything beyond username and password. Leave blank for a plain login.', vaultInstructionsPh: 'Enter username, Continue, then password. Pick "No" on Stay signed in. Microsoft may ask for a number match — I approve it on my phone.', vaultInstrCount: '{n} / 4,000 characters · {l} / 40 lines', vaultInstrCharsOver: 'Shorten by {n} characters (4,000 max)', vaultInstrLinesOver: 'Shorten by {n} lines (40 max)', vaultGuideChip: 'Agent guide', vaultGuideChipTitle: 'Sign-in instructions for the agent — click to read', vaultGuideHead: 'How to sign in — for the agent', vaultSaveFailed: "Couldn't save this login — try again.", vaultGuideHasPassword: 'The sign-in instructions must not contain the password.', vaultWaitingCount: "{m} waiting for approval", vaultPendingStrip: "Agent update waiting for your approval", vaultReview: "Review", vaultReviewAria: "Review agent update for", vaultAgentWritten: "written by the agent", vaultAgentWrittenLong: "Written by the agent", vaultAgentWrittenNote: "The agent wrote these notes after signing in. Check they are right and edit them if needed.", vaultAgentCaption: "Written by the agent — edit or clear anything that is wrong.", vaultNeedPasswordPill: "Password not set", vaultSetPassword: "Set password", vaultSetPasswordAria: "Set password for", vaultNeedPasswordHint: "Set the password on this computer to use it.", vaultPasswordNotSetPh: "No password set yet — type the password here", vaultPasswordNeedsHint: "This login came from a guide and still has no password on this computer. Leave blank to keep it that way.", vaultSavedReady: "Saved. This login is ready to use.", vaultSavedStillNeeds: "Saved. This login still needs a password.", vaultSavedDiscarded: "Saved. The agent's waiting update was discarded.", vaultImport: "Import guide…", vaultImportEmptyCta: "Import a guide…", vaultEmptyImportHint: "Have a guide someone shared? Import it and set your own password.", vaultImportTitle: "Import login guides", vaultImportSub: "Paste a login guide or a backup your team shared, or choose the file they sent. It adds the login details and notes for your agent. Never a password.", vaultImportInputLabel: "Guide or backup, or a file", vaultImportPlaceholder: "Paste a guide or a backup here…", vaultImportChoose: "Choose file…", vaultImportChooseAnother: "Choose another file…", vaultImportFile: "File: {f}", vaultImportTooBig: "That file is too big (a guide or backup is at most 2 MB).", vaultImportReady: "Guide ready to import.", vaultImportWillAdd: "This guide will add", vaultImportNoPassword: "The password is not included. You will set your own password on this computer after adding it.", vaultImportClash: "You already have a login called {l}. This will add a second one.", vaultImportAdd: "Add login", vaultImportAdding: "Adding…", vaultImportDifferent: "Use a different guide", vaultImportAddFailed: "Couldn't add this guide — try again.", vaultImported: "Login guide added. Set the password on this computer to use it.", vaultImportInstrAria: "How to sign in — for the agent preview", vaultExport: "Export guide…", vaultExportAria: "Export login guide for", vaultExportTitle: "Export this login guide", vaultExportSub: "The other person imports this guide on their own computer and enters their own password.", vaultExportSecure: "No password is included. Your password stays on this PC.", vaultExportWhat: "What will be shared", vaultExportInstrAria: "How to sign in — for the agent preview", vaultExportAgentNote: "Written by the agent — check it before sharing.", vaultExportPendingNote: "An agent update is waiting for approval. It is not included in this guide.", vaultExportNoNotes: "This login has no agent notes yet. The guide will contain only the label and site and username.", vaultExportEditLogin: "Edit login", vaultExportCopy: "Copy guide", vaultExportCopiedBtn: "Copied", vaultExportSave: "Save as file…", vaultExportCopied: "Guide copied. Paste it to the other person — the password is not included.", vaultExportCopyFailed: "Couldn't copy automatically. Select the preview text and copy it; or save the file instead.", vaultExportSaved: "Saved {f} — no password is included.", vaultExportSaveFailed: "Couldn't save the file — try again.", vaultExportFailed: "Couldn't prepare this login guide — try again.", vaultExportAll: "Export all guides…", vaultExportAllAria: "Export all login guides", vaultExportAllTitle: "Export all login guides", vaultExportAllSub: "A backup of every login for your agent — keep it safe, or share it with your team.", vaultExportAllSecure: "No passwords are included. Passwords stay on this PC.", vaultExportAllWhat: "What will be in the file", vaultExportAllCount: "{n} logins — passwords are not included", vaultExportAllCountOne: "1 login — the password is not included", vaultExportAllCopy: "Copy backup", vaultExportAllCopiedBtn: "Copied", vaultExportAllSave: "Save as file…", vaultExportAllCopied: "Backup copied. Paste it to your team — no passwords are included.", vaultExportAllSaved: "Saved {f} — no passwords are included.", vaultExportAllFailed: "Couldn't prepare the backup — try again.", vaultInventoryHeading: "{n} logins in this backup", vaultInventoryHeadingOne: "1 login in this backup", vaultInventoryNew: "{n} new — will be added. Each one will need its own password on this computer.", vaultInventoryNewOne: "1 new — will be added. It will need its own password on this computer.", vaultInventorySkipped: "{n} already in your vault — skipped.", vaultInventoryRefused: "{n} cannot be imported:", vaultInventoryItem: "Item {n}", vaultInventoryAdd: "Add {n} logins", vaultInventoryAddOne: "Add 1 login", vaultInventoryNothingNew: "Nothing new to add", vaultInventoryAdded: "Added {n}, skipped {m} already in your vault, refused {k}.", vaultInventoryAddFailed: "Couldn't add this backup — try again.", vaultInventoryNoPassword: "Passwords are not included. Each added login needs its own password set on this computer.", vaultInventoryReady: "Backup ready to import.", vaultClose: "Close", vaultCloseSheet: "Close", vaultNotSet: "Not set", vaultApproveTitle: "Approve login guide update?", vaultApproveIntro: "The agent wants to update the notes for this login. Nothing changes until you approve.", vaultNoChange: "No change", vaultNow: "Now", vaultProposedByAgent: "Proposed by the agent", vaultWillClear: "Not set — this will clear the field", vaultApprove: "Approve update", vaultApproving: "Approving…", vaultReject: "Reject", vaultApproveFoot: "You can close this and decide later; the update stays waiting in the vault.", vaultApproved: "Update approved. The agent's notes are now saved for {l}.", vaultRejected: "Update rejected. Nothing changed for {l}.", vaultProposalExpired: "This update expired. Nothing was changed.", vaultProposalGone: "That update is no longer waiting.", vaultDecideFailed: "Couldn't save that decision — try again.", vaultGuidePendingLine: "The agent proposed new notes. They are waiting for your approval.", vaultRememberMe: "Remember me", vaultRememberLabel: "Remember me", vaultRememberHelp: "Tells the agent whether to tick the website's \"Remember me\" box when it signs in. Not set means the agent decides for itself.", vaultRememberUnset: "Not set", vaultRememberYes: "Yes — tick Remember me", vaultRememberNo: "No — leave it unticked", vaultRememberMarkYes: "Remember me: Yes", vaultRememberMarkNo: "Remember me: No", vaultRememberClears: "Not set — this will clear the setting", browserRememberSessions: "Remember browser sessions", browserRememberSessionsHint: "Keeps you signed in between sessions: the browser lane saves cookies and local storage on this PC. Clear browser data signs every remembered site out again.", browserRememberSessionsCaption: "Keeps you signed in between sessions — saves cookies and local storage on this PC.", browserClearData: "Clear browser data", browserClearTitle: "Clear browser data?", browserClearText: "Every site the agent's own browser remembered is signed out. The sign-ins in the password vault are not affected.", browserClearConfirm: "Clear", browserClearCancel: "Cancel", browserClearDone: "Browser data cleared.", browserClearFailed: "Couldn't clear browser data — try again.", browserClearHint: "Closes the agent's browser session and deletes the cookies and local storage it remembered on this PC. The logins in the password vault are not affected.", browserClearNone: "Nothing to clear yet.", browserClearAttached: "The web lane is using your own browser; its cookies stay in that browser.", browserClearUnavailable: "Couldn't check the browser's saved data.", browserClearChecking: "Checking…", browserClearBusy: "Clearing…",
         statusLaneBrowser: 'Browser lane', statusLaneDesktop: 'Desktop lane', statusLaneSession: 'This session',
         statusEngine: 'Engine', statusNative: 'Native binary', statusNativeMode: 'Resolved by', statusProfile: 'Tool profile', statusStrip: 'Trimming',
         statusTools: 'Exposed tools', statusPreset: 'Preset', statusMount: 'MCP mount', statusMounted: 'mounted', statusNotMounted: 'not mounted',
@@ -622,6 +622,11 @@ window.__ModuleLoader__.load({
     // the header count and a strip on the card, and only the person can Approve or
     // Reject it here (the approval prompt). Approved text is marked "written by the
     // agent". Pending proposals arrive in the GET's pendingGuides list.
+     // 2.3.0 whole-inventory: "Export all guides..." saves ONE backup file of every
+     // login's guide (never a password); the same Import control accepts a backup as
+     // well as a single guide (the host tells them apart by kind) and previews how
+     // many logins are new, already in the vault (skipped) or refused, each refused
+     // item with its reason.
     const vaultCss = `
       [data-arya-vault]{--v-fg:var(--dsw-alias-label-primary,CanvasText);--v-muted:var(--dsw-alias-label-secondary,#61666b);--v-subtle:var(--dsw-alias-label-tertiary,#81858c);--v-line:var(--dsw-alias-border-l2,rgba(128,128,128,.22));--v-line-strong:var(--dsw-alias-border-l3,rgba(128,128,128,.34));--v-card:var(--dsw-alias-bg-layer-1,Canvas);--v-sunk:var(--dsw-alias-bg-module-platform,color-mix(in srgb,CanvasText 4%,Canvas));--v-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));--v-accent:var(--dsw-alias-state-business-primary,#4176e6);--v-danger:var(--dsw-alias-state-error-primary,#d9414a);--v-ok:var(--dsw-alias-state-success-primary,#1a9b5c);--v-shadow:0 24px 64px rgba(0,0,0,.32),0 10px 24px rgba(0,0,0,.16);--v-dialog-bg:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1,#ffffff));--v-dialog-line:color-mix(in srgb,var(--v-fg) 20%,transparent);--v-field-bg:color-mix(in srgb,var(--v-fg) 5%,var(--v-dialog-bg));--v-field-line:color-mix(in srgb,var(--v-fg) 26%,transparent);--v-scrim:rgba(6,8,12,.56);color:var(--v-fg);font-size:13px}
       [data-arya-vault] *{box-sizing:border-box}
@@ -765,6 +770,16 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-import-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
       [data-arya-vault] .v-import-file{font-size:12px;color:var(--v-muted);overflow-wrap:anywhere}
       [data-arya-vault] .v-import-clash{margin:10px 0 0;font-size:12.5px;color:var(--v-muted)}
+      [data-arya-vault] .v-all-count{margin:0 0 8px;font-size:13px;font-weight:600}
+      [data-arya-vault] .v-all-list{display:flex;flex-direction:column;border:0.5px solid var(--v-line);border-radius:10px;max-height:240px;overflow-y:auto;background:var(--v-card)}
+      [data-arya-vault] .v-all-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 11px;border-top:0.5px solid var(--v-line);font-size:12.5px;min-width:0}
+      [data-arya-vault] .v-all-row:first-child{border-top:0}
+      [data-arya-vault] .v-all-label{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      [data-arya-vault] .v-all-meta{color:var(--v-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+      [data-arya-vault] .v-inv-line{margin:8px 0 0;font-size:12.5px;line-height:1.45}
+      [data-arya-vault] .v-inv-list{margin:4px 0 0;padding-left:18px;font-size:12.5px;line-height:1.45;color:var(--v-muted);max-height:132px;overflow-y:auto}
+      [data-arya-vault] .v-inv-list li{overflow-wrap:anywhere}
+      [data-arya-vault] .v-inv-refused{color:var(--v-danger);font-weight:600}
       [data-arya-vault] .v-hairline{border:0;border-top:0.5px solid var(--v-line);margin:14px 0 2px}
       [data-arya-vault] .v-approve-intro{margin:0 0 12px;font-size:12.5px;line-height:1.5;color:var(--v-fg)}
       [data-arya-vault] .v-approve-field{margin:0 0 14px}
@@ -793,7 +808,7 @@ window.__ModuleLoader__.load({
     `;
     // The two agent notes are optional and bounded; the same limits are enforced by the host (mcp/vault.mjs).
     const VAULT_WHEN_MAX = 300, VAULT_INSTR_MAX = 4000, VAULT_INSTR_LINES_MAX = 40;
-    const VAULT_IMPORT_FILE_MAX = 64 * 1024;
+    const VAULT_IMPORT_FILE_MAX = 2 * 1024 * 1024; // a whole-inventory backup is at most 2 MB (mcp/login-inventory.mjs)
     function VaultSection() {
       const [entries, setEntries] = React.useState([]);
       const [pendingGuides, setPendingGuides] = React.useState([]);
@@ -835,11 +850,19 @@ window.__ModuleLoader__.load({
       const [importError, setImportError] = React.useState('');
       const [importBusy, setImportBusy] = React.useState(false);
       const [importReady, setImportReady] = React.useState(false);
+      // 2.3.0 whole-inventory: a backup preview { total, added, skipped, refused, addedItems, skippedItems, refusedItems }
+      const [importInventory, setImportInventory] = React.useState(null);
+      // 2.3.0 "Export all guides…": { count, fileName, text, bundle }
+      const [allExport, setAllExport] = React.useState(null);
+      const [allExportError, setAllExportError] = React.useState('');
+      const [allExportNotice, setAllExportNotice] = React.useState(null);
+      const [allCopied, setAllCopied] = React.useState(false);
       const [approvalId, setApprovalId] = React.useState(null);
       const [approvalBusy, setApprovalBusy] = React.useState(false);
       const firstField = React.useRef(null);
       const rejectButton = React.useRef(null);
       const copyButton = React.useRef(null);
+      const copyAllButton = React.useRef(null);
       const importBox = React.useRef(null);
       const fileInput = React.useRef(null);
       const copyTimer = React.useRef(null);
@@ -851,7 +874,7 @@ window.__ModuleLoader__.load({
       const pendingOf = (entryId) => pendingGuides.find((p) => p.entryId === entryId) || null;
       const approval = approvalId ? pendingGuides.find((p) => p.id === approvalId) || null : null;
       const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setWhenToUse(''); setInstructions(''); setRememberMe(''); setDialogError(''); setFocusPassword(false); };
-      const resetImport = () => { setImportText(''); setImportFile(''); setImportPreview(null); setImportError(''); setImportBusy(false); setImportReady(false); };
+      const resetImport = () => { setImportText(''); setImportFile(''); setImportPreview(null); setImportInventory(null); setImportError(''); setImportBusy(false); setImportReady(false); };
       const load = React.useCallback(() => fetch(VAULT_PATH, { credentials: 'same-origin' })
         .then((response) => (response.ok ? response.json() : Promise.reject(Error(String(response.status)))))
         .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
@@ -919,6 +942,21 @@ window.__ModuleLoader__.load({
         const focus = setTimeout(() => { try { if (copyButton.current) copyButton.current.focus(); } catch { /* not mounted */ } }, 40);
         return () => clearTimeout(focus);
       }, [sheet, exportData]);
+      // Export-all sheet: the host builds one backup of every login's guide (never a password), then focus Copy backup.
+      React.useEffect(() => {
+        if (sheet !== 'export-all') return undefined;
+        let live = true;
+        setAllExport(null); setAllExportError(''); setAllExportNotice(null); setAllCopied(false);
+        post({ action: 'export-all' })
+          .then((body) => { if (live && body && typeof body.text === 'string') setAllExport({ count: body.count, fileName: body.fileName, text: body.text, bundle: body.bundle || null }); else if (live) setAllExportError(tr('vaultExportAllFailed')); })
+          .catch(() => { if (live) setAllExportError(tr('vaultExportAllFailed')); });
+        return () => { live = false; };
+      }, [sheet]);
+      React.useEffect(() => {
+        if (sheet !== 'export-all' || !allExport) return undefined;
+        const focus = setTimeout(() => { try { if (copyAllButton.current) copyAllButton.current.focus(); } catch { /* not mounted */ } }, 40);
+        return () => clearTimeout(focus);
+      }, [sheet, allExport]);
       // Import sheet: focus the box; validate (asking the host, which uses the same
       // cleaners as the vault) 300ms after typing - immediately after a file is chosen.
       React.useEffect(() => {
@@ -929,14 +967,14 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (sheet !== 'import') return undefined;
         const text = importText;
-        if (!text.trim()) { importSeq.current += 1; setImportPreview(null); setImportError(''); setImportReady(false); return undefined; }
+        if (!text.trim()) { importSeq.current += 1; setImportPreview(null); setImportInventory(null); setImportError(''); setImportReady(false); return undefined; }
         const delay = importNow.current ? 0 : 300;
         importNow.current = false;
         const seq = (importSeq.current += 1);
         const timer = setTimeout(() => {
           post({ action: 'import', guide: text, dryRun: true })
-            .then((body) => { if (seq !== importSeq.current) return; setImportPreview({ guide: body.guide, labelClash: body.labelClash === true }); setImportError(''); setImportReady(true); })
-            .catch((error) => { if (seq !== importSeq.current) return; setImportPreview(null); setImportError(String((error && error.message) || error)); setImportReady(false); });
+            .then((body) => { if (seq !== importSeq.current) return; if (body && body.kind === 'inventory') { setImportPreview(null); setImportInventory({ total: body.total, added: body.added, skipped: body.skipped, refused: body.refused, addedItems: Array.isArray(body.addedItems) ? body.addedItems : [], skippedItems: Array.isArray(body.skippedItems) ? body.skippedItems : [], refusedItems: Array.isArray(body.refusedItems) ? body.refusedItems : [] }); } else { setImportInventory(null); setImportPreview({ guide: body.guide, labelClash: body.labelClash === true }); } setImportError(''); setImportReady(true); })
+            .catch((error) => { if (seq !== importSeq.current) return; setImportPreview(null); setImportInventory(null); setImportError(String((error && error.message) || error)); setImportReady(false); });
         }, delay);
         return () => clearTimeout(timer);
       }, [sheet, importText]);
@@ -964,7 +1002,8 @@ window.__ModuleLoader__.load({
       function closeDialog() { setEditingId(null); resetFields(); }
       function openExport(entry) { setConfirmId(null); setNotice(null); setExportData(null); setExportError(''); setExportNotice(null); setExportId(entry.id); setSheet('export'); }
       function openImport() { setConfirmId(null); setNotice(null); resetImport(); setSheet('import'); }
-      function closeSheet() { setSheet(null); setExportId(null); setExportData(null); setExportError(''); setExportNotice(null); setCopied(false); resetImport(); }
+      function openExportAll() { setConfirmId(null); setNotice(null); setAllExport(null); setAllExportError(''); setAllExportNotice(null); setAllCopied(false); setSheet('export-all'); }
+      function closeSheet() { setSheet(null); setExportId(null); setExportData(null); setExportError(''); setExportNotice(null); setCopied(false); setAllExport(null); setAllExportError(''); setAllExportNotice(null); setAllCopied(false); resetImport(); }
       function openApproval(proposal) { setConfirmId(null); setNotice(null); setApprovalId(proposal.id); }
       // ---- the agent notes: limits live; Save is held while either is over ----
       const whenClean = whenToUse.trim();
@@ -1061,37 +1100,77 @@ window.__ModuleLoader__.load({
         } catch { setExportNotice({ kind: 'error', text: tr('vaultExportSaveFailed') }); }
         finally { if (url) setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, 1500); }
       };
-      const onImportChange = (value) => { setImportText(value); setImportPreview(null); setImportError(''); setImportReady(false); };
+      const copyAllExport = () => {
+        const text = allExport && allExport.text;
+        if (!text) return;
+        const done = () => {
+          setAllCopied(true);
+          setAllExportNotice({ kind: 'ok', text: tr('vaultExportAllCopied') });
+          if (copyTimer.current) clearTimeout(copyTimer.current);
+          copyTimer.current = setTimeout(() => setAllCopied(false), 2000);
+        };
+        const fail = () => setAllExportNotice({ kind: 'error', text: tr('vaultExportCopyFailed') });
+        try {
+          const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+          if (clip && typeof clip.writeText === 'function') { Promise.resolve(clip.writeText(text)).then(done, fail); } else { fail(); }
+        } catch { fail(); }
+      };
+      const saveAllExport = () => {
+        if (!allExport) return;
+        let url = null;
+        try {
+          const blob = new Blob([allExport.text], { type: 'application/json' });
+          url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = allExport.fileName; a.style.display = 'none';
+          document.body.appendChild(a); a.click(); a.remove();
+          setAllExportNotice({ kind: 'ok', text: tr('vaultExportAllSaved').replace('{f}', allExport.fileName) });
+        } catch { setAllExportNotice({ kind: 'error', text: tr('vaultExportSaveFailed') }); }
+        finally { if (url) setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, 1500); }
+      };
+      const onImportChange = (value) => { setImportText(value); setImportPreview(null); setImportInventory(null); setImportError(''); setImportReady(false); };
       const onImportFile = (event) => {
         const input = event && event.target;
         const file = input && input.files && input.files[0];
         if (!file) return;
         setImportFile(file.name);
         if (file.size > VAULT_IMPORT_FILE_MAX) {
-          setImportText(''); setImportPreview(null); setImportReady(false); setImportError(tr('vaultImportTooBig'));
+          setImportText(''); setImportPreview(null); setImportInventory(null); setImportReady(false); setImportError(tr('vaultImportTooBig'));
           try { input.value = ''; } catch { /* fine */ }
           return;
         }
         try {
           const reader = new FileReader();
-          reader.onload = () => { importNow.current = true; setImportPreview(null); setImportError(''); setImportText(String(reader.result || '')); };
-          reader.onerror = () => { setImportPreview(null); setImportError(tr('vaultImportTooBig')); };
+          reader.onload = () => { importNow.current = true; setImportPreview(null); setImportInventory(null); setImportError(''); setImportText(String(reader.result || '')); };
+          reader.onerror = () => { setImportPreview(null); setImportInventory(null); setImportError(tr('vaultImportTooBig')); };
           reader.readAsText(file);
         } catch { setImportError(tr('vaultImportTooBig')); }
         try { input.value = ''; } catch { /* fine */ }
       };
       const addImported = async () => {
-        if (!importPreview || !importPreview.guide || importBusy) return;
+        const inv = importInventory;
+        if ((!importPreview || !importPreview.guide) && !inv) return;
+        if (importBusy) return;
+        if (inv && inv.added === 0) return;
         setImportBusy(true);
         setImportError('');
         try {
+          if (inv) {
+            // A backup: the host imports the SAME text again (this time for real) and returns the counts.
+            const result = await post({ action: 'import', guide: importText });
+            setSheet(null);
+            resetImport();
+            await load();
+            say('ok', tr('vaultInventoryAdded').replace('{n}', String(result.added)).replace('{m}', String(result.skipped)).replace('{k}', String(result.refused)));
+            return;
+          }
           await post({ action: 'import', guide: importPreview.guide });
           setSheet(null);
           resetImport();
           await load();
           say('ok', tr('vaultImported'));
         } catch {
-          setImportError(tr('vaultImportAddFailed'));
+          setImportError(inv ? tr('vaultInventoryAddFailed') : tr('vaultImportAddFailed'));
         } finally {
           setImportBusy(false);
         }
@@ -1298,8 +1377,37 @@ window.__ModuleLoader__.load({
             h('span', { className: 'v-grow' }),
             h('button', { type: 'button', className: 'v-btn v-foot-save', 'data-arya-vault-action': 'save-guide', disabled: !exportData, onClick: saveExport }, downloadIcon(), tr('vaultExportSave')),
             h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', ref: copyButton, 'data-arya-vault-action': 'copy-guide', disabled: !exportData, onClick: copyExport }, copied ? checkIcon() : copyIcon(), copied ? tr('vaultExportCopiedBtn') : tr('vaultExportCopy')))));
+      // ---- 2.3.0: "Export all guides…" sheet (one backup file of every login guide; never a password) ----
+      const exportAllLogins = allExport && allExport.bundle && Array.isArray(allExport.bundle.logins) ? allExport.bundle.logins : [];
+      const exportAllSheet = sheet !== 'export-all' ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget) closeSheet(); } },
+        h('div', { className: 'v-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-export-all-title', 'data-arya-vault-export-all': 'true' },
+          h('div', { className: 'v-dialog-head' },
+            h('span', { className: 'v-head-icon' }, shareIcon()),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('h4', { className: 'v-dialog-title', id: 'arya-vault-export-all-title' }, tr('vaultExportAllTitle')),
+              h('p', { className: 'v-dialog-sub' }, tr('vaultExportAllSub'))),
+            h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close-sheet', 'aria-label': tr('vaultClose'), title: tr('vaultClose'), onClick: closeSheet }, '×')),
+          h('div', { className: 'v-sheet-body' },
+            h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultExportAllSecure'))),
+            allExportError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-export-all-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, allExportError)) : null,
+            !allExport && !allExportError ? h('div', { className: 'v-loading', 'data-arya-vault-export-all-loading': 'true' }, h('div', { className: 'v-skel', style: { height: '120px' } })) : null,
+            allExport ? h(React.Fragment, null,
+              h('p', { className: 'v-sheet-sec' }, tr('vaultExportAllWhat')),
+              h('p', { className: 'v-all-count', 'data-arya-vault-export-all-count': 'true' }, (allExport.count === 1 ? tr('vaultExportAllCountOne') : tr('vaultExportAllCount')).replace('{n}', String(allExport.count))),
+              h('div', { className: 'v-all-list', 'data-arya-vault-export-all-list': 'true' },
+                ...exportAllLogins.map((g, i) => h('div', { key: 'all-' + i, className: 'v-all-row', 'data-arya-vault-export-all-item': 'true' },
+                  h('span', { className: 'v-all-label' }, g.label || tr('vaultUntitled')),
+                  h('span', { className: 'v-all-meta' }, [g.site, g.username].filter(Boolean).join(' · '))))),
+              allExportNotice ? h('div', { className: 'v-notice v-notice-' + allExportNotice.kind, role: allExportNotice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-export-all-notice': allExportNotice.kind }, allExportNotice.kind === 'error' ? warnIcon() : checkIcon(), h('span', { className: 'v-grow' }, allExportNotice.text)) : null
+            ) : null),
+          h('div', { className: 'v-sheet-foot' },
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-foot-close', 'data-arya-vault-action': 'close-sheet', onClick: closeSheet }, tr('vaultCloseSheet')),
+            h('span', { className: 'v-grow' }),
+            h('button', { type: 'button', className: 'v-btn v-foot-save', 'data-arya-vault-action': 'save-all-guides', disabled: !allExport, onClick: saveAllExport }, downloadIcon(), tr('vaultExportAllSave')),
+            h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', ref: copyAllButton, 'data-arya-vault-action': 'copy-all-guides', disabled: !allExport, onClick: copyAllExport }, allCopied ? checkIcon() : copyIcon(), allCopied ? tr('vaultExportAllCopiedBtn') : tr('vaultExportAllCopy')))));
       // ---- 2.3.0: import sheet ----
       const importGuide = importPreview ? importPreview.guide : null;
+      const importInv = importInventory;
       const importSheet = sheet !== 'import' ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget && !importBusy) closeSheet(); } },
         h('div', { className: 'v-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-import-title', 'data-arya-vault-import': 'true' },
           h('div', { className: 'v-dialog-head' },
@@ -1313,24 +1421,41 @@ window.__ModuleLoader__.load({
               h('label', { className: 'v-label', htmlFor: 'arya-vault-import-text' }, tr('vaultImportInputLabel')),
               h('textarea', { ref: importBox, id: 'arya-vault-import-text', className: 'v-input v-textarea', rows: 6, 'data-arya-vault-input': 'import-text', 'aria-label': tr('vaultImportInputLabel'), placeholder: tr('vaultImportPlaceholder'), value: importText, disabled: importBusy, autoComplete: 'off', spellCheck: false,
                 onChange: (event) => onImportChange(event.target.value),
-                onKeyDown: (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && importGuide && !importBusy) { event.preventDefault(); addImported(); } } })),
+                onKeyDown: (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && (importGuide || (importInv && importInv.added > 0)) && !importBusy) { event.preventDefault(); addImported(); } } })),
             h('div', { className: 'v-import-row' },
               h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'choose-file', disabled: importBusy, onClick: () => { try { if (fileInput.current) fileInput.current.click(); } catch { /* not mounted */ } } }, importFile ? tr('vaultImportChooseAnother') : tr('vaultImportChoose')),
               importFile ? h('span', { className: 'v-import-file', 'data-arya-vault-import-file': 'true' }, tr('vaultImportFile').replace('{f}', importFile)) : null,
-              h('input', { ref: fileInput, type: 'file', accept: '.json,.aryaguide,.aryaguide.json,application/json', style: { display: 'none' }, tabIndex: -1, 'data-arya-vault-file': 'true', onChange: onImportFile })),
+              h('input', { ref: fileInput, type: 'file', accept: '.json,.aryaguide,.aryaguides,.aryaguide.json,.aryaguides.json,application/json', style: { display: 'none' }, tabIndex: -1, 'data-arya-vault-file': 'true', onChange: onImportFile })),
             importError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-import-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, importError)) : null,
-            h('span', { role: 'status', 'aria-live': 'polite', className: 'v-sr', 'data-arya-vault-import-live': 'true' }, importReady ? tr('vaultImportReady') : ''),
+            h('span', { role: 'status', 'aria-live': 'polite', className: 'v-sr', 'data-arya-vault-import-live': 'true' }, importReady ? (importInv ? tr('vaultInventoryReady') : tr('vaultImportReady')) : ''),
             importGuide ? h(React.Fragment, null,
               h('hr', { className: 'v-hairline' }),
               importPreview.labelClash ? h('p', { className: 'v-import-clash', 'data-arya-vault-import-clash': 'true' }, tr('vaultImportClash').replace('{l}', importGuide.label)) : null,
               h('p', { className: 'v-sheet-sec' }, tr('vaultImportWillAdd')),
               previewRows(importGuide, tr('vaultImportInstrAria'), 'v-preview-short', 'import-preview'),
-              h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultImportNoPassword')))) : null),
+              h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultImportNoPassword')))) : null,
+            importInv ? h(React.Fragment, null,
+              h('hr', { className: 'v-hairline' }),
+              h('p', { className: 'v-sheet-sec', 'data-arya-vault-inventory-heading': 'true' }, (importInv.total === 1 ? tr('vaultInventoryHeadingOne') : tr('vaultInventoryHeading')).replace('{n}', String(importInv.total))),
+              importInv.added > 0 ? h(React.Fragment, null,
+                h('p', { className: 'v-inv-line', 'data-arya-vault-inventory-new': 'true' }, (importInv.added === 1 ? tr('vaultInventoryNewOne') : tr('vaultInventoryNew')).replace('{n}', String(importInv.added))),
+                h('ul', { className: 'v-inv-list', 'data-arya-vault-inventory-added': 'true' }, ...importInv.addedItems.map((it) => h('li', { key: 'inv-a-' + it.index, 'data-arya-vault-inventory-added-item': 'true' }, (it.label || tr('vaultUntitled')) + (it.site ? ' — ' + it.site : ''))))) : null,
+              importInv.skipped > 0 ? h(React.Fragment, null,
+                h('p', { className: 'v-inv-line', 'data-arya-vault-inventory-skip': 'true' }, tr('vaultInventorySkipped').replace('{n}', String(importInv.skipped))),
+                h('ul', { className: 'v-inv-list', 'data-arya-vault-inventory-skipped': 'true' }, ...importInv.skippedItems.map((it) => h('li', { key: 'inv-s-' + it.index, 'data-arya-vault-inventory-skipped-item': 'true' }, (it.label || tr('vaultUntitled')) + (it.site ? ' — ' + it.site : ''))))) : null,
+              importInv.refused > 0 ? h(React.Fragment, null,
+                h('p', { className: 'v-inv-line v-inv-refused', 'data-arya-vault-inventory-refused': 'true' }, tr('vaultInventoryRefused').replace('{n}', String(importInv.refused))),
+                h('ul', { className: 'v-inv-list', 'data-arya-vault-inventory-refused-list': 'true' }, ...importInv.refusedItems.map((it) => {
+                  const prefix = it.label ? it.label + ' — ' : tr('vaultInventoryItem').replace('{n}', String(it.index)) + ' — ';
+                  return h('li', { key: 'inv-r-' + it.index, 'data-arya-vault-inventory-refused-item': 'true' }, prefix + it.message);
+                }))) : null,
+              h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultInventoryNoPassword')))
+            ) : null),
           h('div', { className: 'v-sheet-foot' },
-            importGuide ? h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'use-different-guide', disabled: importBusy, onClick: () => { onImportChange(''); setImportFile(''); try { if (importBox.current) importBox.current.focus(); } catch { /* not mounted */ } } }, tr('vaultImportDifferent')) : null,
+            (importGuide || importInv) ? h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'use-different-guide', disabled: importBusy, onClick: () => { onImportChange(''); setImportFile(''); try { if (importBox.current) importBox.current.focus(); } catch { /* not mounted */ } } }, tr('vaultImportDifferent')) : null,
             h('span', { className: 'v-grow' }),
             h('button', { type: 'button', className: 'v-btn v-btn-ghost v-foot-close', 'data-arya-vault-action': 'close-sheet', disabled: importBusy, onClick: closeSheet }, tr('vaultCancel')),
-            importGuide ? h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', 'data-arya-vault-action': 'add-import-login', disabled: importBusy, 'aria-busy': importBusy ? 'true' : 'false', onClick: addImported }, importBusy ? tr('vaultImportAdding') : tr('vaultImportAdd')) : null)));
+            importGuide || importInv ? h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', 'data-arya-vault-action': 'add-import-login', disabled: importBusy || (importInv ? importInv.added === 0 : false), 'aria-busy': importBusy ? 'true' : 'false', onClick: addImported }, importBusy ? tr('vaultImportAdding') : importInv ? (importInv.added === 0 ? tr('vaultInventoryNothingNew') : (importInv.added === 1 ? tr('vaultInventoryAddOne') : tr('vaultInventoryAdd').replace('{n}', String(importInv.added)))) : tr('vaultImportAdd')) : null)));
       // ---- 2.3.0: the approval prompt (the only place a proposed update lands) ----
       const approvalSheet = !approval ? null : (() => {
         const changedSet = new Set(approval.changed || []);
@@ -1397,12 +1522,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'v-tools' },
             entries.length > 0 || query ? h('div', { className: 'v-search' }, searchIcon(),
               h('input', { type: 'search', className: 'v-input', 'data-arya-vault-search': 'true', value: query, placeholder: tr('vaultSearchPlaceholder'), 'aria-label': tr('vaultSearch'), onChange: (event) => setQuery(event.target.value) })) : null,
+            entries.length > 0 ? h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'export-all', 'data-arya-vault-export-all-open': 'header', disabled: busy, 'aria-label': tr('vaultExportAllAria'), onClick: openExportAll }, shareIcon(), tr('vaultExportAll')) : null,
             h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'import', 'data-arya-vault-import-open': 'header', disabled: busy, onClick: openImport }, importIcon(), tr('vaultImport')),
             h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'add', 'data-arya-vault-add': 'header', disabled: busy, onClick: openAdd }, plusIcon(), tr('vaultAdd')))),
         h('p', { className: 'v-intro' }, tr('vaultIntro')),
         noticeBar,
         body,
-        dialog, exportSheet, importSheet, approvalSheet);
+        dialog, exportSheet, exportAllSheet, importSheet, approvalSheet);
     }
     function useShell(props, model) {
       // The reserved hooks compartment arrives bound as useCard (ui-slots

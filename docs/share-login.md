@@ -1,11 +1,12 @@
 # Sharing a sign-in, and letting the agent write its own notes
 
-This page is for the person using the Password vault in Settings -> Plugins -> Computer Use. It covers four things added in 2.3.0:
+This page is for the person using the Password vault in Settings -> Plugins -> Computer Use. It covers what 2.3.0 adds:
 
 - **Export guide… / Import guide…** — hand a login's "For your agent" notes to another person without ever handing over a password.
 - **The needs-password state** of a login that came from a guide.
 - **vault_learn and approval** — the agent proposes keywords and sign-in steps; nothing changes until you approve.
 - **Remember me** — one optional choice per login that tells the agent whether to tick the site's "Remember me" box.
+- **Export all guides… / Import a backup** — one file with every login's guide: a backup of your own, or the same set of sites for your team.
 
 ## The one rule: the password never travels
 
@@ -52,6 +53,43 @@ There is no password key, no entry id and no timestamp in it.
 What you get is a new card with a quiet **Password not set** pill and a **Set password** button. Choose **Set password**, type the password for that site on this computer, and save. The card then looks normal and the agent can fill it in. Until then the agent still finds the login by its keywords and reads its notes, and `vault_fill` refuses with "no password saved on this PC yet" — it never guesses and never decrypts anything.
 
 If the same site and username are already in your vault, the import is refused: "This login is already in your vault; nothing was added." A guide that carries a password key, or any key that looks like a secret, is refused outright: "This file contains a password and was not imported." Nothing from such a file is used.
+
+## Exporting every login as one backup
+
+For a backup of your own, or to give the team the same set of sites, the vault header has **Export all guides…**.
+
+1. Choose **Export all guides…** in the vault header.
+2. The sheet **Export all login guides** says "No passwords are included. Passwords stay on this PC.", counts the logins ("4 logins — passwords are not included") and lists what will be in the file — each login's label, site and username.
+3. Choose **Copy backup**, or **Save as file…** (suggests `aryacode-logins-<YYYY-MM-DD>.aryaguides.json`, for example `aryacode-logins-2026-12-17.aryaguides.json`).
+4. A login that has no password yet is in the backup too: its guide never had one to lose.
+
+The file is one bundle — the single-guide object above, repeated:
+
+```json
+{
+  "kind": "aryacode-login-inventory",
+  "version": 1,
+  "logins": [
+    { "kind": "aryacode-login-guide", "version": 1, "label": "Contoso Knowledge Base", "...": "..." }
+  ]
+}
+```
+
+No password, ciphertext, entry id or timestamp is in it.
+
+## Importing a backup
+
+**Import guide…** takes a backup the same way it takes a single guide — paste the text or choose the `.aryaguides.json` file; the plugin tells them apart by the file's `kind`.
+
+The preview counts what the backup holds before anything is added:
+
+- **N new — will be added. Each one will need its own password on this computer.** — listed by label and site.
+- **N already in your vault — skipped.** — a login with the same site and username is never overwritten.
+- **N cannot be imported:** — each bad item with its reason (for example "Bad Host Login — This guide's site is missing or invalid. It should look like example.com or www.example.com.", "Leaky Backup — This file contains a password and was not imported. Only import a guide exported from the Password vault; a guide never includes the password.", "Adventure Works Store — This login is listed twice in the backup; only the first one was used."). One bad item does not stop the rest.
+
+Choose **Add N logins** and every new login is added as a **Password not set** entry with a fresh id and no password. Importing the same backup twice adds nothing (all are skipped) and leaves your vault file exactly as it was. The notice says what happened: "Added 3, skipped 1 already in your vault, refused 3."
+
+Limits: one backup holds at most 500 logins and 2 MB of text. A password or any secret-looking field at the top of the file refuses the whole backup ("This file contains a password and was not imported."); the same rule as a single guide applies to each login inside it.
 
 ## The agent's proposal: vault_learn and approval
 

@@ -26,6 +26,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { proposalState, readProposals, addPendingProposal, decideProposal, supersedePendingFor, orphanPendingFor, proposalsFilePath, PROPOSAL_TTL_MS } from './vault-proposals.mjs';
 import { buildGuide, serialiseGuide, parseGuide, guideFileName, GuideError, MAX_GUIDE_BYTES, LOGIN_GUIDE_KIND } from './login-guide.mjs';
+import { buildInventory, serialiseInventory, parseInventory, inventoryFileName, INVENTORY_MESSAGES } from './login-inventory.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DPAPI_SCRIPT = join(HERE, '..', 'scripts', 'dpapi.ps1');
@@ -438,6 +439,17 @@ export function exportGuide(id, file = vaultFilePath()) {
   return { guide, fileName: guideFileName(view.label, view.site), text: serialiseGuide(guide) };
 }
 
+// Export EVERY entry's guide as one backup file (2.3.0): to keep a copy of the
+// whole login list, or to share the sites the team uses. Built from the public
+// view only - this function never touches entry.secret and never calls
+// unprotectSecret. An entry without a password still exports: its guide was
+// never about the password.
+export function exportInventory(file = vaultFilePath(), now = new Date()) {
+  const store = readStore(file);
+  const bundle = buildInventory(store.entries.map((entry) => publicEntry(entry, '')));
+  return { bundle, count: bundle.logins.length, fileName: inventoryFileName(now), text: serialiseInventory(bundle) };
+}
+
 const canonicalSite = (site) => {
   const spec = parseSiteSpec(site);
   if (!spec) return null;
@@ -496,6 +508,82 @@ export function importGuide(input, options = {}, file = vaultFilePath()) {
   store.entries.push(entry);
   writeStore(file, store);
   return { ok: true, entry: entryView(entry, file), updatedExisting: false };
+}
+
+const inventoryKey = (site, username) => `${canonicalSite(site)}|${String(username ?? '').trim().toLowerCase()}`;
+
+// A refused item is named by its own label when it has one (trimmed, capped);
+// nothing else from a refused item is shown.
+const safeItemLabel = (item) => {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return '';
+  return typeof item.label === 'string' ? item.label.trim().slice(0, 80) : '';
+};
+
+// Import a whole-inventory backup: every item is validated on its own with
+// parseGuide(), so a bad item is refused with its reason and the rest of the
+// backup still imports. A new login is added as an entry with a fresh id and NO
+// secret (needs-password). A login already in the vault (same site + username)
+// is skipped, never overwritten; a login listed twice in the same file is
+// refused the second time. Nothing here decrypts or encrypts anything.
+export function importInventory(input, options = {}, file = vaultFilePath()) {
+  let bundle;
+  try { bundle = parseInventory(input); } catch (error) {
+    if (error instanceof GuideError) return { ok: false, error: error.code, status: 400, message: error.message };
+    throw error;
+  }
+  const dryRun = options.dryRun === true;
+  const store = readStore(file);
+  const byKey = new Map();
+  for (const entry of store.entries) byKey.set(inventoryKey(entry.site, entry.username), entry);
+  const seen = new Set();
+  const add = [];
+  const skippedItems = [];
+  const refusedItems = [];
+  bundle.logins.forEach((rawItem, i) => {
+    const index = i + 1;
+    let guide;
+    try {
+      guide = parseGuide(rawItem);
+    } catch (error) {
+      if (error instanceof GuideError) {
+        refusedItems.push({ index, label: safeItemLabel(rawItem), code: error.code, message: error.message });
+        return;
+      }
+      throw error;
+    }
+    const key = inventoryKey(guide.site, guide.username);
+    const existing = byKey.get(key) || null;
+    if (existing) {
+      skippedItems.push({ index, label: guide.label, site: guide.site, username: guide.username, reason: 'already_in_vault', existingId: existing.id });
+      return;
+    }
+    if (seen.has(key)) {
+      refusedItems.push({ index, label: guide.label, code: 'duplicate_in_bundle', message: INVENTORY_MESSAGES.duplicateInBundle });
+      return;
+    }
+    seen.add(key);
+    add.push({ index, guide });
+  });
+  const summary = { total: bundle.logins.length, added: add.length, skipped: skippedItems.length, refused: refusedItems.length };
+  const addedItems = add.map((item) => ({ index: item.index, label: item.guide.label, site: item.guide.site, username: item.guide.username }));
+  if (dryRun) return { ok: true, kind: 'inventory', dryRun: true, ...summary, addedItems, skippedItems, refusedItems };
+  const now = new Date().toISOString();
+  const created = [];
+  for (const item of add) {
+    const g = item.guide;
+    const entry = {
+      id: `v-${randomBytes(6).toString('hex')}`,
+      label: g.label, site: g.site, username: g.username,
+      whenToUse: g.whenToUse, instructions: g.instructions,
+      ...(g.rememberMe === null ? {} : { rememberMe: g.rememberMe }),
+      createdAt: now, updatedAt: now,
+      // no secret: the password is typed on this PC by its owner
+    };
+    store.entries.push(entry);
+    created.push(entry);
+  }
+  if (created.length > 0) writeStore(file, store);
+  return { ok: true, kind: 'inventory', dryRun: false, ...summary, addedItems, skippedItems, refusedItems, entries: created.map((entry) => entryView(entry, file)) };
 }
 
 // vault_learn: propose new "For your agent" text. Validates with the dialog's
