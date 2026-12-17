@@ -42,7 +42,9 @@
     "LICENSE",
     "NOTICE.md",
     "docs/PLAN.md",
-    "docs/preview.png"
+    "docs/preview.png",
+    "docs/vault.md",
+    "docs/vault"
   ],
   "engines": {
     "node": ">=22",

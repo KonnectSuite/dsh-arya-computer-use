@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-2.1.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.2.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -62,6 +62,14 @@ ghost cursor, and a global **Esc** stops it.
 
 ![The Arya Computer Use page in AryaCode](docs/preview.png)
 
+![Password vault: saved sign-ins as cards, each with its keyword line and an Agent guide chip](docs/vault/vault-01-list.png)
+
+![The Add sign-in dialog: the two-column sheet with the "For your agent" fields](docs/vault/vault-04-add-empty.png)
+
+![A card's Agent guide opened: the sign-in steps the agent follows](docs/vault/vault-02-guide.png)
+
+A walkthrough with screenshots is in [docs/vault.md](docs/vault.md).
+
 ## Requirements
 
 | Component | Requirement |
@@ -90,7 +98,7 @@ ghost cursor, and a global **Esc** stops it.
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v1.0.21` (the newest tagged release is still 1.0.21).
+   `github:KonnectSuite/dsh-arya-computer-use#v2.2.0` (the newest tagged release).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -120,6 +128,8 @@ into a profile.
 A per-Windows-user store of website sign-ins the agent may use, so it can log in to a site that
 needs an account instead of asking you for the password or stopping at the login page.
 
+A walkthrough with screenshots is in [docs/vault.md](docs/vault.md).
+
 **Managing entries.** Open **Settings -> Plugins -> Computer Use -> Password vault**. The tab is a
 card grid: a header with a lock icon, the count ("N saved sign-ins"), a search box (name, site or
 keyword) and a primary **Add sign-in** button; one card per entry with a coloured site monogram,
@@ -132,7 +142,7 @@ when editing — leave it blank to keep the saved one) on the left, and on the r
 **For your agent** with two optional fields:
 
 - **When to use this login** — one line, up to 300 characters: the words a task would mention, what
-  the login unlocks and how you would ask for it (for example `Rockwell knowledge base,
+  the login unlocks and how you would ask for it (for example `Contoso knowledge base,
   TechConnect, KB articles, e300`).
 - **How to sign in — for the agent** — up to 4,000 characters and 40 lines: anything beyond
   username and password (a two-step sign-in, "pick No on Stay signed in", an MFA number match you
@@ -159,7 +169,7 @@ agent-browser tools:
 **How the agent knows a sign-in exists.** `vault_list`'s tool description states the rule — call
 `vault_list` before saying you cannot access a site, before asking the person for a login, and
 whenever a task names a system — and ends with a live line built from the vault:
-`Saved sign-ins: Rockwell Automation — Rockwell knowledge base, TechConnect, …; SAP Concur — …`
+`Saved sign-ins: Contoso Knowledge Base — Contoso knowledge base, TechConnect, …; Litware Expenses — expense reports, …`
 (label and keywords only: no username, no site). The relay rebuilds it on every `tools/list` and
 raises `notifications/tools/list_changed` within a second of a vault edit or a pixel-tools change.
 
@@ -224,7 +234,7 @@ npm pack             # builds the installable tarball
 The 2.2.0 suite has 41 cases: the 2.1.0 ones plus the entry metadata round trip and the notes ->
 whenToUse migration, the limits and the password-in-instructions refusal, the `vault_list` query
 and `vault_get`, the catalogue line and the `list_changed` watcher, `ownerGuide` in `vault_fill`,
-the canary (the password in no tool result, route response or file), the session-bad35ccb replay,
+the canary (the password in no tool result, route response or file), a replay of the real session,
 the host gate, the skill frontmatter parsed by the harness’s own yaml parser, the provider’s
 catalogue entry and the 2.2.0 UI wiring.
 
