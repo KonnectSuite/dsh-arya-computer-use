@@ -769,7 +769,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
     assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
   }
-  assert.equal(pkg.version, '2.1.0');
+  assert.equal(pkg.version, '2.2.0');
   assert.equal(pkg.bin, undefined);
   assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
   assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
