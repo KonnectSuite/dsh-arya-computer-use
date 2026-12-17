@@ -328,7 +328,7 @@ namespace DshTakeover {
             Rectangle? next = map != null && Int(map,"width") > 0 && Int(map,"height") > 0
               ? new Rectangle(Int(map,"left"), Int(map,"top"), Int(map,"width"), Int(map,"height"))
               : (Rectangle?)null;
-            if (next != targetWindow) { targetWindow = next; changed = true; }
+            if (next != targetWindow) { targetWindow = next; changed = true; if (progress != null) progress.RefreshAnchor(targetWindow); }
           }
           if (command.TryGetValue("pointer", out supplied)) {
             var map = supplied as Dictionary<string,object>;
@@ -357,6 +357,8 @@ namespace DshTakeover {
             bool fresh=progress==null;
             if(fresh)progress=new ProgressFrame(delegate(Dictionary<string,object> patch,Dictionary<string,object> baseline){Emit(new {kind="progress-layout",patch=patch,@base=baseline});},delegate {Emit(new {kind="progress-layout",patch=new Dictionary<string,object>{{"progressOverlayEnabled",false}}});progressPreviewUntil=DateTime.MinValue;progressDismissed=true;CloseProgress();});
             progress.Configure(settings,Get(command,"remoteIndicatorVisible",true));
+            if(testMode&&fresh)progress.anchorProbe=delegate(Rectangle t){var c=new System.Drawing.Point(t.Left+t.Width/2,t.Top+t.Height/2);foreach(var d in displays){if(d.Contains(c))return d;}return Rectangle.Empty;};
+            progress.RefreshAnchor(targetWindow);
             int savedKey=stopKey,savedModifiers=stopModifiers;string savedShortcut=stopShortcut;
             ConfigureShortcut(settings!=null?Get(settings,"progressLockShortcut",""):"");progressKey=stopKey;progressModifiers=stopModifiers;
             stopKey=savedKey;stopModifiers=savedModifiers;stopShortcut=savedShortcut;
@@ -366,6 +368,9 @@ namespace DshTakeover {
             // state is untouched unless the user toggles it themselves.
             if(preview)progress.BeginPreview();else if(leavingPreview)progress.EndPreview();
           }
+        } else if(action=="test_progress_bounds"&&testMode){
+          if(progress==null)throw new InvalidOperationException("No progress window");
+          var pb=progress.Bounds;var pa=progress.AnchorArea();Emit(new {id=id,ok=true,x=pb.X,y=pb.Y,width=pb.Width,height=pb.Height,anchorX=pa.X,anchorY=pa.Y,anchorW=pa.Width,anchorH=pa.Height});return;
         } else if(action=="test_progress_close"&&testMode){
           if(progress!=null)progress.RequestClose();
         } else if(action=="test_progress_layout"&&testMode){
@@ -629,6 +634,32 @@ namespace DshTakeover {
       if(testScale>0)next=testScale;next=Math.Max(1,Math.Min(4,next));
       if(Math.Abs(next-scale)>.01f){SetFonts(next);LayoutBody();}
     }
+    // 2.1.0 multi-monitor: the default positions (top-right, bottom-left, ...) are
+    // relative to the work area of the display the agent is driving - the monitor
+    // that holds the framed window - and fall back to the primary display's work
+    // area while no window is framed. A panel the user placed by hand (position
+    // "custom") keeps its own coordinates on the virtual desktop, which may be
+    // negative on a display left of or above the primary one.
+    internal Func<Rectangle,Rectangle> anchorProbe;
+    Rectangle displayArea=Rectangle.Empty;
+    int placedWidth=360,placedHeight=240;string placedPosition="";
+    internal Rectangle AnchorArea(){return displayArea.IsEmpty?Screen.PrimaryScreen.WorkingArea:displayArea;}
+    internal void RefreshAnchor(Rectangle? target){
+      Rectangle next=Rectangle.Empty;
+      if(target.HasValue&&target.Value.Width>0&&target.Value.Height>0){
+        // test mode: the simulated displays decide; real runs ask Windows for the monitor that holds the window
+        if(anchorProbe!=null)next=anchorProbe(target.Value);
+        else {var screen=Screen.FromRectangle(target.Value);if(screen!=null)next=screen.WorkingArea;}
+      }
+      if(next==displayArea)return;
+      displayArea=next;
+      if(!configured||placedPosition==""||placedPosition=="custom")return;
+      var area=AnchorArea();int w=Math.Max(240,Math.Min(1600,placedWidth)),h=Math.Max(160,Math.Min(1600,placedHeight));
+      int x=placedPosition.EndsWith("right")?area.Right-w-20:area.Left+20;
+      int y=placedPosition.StartsWith("bottom")?area.Bottom-h-20:area.Top+70;
+      var moved=new Rectangle(x,y,w,h);
+      if(Bounds!=moved){Bounds=moved;EmitLayout();}
+    }
     protected override bool ShowWithoutActivation {get{return true;}}
     protected override CreateParams CreateParams {get{var p=base.CreateParams;p.ExStyle|=0x80000|0x80|0x08000000;if(Locked)p.ExStyle|=0x20;return p;}}
     protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);RefreshDpi();Native.SetWindowDisplayAffinity(Handle,remoteVisible?0u:0x11u);}
@@ -643,6 +674,7 @@ namespace DshTakeover {
       object v;bool locked=settings==null||!settings.TryGetValue("progressOverlayLocked",out v)||Convert.ToBoolean(v);
       string signature=width+","+height+","+x+","+y+","+position;
       baseline=new Dictionary<string,object>{{"progressOverlayWidth",width},{"progressOverlayHeight",height},{"progressOverlayX",x},{"progressOverlayY",y},{"progressOverlayPosition",position},{"progressOverlayLocked",locked}};
+      placedWidth=width;placedHeight=height;placedPosition=position;
       if(signature!=geometry){
         // The settings echo each size or position this window reports, about
         // half a second later. An echo of an older report would move the window
@@ -651,7 +683,7 @@ namespace DshTakeover {
         // report its current layout against the settings that just arrived.
         if(position=="custom"&&emitted.Exists(entry=>entry.Key==signature&&(DateTime.UtcNow-entry.Value).TotalSeconds<=10)){
           geometry=signature;if(!sizing&&Bounds!=new Rectangle(x,y,width,height))EmitLayout();
-        } else {var area=Screen.PrimaryScreen.WorkingArea;if(position!="custom"){x=position.EndsWith("right")?area.Right-width-20:area.Left+20;y=position.StartsWith("bottom")?area.Bottom-height-20:area.Top+70;}var next=new Rectangle(x,y,width,height);if(Bounds!=next)Bounds=next;geometry=signature;}
+        } else {var area=AnchorArea();if(position!="custom"){x=position.EndsWith("right")?area.Right-width-20:area.Left+20;y=position.StartsWith("bottom")?area.Bottom-height-20:area.Top+70;}var next=new Rectangle(x,y,width,height);if(Bounds!=next)Bounds=next;geometry=signature;}
       }
       if(!configured||configuredLocked!=locked){SetLocked(locked,false);configuredLocked=locked;}
       configured=true;remoteVisible=visible;BackgroundOpacity=Math.Max(.2,Math.Min(1,opacity/100.0));

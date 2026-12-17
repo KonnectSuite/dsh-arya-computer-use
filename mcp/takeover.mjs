@@ -44,11 +44,26 @@ export function atomicJson(file, value) {
   }
 }
 
+// 2.1.0 overlay lifecycle: what the overlay should show for one activity lease.
+// 'held' is the turn/series lease; 'desktop' is true only while a desktop tool
+// call is actually in flight (the activity publisher keeps `pending` at the
+// number of running desktop calls). The indicator, the ghost cursor and the
+// progress panel follow 'desktop', so they end when the call returns, fails or
+// times out - not when the whole turn later ends.
+export function overlayState(activity, now = Date.now()) {
+  const held = !!activity && activity.active === true && Number.isFinite(activity.expiresAt) && activity.expiresAt > now;
+  const pending = held && Number.isFinite(Number(activity.pending)) ? Math.max(0, Number(activity.pending)) : 0;
+  const desktop = held && pending > 0;
+  return { held, pending, desktop, indicator: desktop && activity.indicator !== false };
+}
+
 export class TakeoverControl {
   constructor({ powershell = 'powershell.exe', onStop = () => {}, configFile = process.env.ARYA_CONFIG_FILE,
-    stateFile = process.env.ARYA_STATE_FILE, activityFile=process.env.ARYA_ACTIVITY_FILE,targetFile=process.env.ARYA_TARGET_FILE,testMode = false, config = {} } = {}) {
+    stateFile = process.env.ARYA_STATE_FILE, activityFile=process.env.ARYA_ACTIVITY_FILE,targetFile=process.env.ARYA_TARGET_FILE,testMode = false, config = {}, commandImpl = null } = {}) {
     this.powershell = powershell; this.onStop = onStop; this.configFile = configFile; this.stateFile = stateFile;
     this.testMode = testMode; this.config = normalizeSettings(config); this.active = 0; this.shown = 0; this.paused = false;
+    // Test seam: when given, commands go to this function instead of the helper process.
+    this.commandImpl = typeof commandImpl === 'function' ? commandImpl : null;
     this.layoutFile=process.env.ARYA_LAYOUT_FILE;
     this.targetFile=targetFile;
     this.progressPreviewToken=this.config.progressPreviewToken;
@@ -109,14 +124,14 @@ export class TakeoverControl {
       const activity=readJsonFile(this.activityFile);
       const held=activity.active===true&&Number.isFinite(activity.expiresAt)&&activity.expiresAt>Date.now();
       const key=held?JSON.stringify([activity.sessionId,activity.turn]):this.seriesKey;
-      // A series of browser-lane calls is held for turn tracking but shows
-      // nothing; the indicator starts with the series' first desktop call.
-      const indicator=held&&activity.indicator!==false;
-      // After the turn ends the overlay keeps showing its final state for a
-      // short time; that holds no series, indicator or stop key.
-      const lingering=!held&&!!activity.progress&&Number.isFinite(activity.lingerUntil)&&activity.lingerUntil>Date.now();
-      const progress=JSON.stringify({enabled:this.config.progressOverlayEnabled&&(held||lingering),remoteIndicatorVisible:this.config.remoteIndicatorVisible,settings:this.config,progress:{...activity.progress,status:this.paused&&held?'stopped':activity.progress?.status??'waiting'}});
-      if(!this.disabledForTest&&this.sentProgress!==progress&&(this.child||(this.config.progressOverlayEnabled&&(held||lingering)))){
+      // 2.1.0: the indicator and the progress panel belong to the desktop call in
+      // flight, not to the whole turn. overlayState() reads `pending` from the
+      // lease: it is above 0 only while a desktop tool is running, and drops to 0
+      // when the call returns, fails or times out, when the turn ends, and when
+      // the session/agent is disposed. A browser-lane call never sets pending.
+      const {desktop,indicator}=overlayState(activity);
+      const progress=JSON.stringify({enabled:this.config.progressOverlayEnabled&&desktop,remoteIndicatorVisible:this.config.remoteIndicatorVisible,settings:this.config,progress:{...activity.progress,status:this.paused&&held?'stopped':activity.progress?.status??'waiting'}});
+      if(!this.disabledForTest&&this.sentProgress!==progress&&(this.available()||(this.config.progressOverlayEnabled&&desktop))){
         await this.command('progress',JSON.parse(progress));this.sentProgress=progress;
       }
       if(held&&!this.blockedSeries.has(key)&&this.paused&&this.active===0)await this.resumeOperation();
@@ -125,25 +140,25 @@ export class TakeoverControl {
         this.seriesHeld=held;this.seriesIndicator=indicator;
         if(!this.paused&&!this.blockedSeries.has(key)&&!this.disabledForTest){
           if(indicator)await this.command('begin',this.config);
-          else if(this.shown===0&&this.child)await this.command('end');
+          else if(this.shown===0&&this.available())await this.command('end');
         }
         this.persist();
       }
     }
     const presentation=JSON.stringify([this.config.indicatorEnabled,this.config.cursorIndicatorEnabled,this.config.remoteIndicatorVisible,this.config.indicatorText,this.config.pointerLabel,this.config.indicatorPosition,this.config.indicatorIdleMs,this.config.stopShortcut]);
-    if (this.child && this.sentPresentation!==presentation) {
+    if (this.available() && this.sentPresentation!==presentation) {
       await this.command(((this.seriesHeld&&this.seriesIndicator)||this.shown>0)&&!this.paused&&!this.blockedSeries.has(this.seriesKey)?'begin':'configure', this.config);
       this.sentPresentation=presentation;
       this.sentShortcut = this.config.stopShortcut; this.sentCursorIndicator = this.config.cursorIndicatorEnabled;this.sentRemoteVisible=this.config.remoteIndicatorVisible;
       // A new overlay host paints nothing until it is told where to look.
       this.sentTarget=null;
     }
-    if (this.targetFile && this.child) {
+    if (this.targetFile && this.available()) {
       const hint=this.readTarget();
       if(hint!==this.sentTarget){await this.command('hint',hint);this.sentTarget=hint;}
     }
     if (this.config.resumeToken !== this.resumeToken && this.active === 0) {
-      if (this.child) await this.command('resume');
+      if (this.available()) await this.command('resume');
       this.resumeToken = this.config.resumeToken; this.paused = false;this.stoppedSeriesKey=null;this.blockedSeries.clear(); this.persist('resumed-by-user');
       if(this.seriesHeld&&this.seriesIndicator&&!this.disabledForTest)await this.command('begin',this.config);
     }
@@ -229,8 +244,10 @@ export class TakeoverControl {
     }).finally(() => { this.starting = null; });
     return this.starting;
   }
+  available() { return !!(this.child || this.commandImpl); }
   async command(command, params = {}) {
     if(this.closed&&command!=='close')throw Error('COMPUTER_USE_STOPPING');
+    if(this.commandImpl)return this.commandImpl(command, params);
     await this.start();
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {

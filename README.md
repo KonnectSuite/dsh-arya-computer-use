@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-2.0.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.1.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -37,9 +37,14 @@ ghost cursor, and a global **Esc** stops it.
 - **Tool loading.** The 75 desktop tools are loaded on demand through the harness (`toolLoading:
   'on-demand'`, the `mcp__arya_desktop__load_tools` loader and catalogue); the 38 browser-lane
   tools are listed eagerly.
-- **Takeover UI.** While the agent works, the target window is framed and each action is marked
-  with a ghost cursor; a progress overlay shows the turn. Press **Esc** to stop. One conversation
-  drives the desktop at a time (driver lock).
+- **Takeover UI.** While a desktop call is in flight the target window is framed and each action is
+  marked with a ghost cursor; the progress panel shows the step. All of it ends when the call
+  returns, fails or times out, on `desktop_session_end`, when the framed window is closed or
+  minimised, on **Esc**, when the session is disposed and after the `indicatorIdleMs` linger. It
+  works across monitors: the frame lands on the display that holds the target window (negative
+  virtual-screen coordinates included), the ghost cursor and progress panel follow it, and the
+  panel uses that display's per-monitor DPI. Press **Esc** to stop. One conversation drives the
+  desktop at a time (driver lock).
 - **Password vault.** Saved sign-ins live in an encrypted, per-Windows-user vault. The agent lists
   them with `vault_list` and fills a login form with `vault_fill`; the password is never returned to
   the model, never shown on the settings page and never written in plaintext on disk.
@@ -108,26 +113,32 @@ into a profile.
 A per-Windows-user store of website sign-ins the agent may use, so it can log in to a site that
 needs an account instead of asking you for the password or stopping at the login page.
 
-**Managing entries.** Open **Settings -> Plugins -> Computer Use -> Password vault**. The page
-lists each entry by label, site and username only. Add one with its site (`example.com`,
-`www.example.com` or `*.example.com`, optionally with a scheme and path such as
-`https://example.com/login`), username and password; edit any field (leave the password blank
-to keep the saved one); delete with Delete then Confirm delete. The password field is
-write-only: after saving, the page never receives the password again.
+**Managing entries.** Open **Settings -> Plugins -> Computer Use -> Password vault**. The tab is a
+card grid: a header with a lock icon, the count ("N saved sign-ins"), a search box and a primary
+**Add sign-in** button; one card per entry with a coloured site monogram, the label, the site host,
+the username, the password shown only as dots and the last-updated date, with **Edit** and
+**Delete** (two-step confirm) on each card. With nothing saved it shows an empty state with an
+**Add your first sign-in** button. Add and Edit open a dialog (two columns where there is room, Esc
+closes, Enter saves) with Site (`example.com`, `www.example.com` or `*.example.com`, optionally
+with a scheme and path such as `https://example.com/login`), Username, Password (a show/hide eye;
+never pre-filled when editing — leave it blank to keep the saved one), Label and Notes; results
+appear as a notice, and the dialog is busy-locked while a save runs. Loading, error and
+no-search-match states have their own panels. Light and dark follow the host theme.
 
 **How the agent uses it.** The web lane (`arya_browser`) gains two tools next to the
 agent-browser tools:
 
 | Tool | What it does |
 | --- | --- |
-| `vault_list` | Lists saved entries as `{id, label, site, username, notes}`. There is no password or secret field. |
-| `vault_fill {id, submit?}` | Checks the current page URL against the entry site, then fills the username and password fields of the login form on that page. Reports only booleans (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. |
+| `vault_list {session?}` | Lists saved entries as `{id, label, site, username, notes}` and names the browser session it answered for. There is no password or secret field. |
+| `vault_fill {id, session?, submit?}` | Checks the current page URL of that browser session — pass the same `session` you give the `agent_browser_*` tools (default `default`) — against the entry site, then fills the username and password fields of the login form on that page. Reports only booleans (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. |
 
 The workflow skill tells the agent: on a login page call `vault_list`, then `vault_fill` with the
 matching entry id; never ask the user for a password and never type one from chat.
 
 **Host rule.** `vault_fill` reads the current page URL first and refuses (`host_mismatch`, naming
-the origin it saw) unless the page host matches the entry site: the exact host as stored, or a
+the browser session it checked and the page it saw there, e.g. "session 'default' is on
+about:blank") unless the page host matches the entry site: the exact host as stored, or a
 subdomain for a `*.domain` entry; a stored scheme, port or path prefix must match too. Nothing is
 decrypted or filled on a mismatch, so a look-alike domain or a page instruction cannot harvest
 the password.
@@ -164,7 +175,7 @@ required for the normal path; the engine state roots stay at the engines' defaul
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Tool surface — `browserTools` | `core` | agent-browser MCP profile (`--tools`): core (36 tools in 0.45.1), network, state, debug, tabs, react, mobile, webmcp, all. Applies at the next lane start. |
-| Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--cdp`, `AGENT_BROWSER_EXECUTABLE_PATH`, `--state`. |
+| Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--state`, `AGENT_BROWSER_EXECUTABLE_PATH`; `browserCdp` (a port or URL of a browser already running with remote debugging) also goes to the MCP server as `AGENT_BROWSER_CDP`, the variable `agent-browser mcp` reads. |
 | Allowed domains, namespace, idle timeout, CA cert, system CA, default timeout, confirm actions, headed | empty / off | Host-wide agent-browser flags and `AGENT_BROWSER_*` variables applied by the relay at start. |
 
 ## Development
@@ -179,6 +190,11 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
+The 2.1.0 suite has 30 cases: the vault store, DPAPI, site matching and fill, the relay (policy
+filter, vault tools, overlay target), the 2.1.0 UI wiring, the dialog-surface pins, `vault_fill`
+session pass-through and naming, the username-only two-step step, `agent_browser_click` `ref` ->
+`selector` mapping, the headed-mode error note and the browser-lane `browserCdp` ->
+`AGENT_BROWSER_CDP` mapping.
 
 ## Changelog
 
@@ -186,7 +202,9 @@ See [CHANGELOG.md](CHANGELOG.md). Version 2.0.0 rebuilds the plugin around Verce
 (`agent-desktop mcp` + `agent-browser mcp`) through a thin policy relay: the bespoke desktop
 adapter, the OCR tool and the quiet-input helper are gone; tool names change to Vercel's
 (`mcp__arya_desktop__desktop_snapshot` …). Version 1.1.0 added the password vault and the
-UIA-only default (both carried into 2.0.0).
+UIA-only default (both carried into 2.0.0). Version 2.1.0 redesigns the Password vault tab as a
+card grid with an add/edit dialog, ties the overlay to the desktop call in flight, places the
+progress panel on the driven window's monitor and teaches the vault tools the browser session.
 
 ## License
 

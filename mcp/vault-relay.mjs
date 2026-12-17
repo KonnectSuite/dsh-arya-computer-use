@@ -22,19 +22,25 @@ export const VAULT_TOOLS = [
   {
     name: 'vault_list',
     title: 'List saved sign-ins',
-    description: 'List the saved sign-in entries in the Arya password vault as {id, label, site, username, notes}. Passwords are never returned. Use it on a login page: find the entry whose site matches the page host, then call vault_fill with its id. Never ask the user for a password and never type one from chat.',
+    description: 'List the saved sign-in entries in the Arya password vault as {id, label, site, username, notes}. Passwords are never returned. Use it on a login page: find the entry whose site matches the page host, then call vault_fill with its id and the same browser session you browse in. Never ask the user for a password and never type one from chat.',
     annotations: { readOnlyHint: true, openWorldHint: false },
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session: { type: 'string', description: "Browser session name the lane is browsing in - pass the same session you give the agent_browser_* tools. The answer names the session used. Default 'default'." },
+      },
+    },
   },
   {
     name: 'vault_fill',
     title: 'Fill a saved sign-in',
-    description: 'Fill the username and password of a saved vault entry into the login form of the current page. Refuses unless the page host matches the entry site (exact host as stored, or a *.domain pattern; a stored scheme or path prefix must match too). The password is never returned, logged or echoed. With submit:true it also clicks the form submit control, or presses Enter when there is none. Default submit:false leaves the form filled so you can check it or handle a multi-step login. Call vault_list first to get the id.',
+    description: "Fill the username and password of a saved vault entry into the login form of the current page of the browser session you name. Pass the same session you pass to the agent_browser_* tools (default 'default'): the vault fills the page in THAT session, and when it refuses the error names the session it checked. Refuses unless the page host matches the entry site (exact host as stored, or a *.domain pattern; a stored scheme or path prefix must match too). The password is never returned, logged or echoed. With submit:true it also clicks the form submit control, or presses Enter when there is none. Default submit:false leaves the form filled so you can check it or handle a multi-step login: on a username-only step it fills the username and says the password step follows - call vault_fill again on the password page. Call vault_list first to get the id.",
     annotations: { readOnlyHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Entry id from vault_list.' },
+        session: { type: 'string', description: "Browser session name to fill in - the same session you pass to the agent_browser_* tools. Default 'default'." },
         submit: { type: 'boolean', description: 'Also submit the form after filling (clicks a visible submit control, or presses Enter in the password field). Default false.' },
       },
       required: ['id'],
@@ -127,7 +133,35 @@ export const LOCATE_SCRIPT = `(() => {
   const tag = (el, role) => { try { el.setAttribute('data-arya-vault-fill', role); return true; } catch { return false; } };
   document.querySelectorAll('[data-arya-vault-fill]').forEach((el) => el.removeAttribute('data-arya-vault-fill'));
   const pwds = Array.from(document.querySelectorAll('input[type="password"]')).filter(visible);
-  if (pwds.length !== 1) return { ok: false, reason: pwds.length === 0 ? 'no_password_field' : 'ambiguous_password_field', count: pwds.length };
+  if (pwds.length !== 1) {
+    if (pwds.length > 1) return { ok: false, reason: 'ambiguous_password_field', count: pwds.length };
+    // No visible password field. A two-step sign-in shows the username or e-mail
+    // first and the password on the next page: tag the one username field so the
+    // relay can fill it and say that the password step follows.
+    const skipTypes = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file', 'image', 'reset', 'range', 'color', 'date', 'datetime-local', 'month', 'week', 'time', 'password'];
+    const inputs = Array.from(document.querySelectorAll('input')).filter((el) => visible(el) && !skipTypes.includes(String(el.type || 'text').toLowerCase()));
+    const userHint = /user|email|login|account|identifier/i;
+    const userScore = (el) => {
+      let s = 0;
+      const ac = String(el.autocomplete || '').toLowerCase();
+      if (ac.includes('username') || ac.includes('email')) s += 4;
+      if (String(el.type || '') === 'email') s += 3;
+      if (userHint.test(el.name || '') || userHint.test(el.id || '') || userHint.test(el.placeholder || '')) s += 2;
+      return s;
+    };
+    const ranked = inputs.slice().sort((a, b) => userScore(b) - userScore(a));
+    const onlyUser = ranked[0] && (userScore(ranked[0]) > 0 || inputs.length === 1) ? ranked[0] : null;
+    if (onlyUser) {
+      tag(onlyUser, 'username');
+      let stepSubmit = null;
+      const stepForm = onlyUser.form || onlyUser.closest('form');
+      if (stepForm) stepSubmit = Array.from(stepForm.querySelectorAll('button[type="submit"], input[type="submit"], button:not([type])')).find(visible) || null;
+      if (!stepSubmit) stepSubmit = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]')).find((el) => visible(el) && /sign\\s*in|log\\s*in|logon|continue|next|submit/i.test(el.textContent || el.value || el.getAttribute('aria-label') || '')) || null;
+      if (stepSubmit) tag(stepSubmit, 'submit');
+      return { ok: false, reason: 'no_password_field', username_only: true, count: 0, username_found: true, submit_found: Boolean(stepSubmit) };
+    }
+    return { ok: false, reason: 'no_password_field', count: 0, username_only: false };
+  }
   const pwd = pwds[0];
   const scope = pwd.form || document;
   const skip = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file', 'image', 'reset', 'range', 'color', 'date', 'datetime-local', 'month', 'week', 'time'];
@@ -170,34 +204,47 @@ export const SELECTOR_SUBMIT = '[data-arya-vault-fill="submit"]';
 
 const entrySummary = (entry) => ({ id: entry.id, label: entry.label ?? '', site: entry.site, username: entry.username });
 
-// Fill one vault entry into the current page. `call(toolName, args)` invokes an
-// agent-browser MCP tool through the lane's own child process and resolves with
-// the raw MCP CallToolResult. `decrypt` is injectable for tests only.
-export async function fillWithVault({ entry, call, submit = false, decrypt = unprotectSecret }) {
-  if (!entry || typeof entry !== 'object') return { ok: false, error: 'entry_not_found', message: 'No vault entry to fill.' };
+// Where the lane is, for messages: 'about:blank' or the origin. Never the full
+// URL (a query string can carry a token).
+function pageLabel(url) {
+  if (!url) return 'no page';
+  const text = String(url);
+  if (text === 'about:blank' || text === 'about:srcdoc' || text === '') return 'about:blank';
+  return originOf(text) ?? 'an unparseable URL';
+}
 
-  // 1. Where is the lane right now?
+// Fill one vault entry into the current page of one browser session.
+// `call(toolName, args)` invokes an agent-browser MCP tool through the lane's own
+// child process and resolves with the raw MCP CallToolResult; callVaultTool binds
+// the browser session into it (agent_browser_* take a `session`). `decrypt` is
+// injectable for tests only. `session` is the session name, used in messages.
+export async function fillWithVault({ entry, call, submit = false, decrypt = unprotectSecret, session = 'default' }) {
+  if (!entry || typeof entry !== 'object') return { ok: false, error: 'entry_not_found', message: 'No vault entry to fill.' };
+  const SESSION = session || 'default';
+  const sessionHint = SESSION === 'default' ? ' If you browse in a named session, pass the same session you give the agent_browser_* tools.' : '';
+
+  // 1. Where is the lane right now (in this session)?
   let got;
   try { got = childResponse(await call('agent_browser_get_url', {})); } catch (error) { got = { ok: false, error: safeError(error) }; }
   if (!got.ok) {
-    return { ok: false, error: 'page_unavailable', message: 'Could not read the current page URL from the web lane (open a page first).', detail: got.error };
+    return { ok: false, error: 'page_unavailable', session: SESSION, message: `Could not read the current page URL from browser session '${SESSION}' (open a page in that session first).`, detail: got.error };
   }
   const pageUrl = urlFromData(got.data);
-  if (!pageUrl) return { ok: false, error: 'page_unavailable', message: 'The web lane did not report a current page URL. Open the login page in the web lane first.' };
+  if (!pageUrl) return { ok: false, error: 'page_unavailable', session: SESSION, message: `Browser session '${SESSION}' did not report a current page URL. Open the login page in that session first.` };
 
   // 2. Host gate: nothing is decrypted until the page provably belongs to the entry.
   const match = checkSiteMatch(entry.site, pageUrl);
   if (!match.ok) {
     return {
-      ok: false, error: 'host_mismatch', reason: match.reason,
-      message: `Refused: the current page (${originOf(pageUrl) ?? 'unparseable URL'}) does not match this entry's site (${entry.site}). Nothing was filled.`,
-      entry: entrySummary(entry), page: { origin: originOf(pageUrl) },
+      ok: false, error: 'host_mismatch', reason: match.reason, session: SESSION,
+      message: `Refused: browser session '${SESSION}' is on ${pageLabel(pageUrl)}, which does not match this entry's site (${entry.site}). Nothing was filled.${sessionHint}`,
+      entry: entrySummary(entry), page: { origin: originOf(pageUrl), session: SESSION },
     };
   }
 
   // 3. Locate the login fields on the page (metadata only). The password is
   //    still encrypted at this point: nothing is decrypted until a form is found.
-  const fail = (error, step, detail) => ({ ok: false, error, step, message: detail, entry: entrySummary(entry) });
+  const fail = (error, stepName, detail) => ({ ok: false, error, step: stepName, session: SESSION, message: detail, entry: entrySummary(entry) });
   let located;
   try { located = childResponse(await call('agent_browser_eval', { script: LOCATE_SCRIPT })); } catch (error) { located = { ok: false, error: safeError(error) }; }
   if (!located.ok) return fail('browser_lane_error', 'locate', located.error || 'page script failed');
@@ -205,8 +252,43 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
   const fields = (info && typeof info === 'object') ? info : (typeof info === 'string' ? (() => { try { return JSON.parse(info); } catch { return null; } })() : null);
   if (!fields || fields.ok !== true) {
     const reason = fields && fields.reason ? fields.reason : 'password_field_unknown';
+    if (reason === 'no_password_field' && fields && fields.username_only === true && fields.username_found === true) {
+      // Two-step sign-in (e-mail / username first, password on the next page).
+      // The password is not needed yet and stays encrypted: only the username
+      // (never a secret) is typed, and the answer says the password step follows.
+      let ur;
+      try { ur = childResponse(await call('agent_browser_fill', { selector: SELECTOR_USERNAME, text: entry.username })); } catch (error) { ur = { ok: false, error: safeError(error) }; }
+      if (!ur.ok) return fail('fill_failed', 'username', ur.error || 'the lane refused to fill the username field');
+      let uok = null;
+      try {
+        const uv = childResponse(await call('agent_browser_eval', { script: VERIFY_SCRIPT }));
+        if (uv.ok) {
+          const parsed = typeof evalValue(uv.data) === 'string' ? JSON.parse(evalValue(uv.data)) : evalValue(uv.data);
+          if (parsed && typeof parsed === 'object') uok = parsed.username_filled === true;
+        }
+      } catch { /* verification is best-effort; the fill above already succeeded */ }
+      let submitted = false;
+      let how = null;
+      if (submit === true) {
+        let sr;
+        try {
+          if (fields.submit_found) { sr = childResponse(await call('agent_browser_click', { selector: SELECTOR_SUBMIT })); how = 'submit_button'; }
+          else { sr = childResponse(await call('agent_browser_press', { key: 'Enter' })); how = 'enter_key'; }
+        } catch (error) { sr = { ok: false, error: safeError(error) }; }
+        if (!sr.ok) return { ...fail('submit_failed', 'submit', sr.error || 'the lane refused to submit the username step'), step: 'username', filled: { username: true, password: false }, verified: { username: uok === true, password: false } };
+        submitted = true;
+      }
+      return {
+        ok: true, step: 'username', session: SESSION, entry: entrySummary(entry), page: { origin: originOf(pageUrl) },
+        filled: { username: true, password: false }, verified: { username: uok === true, password: false }, submitted,
+        ...(how ? { submitted_with: how } : {}),
+        note: submitted
+          ? "Username filled and the step submitted. This page had no password field: it is the first step of a two-step sign-in - call vault_fill again (same id and session) on the password page that follows."
+          : "Username filled. This page has no password field: it is the username/e-mail step of a two-step sign-in. Continue/submit the form, then call vault_fill again (same id and session) on the password page.",
+      };
+    }
     const message = reason === 'no_password_field'
-      ? 'No visible password field on this page. Go to the site login page, then call vault_fill again.'
+      ? `No visible password field on this page (browser session '${SESSION}', page ${pageLabel(pageUrl)}). Go to the site login page, then call vault_fill again.`
       : reason === 'ambiguous_password_field'
         ? 'More than one visible password field is on this page (' + String(fields?.count ?? '?') + '). Fill it by hand or open the plain login page.'
         : 'Could not inspect the login form on this page.';
@@ -215,9 +297,9 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
 
   // 4. Decrypt in memory only.
   let password;
-  try { password = String(decrypt(entry.secret)); } catch (error) { return { ok: false, error: 'vault_decrypt_failed', message: 'The saved password could not be decrypted for this Windows account.', detail: safeError(error) }; }
-  if (!password) return { ok: false, error: 'vault_decrypt_failed', message: 'The saved password decrypted to an empty value.' };
-  const fail2 = (error, step, detail) => fail(error, step, scrub(detail, password));
+  try { password = String(decrypt(entry.secret)); } catch (error) { return { ok: false, error: 'vault_decrypt_failed', session: SESSION, message: 'The saved password could not be decrypted for this Windows account.', detail: safeError(error) }; }
+  if (!password) return { ok: false, error: 'vault_decrypt_failed', session: SESSION, message: 'The saved password decrypted to an empty value.' };
+  const fail2 = (error, stepName, detail) => fail(error, stepName, scrub(detail, password));
 
   // 5. Username (if the form has one before/around the password field).
   let usernameFilled = false;
@@ -268,6 +350,7 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
   const page = originOf(pageUrl);
   return scrub({
     ok: true,
+    session: SESSION,
     entry: entrySummary(entry),
     page: { origin: page },
     filled: { username: usernameFilled, password: true },
@@ -282,10 +365,16 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
 /* -------------------------------------------------------------- tool entry */
 
 export async function callVaultTool(name, args = {}, { call, file, decrypt } = {}) {
+  // agent_browser_* tools take a `session`; the vault tools take the same one
+  // so vault_fill reads the page the model is actually browsing in (and names
+  // the session it checked when the page does not match).
+  const session = typeof args?.session === 'string' && args.session.trim() ? args.session.trim() : 'default';
+  const inSession = (tool, toolArgs) => (session === 'default' ? call(tool, toolArgs) : call(tool, { ...toolArgs, session }));
+
   if (name === 'vault_list') {
     try {
       const entries = listEntries(file);
-      return okResult({ ok: true, entries, note: 'Passwords are never returned. Call vault_fill with an entry id to fill a login form on that entry\'s site.' });
+      return okResult({ ok: true, session, entries, note: `Passwords are never returned. Browser session: '${session}'. Call vault_fill with an entry id and the same session to fill a login form on that entry's site.` });
     } catch (error) {
       return errResult({ ok: false, error: 'vault_unavailable', message: 'The password vault could not be read: ' + safeError(error) });
     }
@@ -297,8 +386,8 @@ export async function callVaultTool(name, args = {}, { call, file, decrypt } = {
     try { entry = findEntry(id, file); } catch (error) { return errResult({ ok: false, error: 'vault_unavailable', message: 'The password vault could not be read: ' + safeError(error) }); }
     if (!entry) return errResult({ ok: false, error: 'entry_not_found', message: 'No vault entry has that id. Call vault_list to see the saved entries.' });
     let payload;
-    try { payload = await fillWithVault({ entry, call, submit: args?.submit === true, decrypt }); }
-    catch (error) { payload = { ok: false, error: 'vault_fill_failed', message: 'vault_fill stopped: ' + safeError(error) }; }
+    try { payload = await fillWithVault({ entry, call: inSession, submit: args?.submit === true, decrypt, session }); }
+    catch (error) { payload = { ok: false, error: 'vault_fill_failed', session, message: 'vault_fill stopped: ' + safeError(error) }; }
     return payload.ok ? okResult(payload) : errResult(payload);
   }
   return errResult({ ok: false, error: 'unknown_tool', message: 'Unknown vault tool: ' + String(name) });

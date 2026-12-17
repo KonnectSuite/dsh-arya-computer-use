@@ -245,6 +245,11 @@ export function browserEnv(settings = {}, base = process.env) {
   const env = { ...base };
   const executablePath = text(settings.browserExecutablePath);
   if (executablePath) env.AGENT_BROWSER_EXECUTABLE_PATH = executablePath;
+  // `agent-browser mcp --help` lists only --tools and --config on the server command line:
+  // the --cdp flag in browserArgs() is for CLI mode. In mcp mode the CDP endpoint is read from
+  // AGENT_BROWSER_CDP, so the browserCdp setting has to travel in the environment (2.1.0).
+  const cdp = text(settings.browserCdp);
+  if (cdp) env.AGENT_BROWSER_CDP = cdp;
   const domains = domainList(settings.browserAllowedDomains);
   if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
   const timeout = Number(settings.browserDefaultTimeoutMs);
@@ -295,10 +300,14 @@ export function targetFromResult(name, args, result) {
   const data = env.data;
   let window = null;
   let pointer = null;
+  let windowId = null;
   if (name === 'desktop_list_windows' && Array.isArray(data)) {
     const wanted = args?.window_id;
     const pick = (wanted && data.find((w) => w && w.id === wanted)) || data.find((w) => w && w.is_focused === true) || null;
-    window = rectOf(pick);
+    // A minimised window has no usable rectangle: nothing to frame until it is restored.
+    const hidden = !!pick && (pick.is_minimized === true || pick.minimized === true || pick.state === 'minimized');
+    window = hidden ? null : rectOf(pick);
+    if (pick && pick.id !== undefined) windowId = pick.id;
   } else if (data && typeof data === 'object' && !Array.isArray(data)) {
     for (const key of ['window', 'focused_window', 'window_rect', 'target_window']) {
       const candidate = data[key];
@@ -320,7 +329,35 @@ export function targetFromResult(name, args, result) {
     }
   }
   if (!window && !pointer) return null;
-  return { window, pointer };
+  return { window, pointer, windowId };
+}
+
+// agent-browser's pointer/input tools name the element with `selector` and take a
+// snapshot ref ("@e12") there. Models often pass a `ref` argument instead (seen in
+// a real session log: "Unknown argument(s) ... ref"). Map it so the call works.
+const REF_TO_SELECTOR = /^agent_browser_(click|hover|fill|type|select|check|uncheck)$/;
+export function mapRefArgs(name, args) {
+  if (!REF_TO_SELECTOR.test(String(name))) return null;
+  if (!args || typeof args !== 'object' || typeof args.ref !== 'string' || args.selector !== undefined) return null;
+  const next = { ...args, selector: args.ref };
+  delete next.ref;
+  return next;
+}
+
+// Vercel's engine answers some desktop failures with "needs headed mode ... Use
+// --headed only if the user explicitly asked for that". Our users have no such
+// flag: headed is the Headed switch in Settings -> Plugins -> Computer Use. Add
+// that pointer to the text of such an error so the model stops retrying and
+// tells the user the one thing to turn on. Only the isError text is touched.
+export const HEADED_NOTE = '\n\n[Arya Computer Use] Headed mode is the "Headed" switch in Settings -> Plugins -> Computer Use (server-wide; changing it restarts the desktop lane). Do not retry this tool: tell the user to turn Headed on, then stop.';
+export function annotateHeaded(result) {
+  if (!result || result.isError !== true) return false;
+  const content = Array.isArray(result.content) ? result.content : [];
+  let hit = false;
+  for (const block of content) {
+    if (block && block.type === 'text' && typeof block.text === 'string' && /\bheaded\b/i.test(block.text) && !block.text.includes('[Arya Computer Use]')) { block.text += HEADED_NOTE; hit = true; }
+  }
+  return hit;
 }
 
 /* ------------------------------------------------------------- the relay */
@@ -345,7 +382,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   let seq = 0;
   let listingTotal = 0;
   let listingKept = 0;
-  const state = { window: null, pointer: null, lastTarget: null };
+  const state = { window: null, pointer: null, windowId: null, lastTarget: null };
   const facts = { toolCount: null, toolsTotal: null, toolsDenied: null, vaultTools: null };
   const deniedNow = () => new Set(typeof getDenied === 'function' ? (getDenied() ?? []) : denied);
 
@@ -376,11 +413,29 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     } catch { /* the overlay is optional */ }
   }
 
+  function clearTarget() {
+    state.window = null; state.pointer = null; state.windowId = null;
+    writeTarget(null, null);
+  }
   function observeResult(name, args, msg) {
     if (lane !== 'desktop') return;
     try {
+      // The desktop session ended or the app was closed: no window is being
+      // driven any more, so the overlay's target is cleared at once.
+      if (name === 'desktop_session_end' || name === 'desktop_close_app') { clearTarget(); return; }
       const seen = targetFromResult(name, args, msg.result);
+      // The framed window is gone (closed, no longer listed, or minimised):
+      // clear it at once, even when another window now has focus - the overlay
+      // frames the window that is being driven, not whatever happens to be focused.
+      if (name === 'desktop_list_windows' && state.windowId) {
+        const env = envelopeOf(msg.result);
+        const rows = Array.isArray(env?.data) ? env.data : [];
+        const mine = rows.find((w) => w && w.id === state.windowId);
+        const hidden = !!mine && (mine.is_minimized === true || mine.minimized === true || mine.state === 'minimized');
+        if (!mine || hidden) { clearTarget(); return; }
+      }
       if (!seen) return;
+      if (seen.windowId) state.windowId = seen.windowId;
       if (seen.window) state.window = seen.window;
       if (seen.pointer) state.pointer = seen.pointer;
       else if (seen.window) state.pointer = { x: Math.round(seen.window.left + seen.window.width / 2), y: Math.round(seen.window.top + seen.window.height / 2) };
@@ -431,6 +486,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       const call = pendingCalls.get(msg.id);
       pendingCalls.delete(msg.id);
       observeResult(call.name, call.args, msg);
+      if (lane === 'desktop' && msg.result && annotateHeaded(msg.result)) { write(JSON.stringify(msg)); return; }
     }
     write(line);
   }
@@ -439,9 +495,10 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     let msg = null;
     try { msg = JSON.parse(line); } catch { /* not JSON */ }
     if (!msg) { child.stdin.write(line + '\n'); return; }
+    let rewritten = false;
     if (msg.method === 'tools/call' && msg.id !== undefined) {
       const name = msg.params?.name;
-      const args = msg.params?.arguments ?? {};
+      let args = msg.params?.arguments ?? {};
       if (vault && isVaultTool(name)) {
         const id = msg.id;
         Promise.resolve()
@@ -454,6 +511,8 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: pixelRefusal(lane, name) }));
         return;
       }
+      const mapped = mapRefArgs(name, args);
+      if (mapped) { args = mapped; msg.params.arguments = mapped; rewritten = true; }
       pendingCalls.set(msg.id, { name, args });
       if (pendingCalls.size > 256) pendingCalls.delete(pendingCalls.keys().next().value);
     }
@@ -461,7 +520,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       pendingList.add(msg.id);
       if (!msg.params?.cursor) { listingTotal = 0; listingKept = 0; }
     }
-    child.stdin.write(line + '\n');
+    child.stdin.write((rewritten ? JSON.stringify(msg) : line) + '\n');
   }
 
   function onChildData(chunk) {
@@ -563,7 +622,11 @@ async function main() {
     process.stderr.write(`arya policy relay (${lane}): could not start the engine: ${error.message}\n`);
     process.exit(1);
   });
-  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+  child.on('exit', (code, signal) => {
+    // The lane is gone: nothing is being driven, so the overlay target is cleared.
+    if (lane === 'desktop') { try { writeFileSync(join(control, 'target.json'), JSON.stringify({ window: null, pointer: null, at: Date.now() })); } catch { /* best effort */ } }
+    process.exit(code ?? (signal ? 1 : 0));
+  });
 
   const relay = createPolicyRelay({
     lane,

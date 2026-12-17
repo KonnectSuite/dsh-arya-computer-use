@@ -1300,3 +1300,13 @@ overlay hook ignores injected input (`scripts/windows-takeover.cs:477-478 "if (i
 return false;"`), so no automated test can press it. Press Esc once while Dev AryaCode drives
 a window and watch the series stop.
 
+
+## 2.1.0 (2026-12-16) — local branch update/2.1.0-vault-ui, not pushed
+
+- **Vault UI** (client.js VaultSection, rewritten): header + count + search + Add sign-in; card grid; empty/loading/error/no-match states; add/edit dialog (eye toggle, write-only password); notice; scoped CSS under [data-arya-vault]; data-arya-vault* hooks kept; Card + VaultSection exported for the harness page.
+- **Overlay lifecycle**: mcp/takeover.mjs overlayState() — indicator + progress only while a desktop call is in flight (activity.pending); activity.mjs releases the lease on session/disposed + agent/disposed; policy-relay clears target.json on desktop_session_end/desktop_close_app, when the framed window leaves desktop_list_windows or is minimised, and when the lane exits. TakeoverControl gained the commandImpl test seam.
+- **Multi-monitor**: scripts/windows-takeover.cs ProgressFrame.RefreshAnchor/AnchorArea places the panel on the work area of the monitor that holds the framed window (primary fallback); test seam anchorProbe + test_displays; frames/pointer already per-monitor (ActiveDisplays, DisplayFromPoint, GetDpiForMonitor, PMv2).
+- **Vault tools**: session argument (vault_list/vault_fill; passed to every agent_browser_* call; refusals name the session); username-only two-step sign-in; relay mapRefArgs (agent_browser_click ref->selector) and annotateHeaded (Settings pointer on "headed mode" errors).
+- **Tests**: 30 cases (`npm test`). Verification harnesses live outside the repo: C:\Tools\_arya\cu233-shots.mjs (UI harness page over the real client.js + real vault route; screenshots in C:\Tools\_arya\cu-2.1.0-shots, dialog opaque #ffffff light / #2c2c2e dark over a 56% scrim), cu190-overlay-e2e.mjs (real takeover helper, TestMode, two simulated displays), cu261-fn-e2e.mjs (function E2E: real policy relay + real agent-browser 0.45.1 mcp + headless Edge attached over CDP via the browserCdp setting; local login page; SIGNED IN; host-mismatch refusal names the session; secret occurrences 0).
+- **Dialog & CDP**: the add/edit dialog is an opaque card in both themes (#ffffff light / #2c2c2e dark, no opacity fade, 56% scrim, hairline border, shadow; fields stay distinct); `browserCdp` reaches `agent-browser mcp` as `AGENT_BROWSER_CDP` (the MCP server takes only `--tools`/`--config`).
+- README.zh.md is still the 2.0.0 text for the vault tab.

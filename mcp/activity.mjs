@@ -119,6 +119,10 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
     atomicJson(file, {
       active: !!owner, sessionId: owner?.id ?? null, turn: owner?.turn ?? null, indicator: !!owner,
       expiresAt: owner ? Date.now() + 5000 : 0,
+      // Desktop calls in flight right now (desktop tools only; a browser-lane
+      // call never counts). TakeoverControl arms the overlay on pending > 0 and
+      // ends it when pending falls back to 0.
+      pending: owner ? owner.pending : 0,
       ...(shown && getSettings().progressOverlayEnabled !== false ? { progress: shown.progress } : {}),
       ...(!owner && lingering ? { lingerUntil: lingering.until } : {}),
     });
@@ -308,6 +312,15 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
     progress.status = field === 'reasoning' ? 'thinking' : 'replying';
     needsPublish = true;
   }
+  // The overlay ends now, not at the idle timeout, when the harness disposes the
+  // conversation (session/disposed) or its agent (agent/disposed): the lease is
+  // released and the published `active` flips to false.
+  const release = (sessionId) => {
+    if (owner && (sessionId === undefined || owner.id === sessionId || owner.session?.id === sessionId)) { owner = undefined; lingering = undefined; publish(); }
+    if (sessionId !== undefined) early.delete(sessionId);
+  };
+  ctx.on('session/disposed', (session) => release(session?.id), { global: true });
+  ctx.on('agent/disposed', ({ agent } = {}) => { if (owner && agent?.session?.id === owner.id) release(owner.id); }, { global: true });
   ctx.effect(() => {
     // One more write when the linger time is over takes the finished text out of the file.
     const timer = setInterval(() => {
@@ -318,4 +331,5 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
     timer.unref();
     return () => { closed = true; clearInterval(timer); owner = undefined; lingering = undefined; early.clear(); publish(); };
   });
+  return { release };
 }

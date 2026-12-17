@@ -15,7 +15,7 @@ import {
   VAULT_TOOLS, VAULT_TOOL_NAMES, SELECTOR_USERNAME, SELECTOR_PASSWORD, SELECTOR_SUBMIT,
   LOCATE_SCRIPT, VERIFY_SCRIPT, childResponse, fillWithVault, callVaultTool,
 } from '../mcp/vault-relay.mjs';
-import { createPolicyRelay, deniedTools, PIXEL_TOOL_NAMES, pixelRefusal, targetFromResult } from '../mcp/policy-relay.mjs';
+import { createPolicyRelay, deniedTools, PIXEL_TOOL_NAMES, pixelRefusal, targetFromResult, mapRefArgs, browserEnv, browserArgs } from '../mcp/policy-relay.mjs';
 import { normalizeSettings, repairStaleSettings, DEFAULT_SETTINGS } from '../mcp/settings.mjs';
 
 const WIN = process.platform === 'win32';
@@ -606,7 +606,11 @@ test('settings page and host entry wire the Password vault tab to the vault rout
   assert.ok(client.includes("['vault', 'vaultTitle']"));
   assert.ok(client.includes("tab === 'vault' ? h('div', { role: 'tabpanel', 'data-arya-vault-tab': true }, h(VaultSection)) : null"));
   assert.ok(client.includes('function VaultSection() {'));
-  assert.ok(client.includes("textInput('password', 'password', password, setPassword"));
+  // 2.1.0 dialog: the password input is write-only and masked unless the eye toggle is pressed
+  assert.ok(client.includes("'data-arya-vault-input': name"));
+  assert.ok(client.includes("type: options.type || 'text'"));
+  assert.ok(client.includes("type: showPassword ? 'text' : 'password'"));
+  assert.ok(client.includes("'data-arya-vault-action': 'toggle-password'"));
   for (const action of ["action: 'add'", "action: 'update'", "action: 'delete'"]) assert.ok(client.includes(action), 'missing ' + action);
   assert.ok(client.includes("'data-arya-vault-action': 'save'"));
   assert.ok(client.includes("'data-arya-vault-action': 'edit'"));
@@ -725,7 +729,7 @@ test('relay: overlay target is written from observed desktop results, never on a
     assert.equal(readFileSync(targetFile, 'utf8'), before);
 
     // rectOf / targetFromResult shapes
-    assert.deepEqual(targetFromResult('desktop_list_windows', {}, listResult), { window: { left: 100, top: 151, width: 800, height: 600 }, pointer: null });
+    assert.deepEqual(targetFromResult('desktop_list_windows', {}, listResult), { window: { left: 100, top: 151, width: 800, height: 600 }, pointer: null, windowId: 'w-2' });
     assert.equal(targetFromResult('desktop_click', {}, { isError: true }), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -762,7 +766,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
     assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
   }
-  assert.equal(pkg.version, '2.0.0');
+  assert.equal(pkg.version, '2.1.0');
   assert.equal(pkg.bin, undefined);
   assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
   assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
@@ -819,7 +823,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(skill.includes('no per-call'));
   assert.ok(readme.includes('agent-desktop mcp') && readme.includes('agent-browser mcp'));
   assert.ok(readme.includes('75 desktop tools'));
-  assert.ok(readme.includes('version-2.0.0'));
+  assert.ok(readme.includes('version-2.1.0'));
   assert.ok(!readme.includes('agent-browser 0.45.0'));
 });
 
@@ -852,4 +856,245 @@ test('2.0.0 chat rows: client tool-view keys follow Vercel wire names and cover 
   // activity labels cover the Vercel names the chat rows use
   for (const label of ['desktop_sandbox_exec', 'desktop_cursor_overlay_enable', 'desktop_list_notifications', 'desktop_permissions', 'desktop_mouse_down', 'desktop_trace_export', 'desktop_session_gc']) assert.ok(activity.includes(label + ':'), label + ' labelled');
   assert.ok(client.includes('dialogPage:'));
+});
+
+test('2.1.0 vault UI: header count and search, card grid, dialog, masked password, empty/loading/error states', () => {
+  const root = join(import.meta.dirname, '..');
+  const client = readFileSync(join(root, 'client.js'), 'utf8');
+  // header: lock + title, count, search field and the primary add button
+  assert.ok(client.includes("'data-arya-vault-count': 'true'"));
+  assert.ok(client.includes("tr('vaultCount').replace('{n}', String(entries.length))"));
+  assert.ok(client.includes("'data-arya-vault-search': 'true'"));
+  assert.ok(client.includes("'data-arya-vault-add': 'header'"));
+  // search narrows the visible cards by label, site, username and notes (case-insensitive)
+  assert.ok(client.includes("const needle = query.trim().toLowerCase();"));
+  assert.ok(client.includes("[entry.label, entry.site, entry.username, entry.notes]"));
+  assert.ok(client.includes("...visible.map(cardFor)"));
+  assert.ok(client.includes("'data-arya-vault-nomatch': 'true'"));
+  assert.ok(client.includes("'data-arya-vault-action': 'clear-search'"));
+  // cards: monogram avatar, masked dots only (never a password), optional last-updated date, two-step delete
+  assert.ok(client.includes("const dotMask = '••••••••';"));
+  assert.ok(client.includes("'data-arya-vault-mask': 'true'"));
+  assert.ok(client.includes("className: 'v-avatar'"));
+  assert.ok(client.includes("'data-arya-vault-date': 'true'"));
+  assert.ok(client.includes("'data-arya-vault-action': 'cancel-delete'"));
+  // empty, loading and error states
+  assert.ok(client.includes("'data-arya-vault-empty': 'true'"));
+  assert.ok(client.includes("'data-arya-vault-action': 'add', 'data-arya-vault-add': 'empty'"));
+  assert.ok(client.includes("'data-arya-vault-loading': 'true'"));
+  assert.ok(client.includes("'data-arya-vault-action': 'retry'"));
+  // dialog: aria-modal, add/edit modes, Escape closes, Enter submits through the form, focus moves to the first field
+  assert.ok(client.includes("role: 'dialog', 'aria-modal': 'true'"));
+  assert.ok(client.includes("'data-arya-vault-dialog': isEdit ? 'edit' : 'add'"));
+  assert.ok(client.includes("if (event.key === 'Escape')"));
+  assert.ok(client.includes("h('form', { 'data-arya-vault-form': isEdit ? 'edit' : 'add', onSubmit: submit, noValidate: true }"));
+  assert.ok(client.includes("ref: name === 'site' ? firstField : undefined"));
+  assert.ok(client.includes("'data-arya-vault-action': 'cancel'"));
+  // a hidden-password hint in edit mode and a password hint in add mode
+  assert.ok(client.includes("isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint')"));
+  // feedback is a styled notice banner, scoped CSS with reduced-motion support
+  assert.ok(client.includes("'data-arya-vault-notice': notice.kind"));
+  assert.ok(client.includes('const vaultCss ='));
+  assert.ok(client.includes('prefers-reduced-motion:reduce'));
+  // localized strings exist in both dictionaries
+  for (const key of ['vaultEmptyTitle', 'vaultEmptyCta', 'vaultNoMatch', 'vaultSearchPlaceholder', 'vaultShowPassword', 'vaultHidePassword', 'vaultCount']) {
+    assert.equal(client.split(key + ':').length - 1, 2, key + ' must be in en and zh');
+  }
+});
+
+test('2.1.0 browser lane: the browserCdp setting reaches the mcp server as AGENT_BROWSER_CDP (mcp mode ignores --cdp)', () => {
+  // agent-browser mcp --help accepts only --tools / --config; the CDP endpoint is an env var there.
+  const env = browserEnv({ browserCdp: '9351' }, {});
+  assert.equal(env.AGENT_BROWSER_CDP, '9351');
+  assert.equal(browserEnv({}, {}).AGENT_BROWSER_CDP, undefined);
+  // the CLI-style flag is still passed for CLI-mode shims and left out when unset
+  assert.ok(browserArgs({ browserCdp: '9351' }).includes('--cdp'));
+  assert.ok(!browserArgs({}).includes('--cdp'));
+});
+
+test('2.1.0 dialog surface: the popup is an opaque card — no opacity fade, a solid theme surface, a stronger scrim, fields distinct from the body', () => {
+  const root = join(import.meta.dirname, '..');
+  const client = readFileSync(join(root, 'client.js'), 'utf8');
+  // The entry animation must not animate opacity: a fade made the dialog see-through while it opened.
+  const popLine = client.split('\n').find((line) => line.includes('@keyframes v-pop'));
+  assert.ok(popLine, 'v-pop keyframes must exist');
+  assert.ok(!/opacity/.test(popLine), 'the dialog animation must not touch opacity');
+  assert.ok(/@keyframes v-pop\{from\{transform:[^}]*\}to\{transform:none\}\}/.test(popLine), 'v-pop only moves/scales');
+  // The dialog paints its own opaque surface from the theme's raised layer (light #fff, dark #2c2c2e), not the card token.
+  assert.ok(client.includes('--v-dialog-bg:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1,#ffffff))'));
+  const dialogRule = client.split('\n').find((line) => line.includes('[data-arya-vault] .v-dialog{'));
+  assert.ok(dialogRule, 'the dialog rule exists');
+  assert.ok(dialogRule.includes('background:var(--v-dialog-bg)'), 'dialog background is the opaque surface token');
+  assert.ok(!dialogRule.includes('background:var(--v-card)'), 'the dialog must not reuse the card token');
+  assert.ok(dialogRule.includes('border:1px solid var(--v-dialog-line)'), 'crisp hairline border');
+  assert.ok(dialogRule.includes('box-shadow:var(--v-shadow)'), 'elevation shadow kept');
+  // Stronger scrim on the overlay behind it.
+  assert.ok(client.includes('--v-scrim:rgba(6,8,12,.56)'));
+  const overlayRule = client.split('\n').find((line) => line.includes('[data-arya-vault] .v-overlay{'));
+  assert.ok(overlayRule && overlayRule.includes('background:var(--v-scrim)'), 'overlay paints the scrim token');
+  assert.ok(!client.includes('rgba(8,10,14,.44)'), 'the old light scrim is gone');
+  // Inputs inside the dialog sit on their own solid, slightly sunken field colour so they read against the dialog body.
+  assert.ok(client.includes('--v-field-bg:color-mix(in srgb,var(--v-fg) 5%,var(--v-dialog-bg))'));
+  const inputRule = client.split('\n').find((line) => line.includes('[data-arya-vault] .v-input{'));
+  assert.ok(inputRule && inputRule.includes('background:var(--v-field-bg)'), 'inputs use the field token');
+  assert.ok(inputRule.includes('border:1px solid var(--v-field-line)'), 'inputs keep a visible border');
+  assert.ok(client.includes('--v-dialog-line:color-mix(in srgb,var(--v-fg) 20%,transparent)'));
+});
+
+test('relay: the overlay target is cleared on session_end and when the framed window is gone', () => {
+  const dir = tempDir();
+  const targetFile = join(dir, 'target.json');
+  try {
+    const { child } = fakeChild();
+    const out = [];
+    const relay = createPolicyRelay({ lane: 'desktop', child, observe: { file: targetFile, enabled: () => true }, write: (line) => out.push(JSON.parse(line)) });
+    const call = (id, name, result) => {
+      relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } }) + '\n');
+      relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
+    };
+    const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify({ ok: true, data }) }], structuredContent: { ok: true, data }, isError: false });
+    // a window is framed
+    call(1, 'desktop_list_windows', ok([{ id: 'w-2', is_focused: true, bounds: { x: 100, y: 151, width: 800, height: 600 } }]));
+    assert.ok(JSON.parse(readFileSync(targetFile, 'utf8')).window);
+    // the same window in the next list: the target stays
+    call(2, 'desktop_list_windows', ok([{ id: 'w-2', is_focused: true, bounds: { x: 100, y: 151, width: 800, height: 600 } }]));
+    assert.deepEqual(JSON.parse(readFileSync(targetFile, 'utf8')).window, { left: 100, top: 151, width: 800, height: 600 });
+    // the window is closed: a list without it clears the target
+    call(3, 'desktop_list_windows', ok([{ id: 'w-9', is_focused: true, bounds: { x: 1, y: 2, width: 50, height: 60 } }]));
+    assert.equal(JSON.parse(readFileSync(targetFile, 'utf8')).window, null);
+    // frame again, then end the desktop session: target cleared at once
+    call(4, 'desktop_list_windows', ok([{ id: 'w-2', is_focused: true, bounds: { x: 100, y: 151, width: 800, height: 600 } }]));
+    assert.ok(JSON.parse(readFileSync(targetFile, 'utf8')).window);
+    call(5, 'desktop_session_end', ok({ ended: true }));
+    const after = JSON.parse(readFileSync(targetFile, 'utf8'));
+    assert.equal(after.window, null);
+    assert.equal(after.pointer, null);
+    // a minimised window is not framed
+    const minimised = targetFromResult('desktop_list_windows', {}, ok([{ id: 'w-3', is_focused: true, is_minimized: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }]));
+    assert.equal(minimised && minimised.window, null);
+    // A framed window that becomes minimised clears the frame as well.
+    call(6, 'desktop_list_windows', ok([{ id: 'w-2', is_focused: true, bounds: { x: 100, y: 151, width: 800, height: 600 } }]));
+    assert.ok(JSON.parse(readFileSync(targetFile, 'utf8')).window);
+    call(7, 'desktop_list_windows', ok([{ id: 'w-2', is_focused: true, is_minimized: true, bounds: { x: 100, y: 151, width: 800, height: 600 } }]));
+    assert.equal(JSON.parse(readFileSync(targetFile, 'utf8')).window, null);
+    assert.equal(JSON.parse(readFileSync(targetFile, 'utf8')).pointer, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ------------------------------------------- 2.1.0: session, two-step, ref, headed */
+
+test('vault_fill takes the browser session: passed to every agent-browser call and named in a refusal', async () => {
+  const dir = tempDir();
+  const file = join(dir, 'vault.json');
+  try {
+    const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file).id;
+    const calls = [];
+    const call = async (name, args) => {
+      calls.push({ name, args });
+      if (name === 'agent_browser_get_url') return toolsOk({ url: 'https://example.com/login' });
+      if (name === 'agent_browser_eval') {
+        if (args.script === LOCATE_SCRIPT) return toolsOk({ result: { ok: true, username_found: true, password_found: true, submit_found: false, form_found: true } });
+        if (args.script === VERIFY_SCRIPT) return toolsOk({ result: { username_filled: true, password_filled: true } });
+      }
+      if (name === 'agent_browser_fill' || name === 'agent_browser_press' || name === 'agent_browser_click') return toolsOk({ ok: true });
+      return toolsErr('unexpected ' + name);
+    };
+    // a named session rides on every agent-browser call the vault makes
+    const r = await callVaultTool('vault_fill', { id: added, session: 'rockwell' }, { file, call, decrypt: () => DUMMY });
+    assert.notEqual(r.isError, true);
+    const payload = JSON.parse(r.content[0].text);
+    assert.equal(payload.session, 'rockwell');
+    assert.ok(calls.length >= 5);
+    assert.ok(calls.every((c) => c.args.session === 'rockwell'), 'every agent-browser call must carry the session');
+    // the default session is left to agent-browser's own default, and named in the answer
+    calls.length = 0;
+    const d = await callVaultTool('vault_fill', { id: added }, { file, call, decrypt: () => DUMMY });
+    assert.equal(JSON.parse(d.content[0].text).session, 'default');
+    assert.ok(calls.every((c) => c.args.session === undefined));
+    // vault_list names the session it answers for and never returns a password
+    const l = await callVaultTool('vault_list', { session: 'rockwell' }, { file, call });
+    const lp = JSON.parse(l.content[0].text);
+    assert.equal(lp.session, 'rockwell');
+    assert.ok(!JSON.stringify(l).includes(DUMMY));
+    // the schema offers session on both tools
+    for (const tool of VAULT_TOOLS) assert.equal(tool.inputSchema.properties.session.type, 'string');
+
+    // a mismatch names the session that was checked
+    const other = addEntry({ label: 'Other', site: 'login.example.org', username: 'ada.test@example.com', password: DUMMY }, file).id;
+    const m = await callVaultTool('vault_fill', { id: other, session: 'rockwell' }, { file, call: async (n) => (n === 'agent_browser_get_url' ? toolsOk({ url: 'https://example.com/login' }) : toolsErr('unexpected')), decrypt: () => DUMMY });
+    assert.equal(m.isError, true);
+    const mp = JSON.parse(m.content[0].text);
+    assert.equal(mp.error, 'host_mismatch');
+    assert.equal(mp.session, 'rockwell');
+    assert.ok(mp.message.includes("browser session 'rockwell'"), mp.message);
+    const m2 = await callVaultTool('vault_fill', { id: other }, { file, call: async () => toolsOk({ url: 'about:blank' }), decrypt: () => DUMMY });
+    const mp2 = JSON.parse(m2.content[0].text);
+    assert.ok(mp2.message.includes("browser session 'default' is on about:blank"), mp2.message);
+    assert.ok(mp2.message.includes('pass the same session'), 'the default-session refusal points at the session argument');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fillWithVault: a username-only step (two-step sign-in) fills the username, keeps the password encrypted, and says the password step follows', async () => {
+  const calls = [];
+  let decrypted = 0;
+  const call = async (name, args) => {
+    calls.push({ name, args });
+    if (name === 'agent_browser_get_url') return toolsOk({ url: 'https://login.example.com/' });
+    if (name === 'agent_browser_eval' && args.script === LOCATE_SCRIPT) return toolsOk({ result: { ok: false, reason: 'no_password_field', username_only: true, username_found: true, submit_found: true, count: 0 } });
+    if (name === 'agent_browser_eval' && args.script === VERIFY_SCRIPT) return toolsOk({ result: { username_filled: true, password_filled: null } });
+    if (name === 'agent_browser_fill' || name === 'agent_browser_click') return toolsOk({ ok: true });
+    return toolsErr('unexpected ' + name);
+  };
+  const r = await fillWithVault({ entry: fakeEntry('login.example.com'), call, submit: true, decrypt: () => { decrypted++; return DUMMY; } });
+  assert.equal(r.ok, true);
+  assert.equal(r.step, 'username');
+  assert.deepEqual(r.filled, { username: true, password: false });
+  assert.deepEqual(r.verified, { username: true, password: false });
+  assert.equal(r.submitted, true);
+  assert.equal(r.submitted_with, 'submit_button');
+  assert.match(r.note, /password page/i);
+  assert.equal(decrypted, 0, 'the password must not be decrypted on the username step');
+  const fills = calls.filter((c) => c.name === 'agent_browser_fill');
+  assert.equal(fills.length, 1);
+  assert.equal(fills[0].args.selector, SELECTOR_USERNAME);
+  assert.ok(calls.some((c) => c.name === 'agent_browser_click' && c.args.selector === SELECTOR_SUBMIT));
+  assert.ok(!JSON.stringify(r).includes(DUMMY));
+  // the page script knows a username-only step: it returns username_only and never a password field
+  assert.ok(LOCATE_SCRIPT.includes('username_only: true'));
+  assert.ok(LOCATE_SCRIPT.includes('no_password_field'));
+});
+
+test('relay: agent_browser_click takes ref as selector; a desktop "needs headed mode" error gets the Settings pointer', () => {
+  {
+    const { child, sent } = fakeChild();
+    const out = [];
+    const relay = createPolicyRelay({ lane: 'browser', child, vault: true, write: (line) => out.push(JSON.parse(line)) });
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'agent_browser_click', arguments: { ref: '@e12' } } }) + '\n');
+    assert.deepEqual(sent.at(-1).params.arguments, { selector: '@e12' });
+    // selector already present (or the argument is for another lane's tool): left alone
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'agent_browser_click', arguments: { selector: '#login', ref: '@e3' } } }) + '\n');
+    assert.deepEqual(sent.at(-1).params.arguments, { selector: '#login', ref: '@e3' });
+    assert.equal(mapRefArgs('desktop_click', { ref: '@e1' }), null);
+  }
+  {
+    const { child } = fakeChild();
+    const out = [];
+    const relay = createPolicyRelay({ lane: 'desktop', child, write: (line) => out.push(JSON.parse(line)) });
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'desktop_click', arguments: {} } }) + '\n');
+    const text = 'This operation needs headed mode to send real input. Use --headed only if the user explicitly asked for that; otherwise report this limitation.';
+    relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 31, result: { isError: true, content: [{ type: 'text', text }] } }) + '\n');
+    const r = out.at(-1).result;
+    assert.equal(r.isError, true);
+    assert.ok(r.content[0].text.startsWith(text));
+    assert.ok(r.content[0].text.includes('[Arya Computer Use]'));
+    assert.ok(r.content[0].text.includes('Headed'));
+    // an error that is not about headed mode is passed through untouched
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 32, method: 'tools/call', params: { name: 'desktop_click', arguments: {} } }) + '\n');
+    relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 32, result: { isError: true, content: [{ type: 'text', text: 'Target is not actionable' }] } }) + '\n');
+    assert.equal(out.at(-1).result.content[0].text, 'Target is not actionable');
+  }
 });
