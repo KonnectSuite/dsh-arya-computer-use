@@ -99,7 +99,7 @@ test('2.2.0 metadata round trip: whenToUse + instructions save and read back; a 
 
     // a fresh add with both fields, and a fresh add with neither (both optional -> '')
     const added = addEntry(base({ label: 'Outlook', site: 'outlook.office.com', whenToUse: 'Outlook web mail, Outlook on the web', instructions: 'MFA: number match approved on phone' }), file);
-    assert.deepEqual(Object.keys(added).sort(), ['createdAt', 'id', 'instructions', 'label', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     assert.equal(added.whenToUse, 'Outlook web mail, Outlook on the web');
     assert.equal(added.instructions, 'MFA: number match approved on phone');
     const plain = addEntry(base({ label: 'Plain', site: 'plain.example.com' }), file);
@@ -267,7 +267,7 @@ test('2.2.0 catalogue: vault_list\u2019s description carries "Saved sign-ins: la
     relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
     relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'agent_browser_open', inputSchema: { type: 'object' } }] } }) + '\n');
     const names = out[0].result.tools.map((t) => t.name);
-    assert.deepEqual(names, ['agent_browser_open', 'vault_list', 'vault_get', 'vault_fill']);
+    assert.deepEqual(names, ['agent_browser_open', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn']);
     const listed = out[0].result.tools.find((t) => t.name === 'vault_list');
     assert.ok(listed.description.endsWith('\n\n' + line), 'the description ends with the catalogue line');
     assert.equal(listed.description, vaultToolsFor(file).find((t) => t.name === 'vault_list').description);
@@ -432,7 +432,7 @@ test('2.2.0 replay (session bad35ccb, turn 1): "look in rockwell knowledge and h
     assert.equal(found.matched, 1);
     assert.equal(found.entries[0].id, rock.id);
     assert.match(found.entries[0].whenToUse, /knowledge base/);
-    assert.deepEqual(Object.keys(found.entries[0]).sort(), ['createdAt', 'id', 'instructions', 'label', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(found.entries[0]).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     // 3. vault_get / vault_list hand over the sign-in steps; 4. vault_fill on the username step returns them again as ownerGuide.
     const got = JSON.parse((await callVaultTool('vault_get', { id: rock.id }, { file })).content[0].text);
     assert.match(got.entry.instructions, /Continue, then password/);

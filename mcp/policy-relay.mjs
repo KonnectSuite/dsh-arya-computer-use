@@ -241,6 +241,11 @@ export function browserArgs(settings = {}) {
   const confirm = domainList(settings.browserConfirmActions);
   for (const action of confirm) args.push('--confirm-actions', action);
   if (settings.browserHeaded === true) args.push('--headed');
+  // 2.3.0 Remember me: agent-browser 0.45.1 keeps cookies and storage between
+  // sessions with a bare --restore (the --session name is the restore key; state
+  // lives under ~/.agent-browser/sessions). Off only when the person attached the
+  // lane to a browser of their own over CDP, whose profile already persists.
+  if (settings.browserRememberSessions !== false && !cdp) args.push('--restore');
   return args;
 }
 
@@ -294,16 +299,16 @@ function envelopeOf(result) {
   return null;
 }
 
-// What one successful desktop tool result says about the window being driven
-// and where the action landed. Observation only: nothing here changes the call
-// or its result.
+// What one successful desktop tool result says about the window being driven.
+// Observation only: nothing here changes the call or its result. 2.3.0: the
+// ghost cursor is gone, so only the window rectangle is tracked - the target
+// window the takeover overlay frames and the progress panel anchors to.
 export function targetFromResult(name, args, result) {
   if (!result || result.isError === true) return null;
   const env = envelopeOf(result);
   if (!env || env.ok !== true) return null;
   const data = env.data;
   let window = null;
-  let pointer = null;
   let windowId = null;
   if (name === 'desktop_list_windows' && Array.isArray(data)) {
     const wanted = args?.window_id;
@@ -320,20 +325,9 @@ export function targetFromResult(name, args, result) {
       if (rect) { window = rect; break; }
     }
     if (!window && name === 'desktop_focus_window') window = rectOf(data);
-    pointer = pointOf(data.pointer ?? data.point ?? data.cursor) ?? null;
-    if (!pointer) {
-      for (const key of ['element', 'match', 'target', 'clicked', 'control']) {
-        const candidate = data[key];
-        if (!candidate || typeof candidate !== 'object') continue;
-        const direct = pointOf(candidate.pointer ?? candidate.center);
-        if (direct) { pointer = direct; break; }
-        const rect = rectOf(candidate.bounds) ?? rectOf(candidate);
-        if (rect) { pointer = { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }; break; }
-      }
-    }
   }
-  if (!window && !pointer) return null;
-  return { window, pointer, windowId };
+  if (!window) return null;
+  return { window, windowId };
 }
 
 // agent-browser's pointer/input tools name the element with `selector` and take a
@@ -386,7 +380,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   let seq = 0;
   let listingTotal = 0;
   let listingKept = 0;
-  const state = { window: null, pointer: null, windowId: null, lastTarget: null };
+  const state = { window: null, windowId: null, lastTarget: null };
   const facts = { toolCount: null, toolsTotal: null, toolsDenied: null, vaultTools: null };
   const deniedNow = () => new Set(typeof getDenied === 'function' ? (getDenied() ?? []) : denied);
 
@@ -403,11 +397,11 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     });
   }
 
-  function writeTarget(window, pointer) {
+  function writeTarget(window) {
     if (!observe?.file) return;
     if (typeof observe.enabled === 'function' && !observe.enabled()) return;
     try {
-      const payload = JSON.stringify({ window: window ?? null, pointer: pointer ?? null, at: Date.now() });
+      const payload = JSON.stringify({ window: window ?? null, at: Date.now() });
       if (payload === state.lastTarget) return;
       state.lastTarget = payload;
       mkdirSync(dirname(observe.file), { recursive: true });
@@ -418,8 +412,8 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   }
 
   function clearTarget() {
-    state.window = null; state.pointer = null; state.windowId = null;
-    writeTarget(null, null);
+    state.window = null; state.windowId = null;
+    writeTarget(null);
   }
   function observeResult(name, args, msg) {
     if (lane !== 'desktop') return;
@@ -441,9 +435,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       if (!seen) return;
       if (seen.windowId) state.windowId = seen.windowId;
       if (seen.window) state.window = seen.window;
-      if (seen.pointer) state.pointer = seen.pointer;
-      else if (seen.window) state.pointer = { x: Math.round(seen.window.left + seen.window.width / 2), y: Math.round(seen.window.top + seen.window.height / 2) };
-      if (state.window) writeTarget(state.window, state.pointer);
+      if (state.window) writeTarget(state.window);
     } catch { /* observation must never break a call */ }
   }
 
@@ -656,7 +648,7 @@ async function main() {
   });
   child.on('exit', (code, signal) => {
     // The lane is gone: nothing is being driven, so the overlay target is cleared.
-    if (lane === 'desktop') { try { writeFileSync(join(control, 'target.json'), JSON.stringify({ window: null, pointer: null, at: Date.now() })); } catch { /* best effort */ } }
+    if (lane === 'desktop') { try { writeFileSync(join(control, 'target.json'), JSON.stringify({ window: null, at: Date.now() })); } catch { /* best effort */ } }
     process.exit(code ?? (signal ? 1 : 0));
   });
 

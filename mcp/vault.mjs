@@ -24,6 +24,8 @@ import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { proposalState, readProposals, addPendingProposal, decideProposal, supersedePendingFor, orphanPendingFor, proposalsFilePath, PROPOSAL_TTL_MS } from './vault-proposals.mjs';
+import { buildGuide, serialiseGuide, parseGuide, guideFileName, GuideError, MAX_GUIDE_BYTES, LOGIN_GUIDE_KIND } from './login-guide.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DPAPI_SCRIPT = join(HERE, '..', 'scripts', 'dpapi.ps1');
@@ -218,8 +220,30 @@ export function instructionsOf(entry) {
   return typeof entry?.instructions === 'string' ? entry.instructions : '';
 }
 
+// 2.3.0: the optional "Remember me" choice for a sign-in, tri-state so that "the
+// person never said" differs from "the person said no": true = tick the site's
+// Remember me / Keep me signed in box, false = do not tick it, null = not set.
+export function cleanRememberMe(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'boolean') throw new Error('rememberMe must be true, false or null');
+  return value;
+}
+
+export function rememberMeOf(entry) {
+  return entry?.rememberMe === true ? true : entry?.rememberMe === false ? false : null;
+}
+
+// True when the entry carries a usable DPAPI ciphertext. A guide imported from
+// someone else has none until its owner sets a password on this PC.
+export function hasPassword(entry) {
+  return Boolean(entry && entry.secret && typeof entry.secret === 'object' && typeof entry.secret.data === 'string');
+}
+
 // The model-facing / page-facing view of an entry. No secret field, ever.
-export function publicEntry(entry) {
+// 2.3.0 adds: hasPassword (a guide-imported entry has none yet), agentGuide
+// (the text was written by the agent and approved by the person) and
+// guideProposal ('' | 'pending' | 'rejected' - the approval layer's state).
+export function publicEntry(entry, guideProposal = '') {
   return {
     id: entry.id,
     label: entry.label ?? '',
@@ -227,12 +251,26 @@ export function publicEntry(entry) {
     username: entry.username,
     whenToUse: whenToUseOf(entry),
     instructions: instructionsOf(entry),
+    rememberMe: rememberMeOf(entry),
+    hasPassword: hasPassword(entry),
+    agentGuide: entry.guideBy === 'agent',
+    guideProposal: guideProposal || '',
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
   };
 }
 
-function cleanWhenToUse(value) {
+// The approval state for one entry id ('', 'pending' or 'rejected'); never throws.
+export function guideStateFor(entryId, file = vaultFilePath()) {
+  try { return proposalState(entryId, proposalsFilePath(file)); } catch { return ''; }
+}
+
+// One entry's page/model view including its proposal state.
+export function entryView(entry, file = vaultFilePath()) {
+  return publicEntry(entry, guideStateFor(entry.id, file));
+}
+
+export function cleanWhenToUse(value) {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') throw new Error('whenToUse must be text');
   const text = value.trim();
@@ -241,7 +279,7 @@ function cleanWhenToUse(value) {
   return text;
 }
 
-function cleanInstructions(value) {
+export function cleanInstructions(value) {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') throw new Error('instructions must be text');
   const text = value.replace(/\r\n?/g, '\n').trim();
@@ -262,7 +300,7 @@ function containsPassword(text, password) {
   return trimmed.length >= 4 && trimmed !== password && text.includes(trimmed);
 }
 
-function optionalLine(value, name, max) {
+export function optionalLine(value, name, max) {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') throw new Error(`${name} must be text`);
   const text = value.trim();
@@ -271,7 +309,7 @@ function optionalLine(value, name, max) {
   return text;
 }
 
-function requireLine(value, name, max) {
+export function requireLine(value, name, max) {
   const text = optionalLine(value, name, max);
   if (!text) throw new Error(`${name} is required`);
   return text;
@@ -284,7 +322,13 @@ function requirePassword(value) {
 }
 
 export function listEntries(file = vaultFilePath()) {
-  return readStore(file).entries.map(publicEntry);
+  const proposals = proposalsFilePath(file);
+  let now = Date.now();
+  return readStore(file).entries.map((entry) => {
+    let state = '';
+    try { state = proposalState(entry.id, proposals, now); } catch { state = ''; }
+    return publicEntry(entry, state);
+  });
 }
 
 // Internal: the raw entry including its encrypted secret. Never return this to
@@ -302,6 +346,7 @@ export function addEntry(input = {}, file = vaultFilePath()) {
   // `notes` is the legacy alias of `whenToUse` (an older settings page still sends it).
   const whenToUse = cleanWhenToUse(input.whenToUse !== undefined ? input.whenToUse : input.notes);
   const instructions = cleanInstructions(input.instructions);
+  const rememberMe = cleanRememberMe(input.rememberMe);
   if (instructions && containsPassword(instructions, password)) throw new Error('instructions must not contain the password');
   const label = optionalLine(input.label, 'label', 80) || (parseSiteSpec(site)?.host ?? 'sign-in');
   const store = readStore(file);
@@ -309,6 +354,7 @@ export function addEntry(input = {}, file = vaultFilePath()) {
   const entry = {
     id: `v-${randomBytes(6).toString('hex')}`,
     label, site, username, whenToUse, instructions,
+    ...(rememberMe === null ? {} : { rememberMe }),
     createdAt: now, updatedAt: now,
     secret: protectSecret(password),
   };
@@ -328,11 +374,27 @@ export function updateEntry(id, patch = {}, file = vaultFilePath()) {
   if (patch.label !== undefined) entry.label = optionalLine(patch.label, 'label', 80) || (parseSiteSpec(entry.site)?.host ?? 'sign-in');
   // Metadata. `notes` is the legacy name of `whenToUse`: accepted as an alias and removed from the entry on save.
   const whenInput = patch.whenToUse !== undefined ? patch.whenToUse : patch.notes;
+  // 2.3.0: a person's edit of either agent note changes its author back to the
+  // person and supersedes any update the agent had waiting for approval. An edit
+  // that only touches label/site/username/password leaves both alone.
+  let guideEdited = false;
   if (whenInput !== undefined) {
-    entry.whenToUse = cleanWhenToUse(whenInput);
+    const next = cleanWhenToUse(whenInput);
+    if (next !== whenToUseOf(entry)) guideEdited = true;
+    entry.whenToUse = next;
     delete entry.notes;
   }
-  if (patch.instructions !== undefined) entry.instructions = cleanInstructions(patch.instructions);
+  if (patch.instructions !== undefined) {
+    const next = cleanInstructions(patch.instructions);
+    if (next !== instructionsOf(entry)) guideEdited = true;
+    entry.instructions = next;
+  }
+  if (patch.rememberMe !== undefined) {
+    const next = cleanRememberMe(patch.rememberMe);
+    if (next !== rememberMeOf(entry)) guideEdited = true;
+    if (next === null) delete entry.rememberMe; else entry.rememberMe = next;
+  }
+  if (guideEdited) entry.guideBy = 'person';
   let newPassword = null;
   if (typeof patch.password === 'string' && patch.password.length > 0) newPassword = requirePassword(patch.password);
   // The sign-in instructions must never carry the password: check a new password
@@ -350,7 +412,8 @@ export function updateEntry(id, patch = {}, file = vaultFilePath()) {
   if (newPassword !== null) entry.secret = protectSecret(newPassword);
   entry.updatedAt = new Date().toISOString();
   writeStore(file, store);
-  return publicEntry(entry);
+  if (guideEdited) { try { supersedePendingFor(entry.id, proposalsFilePath(file)); } catch { /* proposals are separate; a read failure must not lose the save */ } }
+  return entryView(entry, file);
 }
 
 export function deleteEntry(id, file = vaultFilePath()) {
@@ -359,5 +422,183 @@ export function deleteEntry(id, file = vaultFilePath()) {
   store.entries = store.entries.filter((entry) => entry.id !== id);
   if (store.entries.length === before) return false;
   writeStore(file, store);
+  try { orphanPendingFor(id, proposalsFilePath(file)); } catch { /* proposals are separate */ }
   return true;
+}
+
+/* ------------------------------------------- 2.3.0: guides and proposals */
+
+// Export one entry as a shareable login guide. Built from the public view only:
+// this function never touches entry.secret and never calls unprotectSecret.
+export function exportGuide(id, file = vaultFilePath()) {
+  const entry = findEntry(id, file);
+  if (!entry) return null;
+  const view = publicEntry(entry, '');
+  const guide = buildGuide(view);
+  return { guide, fileName: guideFileName(view.label, view.site), text: serialiseGuide(guide) };
+}
+
+const canonicalSite = (site) => {
+  const spec = parseSiteSpec(site);
+  if (!spec) return null;
+  return [spec.scheme ?? '', spec.host, spec.wildcard ? '*' : '', spec.port, spec.path].join('|');
+};
+
+// Is there already an entry for this site + username? Matching is by the
+// canonical site spec and the trimmed, case-insensitive username.
+export function findDuplicate(site, username, file = vaultFilePath()) {
+  const want = canonicalSite(site);
+  const user = String(username ?? '').trim().toLowerCase();
+  if (!want) return null;
+  return readStore(file).entries.find((entry) => canonicalSite(entry.site) === want && String(entry.username ?? '').trim().toLowerCase() === user) ?? null;
+}
+
+// Import a login guide: text, file contents or a parsed object. Creates a NEW
+// entry with a fresh id and NO secret (hasPassword:false) - the owner types
+// their own password on this computer. The guide's site and username together
+// identify a duplicate; mode 'update-guide' refreshes that entry's notes and
+// keeps its password and label. Nothing here decrypts or encrypts anything.
+export function importGuide(input, options = {}, file = vaultFilePath()) {
+  const mode = options.mode === 'update-guide' ? 'update-guide' : 'add';
+  let guide;
+  try { guide = parseGuide(input); } catch (error) {
+    if (error instanceof GuideError) return { ok: false, error: error.code, status: 400, message: error.message };
+    throw error;
+  }
+  const store = readStore(file);
+  const dup = findDuplicate(guide.site, guide.username, file);
+  const clash = store.entries.some((entry) => String(entry.label ?? '').trim().toLowerCase() === guide.label.toLowerCase());
+  if (dup) {
+    if (mode === 'update-guide') {
+      if (options.dryRun === true) return { ok: true, guide, duplicate: { id: dup.id, label: dup.label ?? '' }, labelClash: false };
+      dup.whenToUse = guide.whenToUse;
+      dup.instructions = guide.instructions;
+      if (guide.rememberMe === null) delete dup.rememberMe; else dup.rememberMe = guide.rememberMe;
+      delete dup.notes;
+      dup.guideBy = 'person';
+      dup.updatedAt = new Date().toISOString();
+      writeStore(file, store);
+      try { supersedePendingFor(dup.id, proposalsFilePath(file)); } catch { /* proposals are separate */ }
+      return { ok: true, entry: entryView(dup, file), updatedExisting: true };
+    }
+    return { ok: false, error: 'duplicate_entry', status: 409, message: 'This login is already in your vault; nothing was added.', existingId: dup.id, existingLabel: dup.label ?? '' };
+  }
+  if (options.dryRun === true) return { ok: true, guide, duplicate: null, labelClash: clash && !dup };
+  const now = new Date().toISOString();
+  const entry = {
+    id: `v-${randomBytes(6).toString('hex')}`,
+    label: guide.label, site: guide.site, username: guide.username,
+    whenToUse: guide.whenToUse, instructions: guide.instructions,
+    ...(guide.rememberMe === null ? {} : { rememberMe: guide.rememberMe }),
+    createdAt: now, updatedAt: now,
+    // no secret: the password is typed on this PC by its owner
+  };
+  store.entries.push(entry);
+  writeStore(file, store);
+  return { ok: true, entry: entryView(entry, file), updatedExisting: false };
+}
+
+// vault_learn: propose new "For your agent" text. Validates with the dialog's
+// own cleaners, resolves the final text (replace, or append:true), and writes a
+// PENDING PROPOSAL only. vault.json is never opened for writing here. No
+// secret is read; no password check is possible here on purpose (the agent
+// never sees the password, the person reviews the exact text before it lands).
+export function proposeGuideUpdate(id, patch = {}, options = {}, file = vaultFilePath()) {
+  const entry = findEntry(id, file);
+  if (!entry) return { ok: false, error: 'entry_not_found', message: 'No vault entry has that id. Call vault_list to see the saved entries.' };
+  const hasWhen = patch.whenToUse !== undefined;
+  const hasInstr = patch.instructions !== undefined;
+  const hasRemember = patch.rememberMe !== undefined;
+  if (!hasWhen && !hasInstr && !hasRemember) return { ok: false, error: 'invalid_args', message: 'vault_learn needs whenToUse, instructions and/or rememberMe to propose.' };
+  const current = { whenToUse: whenToUseOf(entry), instructions: instructionsOf(entry), rememberMe: rememberMeOf(entry) };
+  const append = options.append === true;
+  let nextWhen = current.whenToUse;
+  let nextInstr = current.instructions;
+  try {
+    if (hasWhen) {
+      if (typeof patch.whenToUse !== 'string') throw new Error('whenToUse must be text');
+      const incoming = patch.whenToUse.trim();
+      const joined = append ? [current.whenToUse, incoming].filter(Boolean).join('; ') : patch.whenToUse;
+      nextWhen = cleanWhenToUse(joined);
+    }
+    if (hasInstr) {
+      if (typeof patch.instructions !== 'string') throw new Error('instructions must be text');
+      const incoming = patch.instructions.replace(/\r\n?/g, '\n').trim();
+      const joined = append ? [current.instructions, incoming].filter(Boolean).join('\n') : patch.instructions;
+      nextInstr = cleanInstructions(joined);
+    }
+  } catch (error) {
+    const message = String(error?.message ?? '');
+    if (message.startsWith('whenToUse ') || message.startsWith('instructions ')) return { ok: false, error: 'invalid_entry', message };
+    throw error;
+  }
+  let nextRemember = current.rememberMe;
+  if (hasRemember) {
+    try { nextRemember = cleanRememberMe(patch.rememberMe); } catch (error) { return { ok: false, error: 'invalid_entry', message: String(error?.message ?? '') }; }
+  }
+  const changed = [];
+  if (hasWhen && nextWhen !== current.whenToUse) changed.push('whenToUse');
+  if (hasInstr && nextInstr !== current.instructions) changed.push('instructions');
+  if (hasRemember && nextRemember !== current.rememberMe) changed.push('rememberMe');
+  if (changed.length === 0) return { ok: false, error: 'no_change', message: 'The entry already says that; nothing was proposed.' };
+  const proposal = addPendingProposal(entry.id, current, { whenToUse: nextWhen, instructions: nextInstr, rememberMe: nextRemember }, changed, proposalsFilePath(file));
+  return {
+    ok: true, status: 'pending_approval', proposalId: proposal.id,
+    entry: { id: entry.id, label: entry.label ?? '', site: entry.site, username: entry.username },
+    changed,
+    proposed: {
+      whenToUse: hasWhen ? (changed.includes('whenToUse') ? { from: current.whenToUse, to: nextWhen } : { unchanged: true, to: nextWhen }) : { unchanged: true },
+      instructions: hasInstr ? (changed.includes('instructions') ? { from: current.instructions, to: nextInstr } : { unchanged: true, to: nextInstr }) : { unchanged: true },
+      rememberMe: hasRemember ? (changed.includes('rememberMe') ? { from: current.rememberMe, to: nextRemember } : { unchanged: true, to: nextRemember }) : { unchanged: true },
+    },
+    current, final: { whenToUse: nextWhen, instructions: nextInstr, rememberMe: nextRemember },
+  };
+}
+
+// Approve a pending proposal: write the EXACT proposed text, mark the guide as
+// agent-written (approved by the person), and decide the proposal. Metadata
+// path only - secret and unprotectSecret are never touched here.
+export function approveGuideProposal(proposalId, file = vaultFilePath(), now = Date.now()) {
+  const pf = proposalsFilePath(file);
+  return decideProposal(proposalId, pf, (proposal, _store, at) => {
+    if (proposal.status !== 'pending') return { ok: false, error: 'proposal_not_pending', status: 409, message: 'That update is no longer waiting for approval.' };
+    if (Date.parse(proposal.expiresAt) <= at) {
+      proposal.status = 'expired';
+      proposal.decidedAt = new Date(at).toISOString();
+      return { ok: false, error: 'proposal_expired', status: 409, message: 'This proposal has expired. Nothing was changed.' };
+    }
+    if (!existsSync(file)) { proposal.status = 'orphaned'; proposal.decidedAt = new Date(at).toISOString(); return { ok: false, error: 'not_found', status: 404, message: 'This sign-in no longer exists; the proposed update was discarded.' }; }
+    const store = readStore(file);
+    const entry = store.entries.find((item) => item.id === proposal.entryId);
+    if (!entry) {
+      proposal.status = 'orphaned';
+      proposal.decidedAt = new Date(at).toISOString();
+      return { ok: false, error: 'not_found', status: 404, message: 'This sign-in no longer exists; the proposed update was discarded.' };
+    }
+    entry.whenToUse = cleanWhenToUse(proposal.proposed?.whenToUse ?? '');
+    entry.instructions = cleanInstructions(proposal.proposed?.instructions ?? '');
+    const approvedRemember = cleanRememberMe(proposal.proposed?.rememberMe);
+    if (approvedRemember === null) delete entry.rememberMe; else entry.rememberMe = approvedRemember;
+    delete entry.notes;
+    entry.guideBy = 'agent';
+    entry.updatedAt = new Date(at).toISOString();
+    writeStore(file, store);
+    proposal.status = 'approved';
+    proposal.decidedAt = new Date(at).toISOString();
+    proposal.decidedBy = 'ui';
+    return { ok: true, entry: publicEntry(entry, ''), proposal: { id: proposal.id, status: 'approved', decidedAt: proposal.decidedAt } };
+  }, now);
+}
+
+// Reject a pending proposal. vault.json is not opened at all: it stays
+// byte-identical. The agent's next read sees guideProposal:'rejected'.
+export function rejectGuideProposal(proposalId, file = vaultFilePath(), now = Date.now()) {
+  const pf = proposalsFilePath(file);
+  return decideProposal(proposalId, pf, (proposal, _store, at) => {
+    if (proposal.status !== 'pending') return { ok: false, error: 'proposal_not_pending', status: 409, message: 'That update is no longer waiting for approval.' };
+    proposal.status = 'rejected';
+    proposal.decidedAt = new Date(at).toISOString();
+    proposal.decidedBy = 'ui';
+    return { ok: true, proposal: { id: proposal.id, status: 'rejected', decidedAt: proposal.decidedAt } };
+  }, now);
 }

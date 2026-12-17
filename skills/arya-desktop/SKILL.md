@@ -103,7 +103,7 @@ screenshot can contain anything visible on the desktop.
   in the UIA tree — use `mcp__arya_browser__*` tools for anything inside a web
   page.
 - **Stopping.** The person can press **Esc** at any time to stop the run; the
-  takeover overlay (framed window, ghost cursor, progress panel) and the
+  takeover overlay (framed window, banner, progress panel) and the
   one-conversation driver lock are this plugin's own and stay active. A
   `COMPUTER_USE_BUSY` answer means another conversation is driving the desktop:
   wait or ask the person.

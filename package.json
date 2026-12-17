@@ -32,6 +32,8 @@
     "mcp/vault.mjs",
     "mcp/vault-relay.mjs",
     "mcp/vault-http.mjs",
+    "mcp/login-guide.mjs",
+    "mcp/vault-proposals.mjs",
     "scripts/dpapi.ps1",
     "scripts/windows-takeover.ps1",
     "scripts/windows-takeover.cs",
@@ -44,7 +46,8 @@
     "docs/PLAN.md",
     "docs/preview.png",
     "docs/vault.md",
-    "docs/vault"
+    "docs/vault",
+    "docs/share-login.md"
   ],
   "engines": {
     "node": ">=22",

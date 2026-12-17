@@ -47,7 +47,7 @@ test('vault store round-trip: list adds, add/edit/delete; the file never holds t
   try {
     const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file);
     assert.match(added.id, /^v-[0-9a-f]{12}$/);
-    assert.deepEqual(Object.keys(added).sort(), ['createdAt', 'id', 'instructions', 'label', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     assert.ok(!JSON.stringify(added).includes(DUMMY));
 
     const raw = readFileSync(file, 'utf8');
@@ -257,7 +257,7 @@ test('vault_list tool result carries no password or secret field', { skip: !WIN 
     assert.equal(payload.ok, true);
     assert.equal(payload.entries.length, 1);
     assert.equal(payload.entries[0].id, added.id);
-    assert.deepEqual(Object.keys(payload.entries[0]).sort(), ['createdAt', 'id', 'instructions', 'label', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(payload.entries[0]).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     assert.ok(!JSON.stringify(result).includes(DUMMY));
     assert.ok(!JSON.stringify(result).includes('secret'));
     assert.ok(!JSON.stringify(result).includes('password'));
@@ -302,8 +302,8 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   const { child, sent } = fakeChild();
   const out = [];
   const relay = createPolicyRelay({ lane: 'browser', child, vault: true, denied: ['agent_browser_screenshot'], write: (line) => out.push(JSON.parse(line)) });
-  assert.deepEqual(VAULT_TOOL_NAMES, ['vault_list', 'vault_get', 'vault_fill']);
-  assert.equal(VAULT_TOOLS.length, 3);
+  assert.deepEqual(VAULT_TOOL_NAMES, ['vault_list', 'vault_get', 'vault_fill', 'vault_learn']);
+  assert.equal(VAULT_TOOLS.length, 4);
 
   // page 1 (nextCursor present): screenshot dropped, everything else verbatim (schema keys included - no flag stripping any more), no vault tools yet
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
@@ -322,7 +322,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { cursor: 'page2' } }) + '\n');
   relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'agent_browser_get_url', inputSchema: { type: 'object' } }, { name: 'agent_browser_screenshot', inputSchema: { type: 'object' } }] } }) + '\n');
   assert.equal(out.length, 2);
-  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_get', 'vault_fill']);
+  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn']);
   const fillSchema = out[1].result.tools.find((tool) => tool.name === 'vault_fill').inputSchema;
   assert.deepEqual(fillSchema.required, ['id']);
   assert.ok(fillSchema.properties.submit.type === 'boolean');
@@ -331,7 +331,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   assert.equal(relay.facts().toolsDenied.length, 1);
   assert.equal(relay.facts().toolCount, 2); // Vercel's own tools listed after the deny filter: open + get_url
   assert.equal(relay.facts().toolsTotal, 4);
-  assert.equal(relay.facts().vaultTools, 3);
+  assert.equal(relay.facts().vaultTools, 4);
 
   // A later single-page listing still yields exactly one of each.
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }) + '\n');
@@ -479,7 +479,7 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
   try {
     let r = await call(port, 'GET', VAULT_PATH);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { ok: true, entries: [] });
+    assert.deepEqual(r.json, { ok: true, entries: [], pendingGuides: [] });
 
     // POST needs application/json
     r = await call(port, 'POST', VAULT_PATH, { headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'add', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }) });
@@ -503,7 +503,7 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
     assert.equal(r.json.entries[0].id, id);
     assert.ok(!r.text.includes(DUMMY));
     assert.ok(!r.text.includes('secret'), 'list entries carry no secret field');
-    assert.deepEqual(Object.keys(r.json.entries[0]).sort(), ['createdAt', 'id', 'instructions', 'label', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(r.json.entries[0]).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
 
     // update without a password keeps the saved one
     r = await call(port, 'POST', VAULT_PATH, { body: { action: 'update', id, username: 'ada2.test@example.com' } });
@@ -708,7 +708,7 @@ test('relay: overlay target is written from observed desktop results, never on a
     relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: listResult }) + '\n');
     let target = JSON.parse(readFileSync(targetFile, 'utf8'));
     assert.deepEqual(target.window, { left: 100, top: 151, width: 800, height: 600 });
-    assert.deepEqual(target.pointer, { x: 500, y: 451 });
+    assert.equal('pointer' in target, false, '2.3.0: no ghost cursor position is tracked');
     assert.deepEqual(out[0].result, listResult, 'the result is forwarded untouched');
 
     // an element-bearing result moves the ghost cursor to the element centre, keeping the window
@@ -717,7 +717,7 @@ test('relay: overlay target is written from observed desktop results, never on a
     relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: clickResult }) + '\n');
     target = JSON.parse(readFileSync(targetFile, 'utf8'));
     assert.deepEqual(target.window, { left: 100, top: 151, width: 800, height: 600 });
-    assert.deepEqual(target.pointer, { x: 140, y: 170 });
+    assert.equal('pointer' in target, false, '2.3.0: an element-bearing result tracks no pointer either');
 
     // a refusal does not move the target
     const before = readFileSync(targetFile, 'utf8');
@@ -732,7 +732,7 @@ test('relay: overlay target is written from observed desktop results, never on a
     assert.equal(readFileSync(targetFile, 'utf8'), before);
 
     // rectOf / targetFromResult shapes
-    assert.deepEqual(targetFromResult('desktop_list_windows', {}, listResult), { window: { left: 100, top: 151, width: 800, height: 600 }, pointer: null, windowId: 'w-2' });
+    assert.deepEqual(targetFromResult('desktop_list_windows', {}, listResult), { window: { left: 100, top: 151, width: 800, height: 600 }, windowId: 'w-2' });
     assert.equal(targetFromResult('desktop_click', {}, { isError: true }), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -971,7 +971,7 @@ test('relay: the overlay target is cleared on session_end and when the framed wi
     call(5, 'desktop_session_end', ok({ ended: true }));
     const after = JSON.parse(readFileSync(targetFile, 'utf8'));
     assert.equal(after.window, null);
-    assert.equal(after.pointer, null);
+    assert.equal('pointer' in after, false, '2.3.0: target.json carries the window only');
     // a minimised window is not framed
     const minimised = targetFromResult('desktop_list_windows', {}, ok([{ id: 'w-3', is_focused: true, is_minimized: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }]));
     assert.equal(minimised && minimised.window, null);
@@ -980,7 +980,7 @@ test('relay: the overlay target is cleared on session_end and when the framed wi
     assert.ok(JSON.parse(readFileSync(targetFile, 'utf8')).window);
     call(7, 'desktop_list_windows', ok([{ id: 'w-2', is_focused: true, is_minimized: true, bounds: { x: 100, y: 151, width: 800, height: 600 } }]));
     assert.equal(JSON.parse(readFileSync(targetFile, 'utf8')).window, null);
-    assert.equal(JSON.parse(readFileSync(targetFile, 'utf8')).pointer, null);
+    assert.equal('pointer' in JSON.parse(readFileSync(targetFile, 'utf8')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1022,7 +1022,7 @@ test('vault_fill takes the browser session: passed to every agent-browser call a
     assert.equal(lp.session, 'rockwell');
     assert.ok(!JSON.stringify(l).includes(DUMMY));
     // the schema offers session on both tools
-    for (const tool of VAULT_TOOLS.filter((t) => t.name !== 'vault_get')) assert.equal(tool.inputSchema.properties.session.type, 'string');
+    for (const tool of VAULT_TOOLS.filter((t) => t.name === 'vault_list' || t.name === 'vault_fill')) assert.equal(tool.inputSchema.properties.session.type, 'string');
 
     // a mismatch names the session that was checked
     const other = addEntry({ label: 'Other', site: 'login.example.org', username: 'ada.test@example.com', password: DUMMY }, file).id;

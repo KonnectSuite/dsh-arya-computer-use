@@ -30,7 +30,7 @@ window.__ModuleLoader__.load({
       progressOverlayEnabled: true, progressOverlayMode: 'summary', progressOverlayOpacity: 60,
       progressOverlayWidth: 360, progressOverlayHeight: 240, progressOverlayPosition: 'top-right',
       progressOverlayX: 80, progressOverlayY: 80, progressOverlayLocked: true, progressLockShortcut: '',
-      progressPreviewToken: 0, indicatorEnabled: true, cursorIndicatorEnabled: true,
+      progressPreviewToken: 0, indicatorEnabled: true, 
       remoteIndicatorVisible: true, indicatorText: 'Arya is controlling your computer', pointerLabel: 'Arya', indicatorPosition: 'top',
       indicatorIdleMs: 800, stopShortcut: '', resumeToken: 0, previewToken: 0,
       headedDefault: false, overlayDefault: true, driverLockEnabled: true,
@@ -46,7 +46,7 @@ window.__ModuleLoader__.load({
         loadingSettings: '正在加载设置', notLoaded: '设置尚未加载', reloadSettings: '刷新',
         desktopTitle: '桌面通道', desktopHint: 'agent-desktop 引擎驱动 Windows 应用的方式：暴露哪些工具、是否允许真实键鼠、以及调用上限等。',
         indicatorTitle: '接管提示', indicator: '为应用窗口描边框', indicatorHint: '用边框标出 agent 正在操作的窗口，并显示提示条。不会高亮你自己的鼠标。',
-        cursorIndicator: '显示虚拟光标', cursorIndicatorHint: '在 agent 操作的位置画一个虚拟光标。不会跟随或高亮你的真实鼠标。',
+
         appearance: '提示的更多选项', progressAppearance: '浮窗选项', advanced: '高级选项', text: '提示文字', position: '提示位置', top: '顶部', bottom: '底部',
         delay: '操作后保留提示', delayHint: '连续动作保持显示，减少闪烁。200–3000 毫秒。', ms: '毫秒',
         cursorLabel: 'Agent 名称', cursorLabelHint: '用于虚拟光标标签和进度面板标题，1–16 个字符。',
@@ -61,7 +61,7 @@ window.__ModuleLoader__.load({
         progressX: 'X 坐标', progressY: 'Y 坐标', progressShortcut: '浮窗解锁快捷键', progressShortcutHint: '按下后临时解锁浮窗以便拖动。留空表示不设置。',
         toolSurfaceTitle: '工具范围', pixelTools: '像素工具（截图）', pixelToolsHint: '默认关闭：不截屏。桌面通道通过 UI 自动化无障碍引用读取和操作应用（UIA），浏览器通道也不暴露截图工具。开启后，Vercel 引擎自带的截图工具会重新出现在工具列表中：桌面的 desktop_screenshot 与浏览器的 agent_browser_screenshot（它们会把窗口、屏幕或页面保存为图像，可能包含屏幕上的任何可见内容）。下次调用即生效，工具列表会自动刷新。', pixelToolsOffTag: '关闭 · 不截屏', pixelToolsFactOff: '仅 UIA',
         behaviorTitle: '操作方式', headedDefault: '真实鼠标和键盘（--headed）', headedDefaultHint: '默认关闭：桌面 MCP 服务以无头方式运行，Vercel 引擎只通过无障碍模式在后台操作，不移动指针、不抢前台。开启后，桌面服务启动时带 --headed，每次调用都允许引擎使用真实键盘和鼠标输入（会移动指针并聚焦窗口）。这是服务级设置，在桌面通道重新连接后生效（切换时插件会自动重启桌面通道）。',
-        overlayDefault: '引擎会话叠加层', overlayDefaultHint: '启动桌面会话时启用引擎自带的光标叠加层。Arya 的虚拟光标不依赖它；除非你也想要引擎的标记，否则保持关闭。',
+        overlayDefault: '跟随被驱动的窗口', overlayDefaultHint: '让接管叠加层框住并显示代理正在操作的窗口；关闭则不显示目标和进度锚点。',
         driverLock: '单会话驱动', driverLockHint: '同一时间只允许一个对话操作桌面；其他对话调用桌面工具会收到 BUSY 提示。关闭后最近使用的对话自动接管。',
         browserTitle: '网页通道', webToolsGroup: '暴露哪些工具', webBrowserGroup: '使用哪个浏览器', webNetworkGroup: '网络与信任',
         browserTools: '工具范围', browserToolsHint: 'agent-browser 0.45.1 MCP 实测：core 36 个（默认）；其他档位 network / state / debug / tabs / react / mobile / webmcp / all 也可选。修改后需重启 MCP 生效。',
@@ -101,7 +101,7 @@ window.__ModuleLoader__.load({
         vaultAdd: '添加登录信息', vaultEditTitle: '编辑登录信息', vaultSave: '保存修改', vaultEdit: '编辑', vaultCancel: '取消', vaultDelete: '删除', vaultConfirmDelete: '确认删除',
         vaultPasswordKeep: '留空则保留已保存的密码。', vaultSaved: '已保存。', vaultDeleted: '已删除。', vaultLoaded: '无法连接到密码保险库。', vaultBusy: '处理中…', vaultSiteMismatch: '请输入站点，例如 example.com。', vaultNeedUsername: '请输入用户名。', vaultNeedPassword: '请输入密码。',
         vaultCount: '{n} 条已保存的登录信息', vaultSearch: '搜索登录信息', vaultSearchPlaceholder: '按名称、站点或关键词搜索', vaultUntitled: '未命名登录信息', vaultHidden: '已隐藏', vaultHiddenAria: '密码已隐藏', vaultUpdated: '更新于', vaultLoading: '正在加载登录信息…', vaultEmptyTitle: '还没有保存的登录信息', vaultEmptyCta: '添加第一条登录信息', vaultNoMatch: '没有匹配“{q}”的登录信息。', vaultClearSearch: '清除搜索', vaultRetry: '重试', vaultShowPassword: '显示密码', vaultHidePassword: '隐藏密码', vaultAddSub: '保存后密码会被加密，之后不会再显示。', vaultEditSub: '密码留空则保留已保存的密码。', vaultPasswordHint: '用你的 Windows 账户（DPAPI）加密。', vaultSaveAdd: '保存登录信息',
-        vaultAgentTitle: '供代理使用', vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。', vaultWhenToUse: '何时使用这条登录', vaultWhenToUseHint: '供匹配的关键词：它能进入什么，以及你会怎么提它。', vaultWhenToUsePh: 'Rockwell 知识库、TechConnect、KB 文章、e300', vaultWhenToUseOver: '超出 {n} 个字符（最多 300）', vaultWhenToUseLeft: '还剩 {n} 个字符', vaultInstructions: '如何登录——写给代理', vaultInstructionsHint: '用户名和密码之外的任何步骤。普通登录请留空。', vaultInstructionsPh: '输入用户名，点继续，再输入密码。“保持登录”选“否”。Microsoft 可能要求数字匹配——我会在手机上批准。', vaultInstrCount: '{n} / 4,000 字符 · {l} / 40 行', vaultInstrCharsOver: '请缩短 {n} 个字符（最多 4,000）', vaultInstrLinesOver: '请缩短 {n} 行（最多 40 行）', vaultGuideChip: '代理指南', vaultGuideChipTitle: '写给代理的登录说明——点击查看', vaultGuideHead: '如何登录——写给代理', vaultSaveFailed: '无法保存这条登录信息——请重试。', vaultGuideHasPassword: '登录说明中不能包含密码。',
+        vaultAgentTitle: '供代理使用', vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。', vaultWhenToUse: '何时使用这条登录', vaultWhenToUseHint: '供匹配的关键词：它能进入什么，以及你会怎么提它。', vaultWhenToUsePh: 'Rockwell 知识库、TechConnect、KB 文章、e300', vaultWhenToUseOver: '超出 {n} 个字符（最多 300）', vaultWhenToUseLeft: '还剩 {n} 个字符', vaultInstructions: '如何登录——写给代理', vaultInstructionsHint: '用户名和密码之外的任何步骤。普通登录请留空。', vaultInstructionsPh: '输入用户名，点继续，再输入密码。“保持登录”选“否”。Microsoft 可能要求数字匹配——我会在手机上批准。', vaultInstrCount: '{n} / 4,000 字符 · {l} / 40 行', vaultInstrCharsOver: '请缩短 {n} 个字符（最多 4,000）', vaultInstrLinesOver: '请缩短 {n} 行（最多 40 行）', vaultGuideChip: '代理指南', vaultGuideChipTitle: '写给代理的登录说明——点击查看', vaultGuideHead: '如何登录——写给代理', vaultSaveFailed: '无法保存这条登录信息——请重试。', vaultGuideHasPassword: '登录说明中不能包含密码。', vaultWaitingCount: "{m} 条等待批准", vaultPendingStrip: "代理的更新等待你的批准", vaultReview: "查看", vaultReviewAria: "查看代理更新：", vaultAgentWritten: "由代理撰写", vaultAgentWrittenLong: "由代理撰写", vaultAgentWrittenNote: "这些说明是代理登录后写的。请核对，如有不对请修改。", vaultAgentCaption: "由代理撰写——有不对的地方请修改或清空。", vaultNeedPasswordPill: "未设置密码", vaultSetPassword: "设置密码", vaultSetPasswordAria: "设置密码：", vaultNeedPasswordHint: "在这台电脑上设置密码后即可使用。", vaultPasswordNotSetPh: "尚未设置密码——在这里输入密码", vaultPasswordNeedsHint: "这条登录信息来自指南，这台电脑上还没有设置密码。留空则保持现状。", vaultSavedReady: "已保存。这条登录信息现在可以用了。", vaultSavedStillNeeds: "已保存。这条登录信息仍需设置密码。", vaultSavedDiscarded: "已保存。代理等待中的更新已作废。", vaultImport: "导入指南…", vaultImportEmptyCta: "导入指南…", vaultEmptyImportHint: "有人分享了指南？导入它，然后设置你自己的密码。", vaultImportTitle: "导入登录指南", vaultImportSub: "粘贴别人分享给你的指南，或选择对方发来的文件。它会添加登录信息和给代理的说明。指南从不包含密码。", vaultImportInputLabel: "指南文本或文件", vaultImportPlaceholder: "在这里粘贴指南…", vaultImportChoose: "选择文件…", vaultImportChooseAnother: "选择其他文件…", vaultImportFile: "文件：{f}", vaultImportTooBig: "该文件太大，不可能是登录指南。", vaultImportReady: "指南可以导入了。", vaultImportWillAdd: "这份指南将添加", vaultImportNoPassword: "不包含密码。添加后，你需要在这台电脑上设置自己的密码。", vaultImportClash: "你已经有一条名为“{l}”的登录信息。这会再添加一条。", vaultImportAdd: "添加登录", vaultImportAdding: "正在添加…", vaultImportDifferent: "换一份指南", vaultImportAddFailed: "无法添加这份指南——请重试。", vaultImported: "已添加登录指南。在这台电脑上设置密码后即可使用。", vaultImportInstrAria: "如何登录——指南预览", vaultExport: "导出指南…", vaultExportAria: "导出登录指南：", vaultExportTitle: "导出这条登录指南", vaultExportSub: "对方在自己的电脑上导入这份指南，并输入自己的密码。", vaultExportSecure: "不包含密码。你的密码留在本机。", vaultExportWhat: "将分享的内容", vaultExportInstrAria: "如何登录——给代理的预览", vaultExportAgentNote: "由代理撰写——分享前请核对。", vaultExportPendingNote: "有一项代理更新等待批准，不包含在这份指南里。", vaultExportNoNotes: "这条登录信息还没有代理说明。指南只包含标签、站点和用户名。", vaultExportEditLogin: "编辑登录信息", vaultExportCopy: "复制指南", vaultExportCopiedBtn: "已复制", vaultExportSave: "保存为文件…", vaultExportCopied: "已复制指南。把它粘贴给对方——其中不含密码。", vaultExportCopyFailed: "无法自动复制。请选中预览文字手动复制，或改为保存文件。", vaultExportSaved: "已保存 {f}——不含密码。", vaultExportSaveFailed: "无法保存文件——请重试。", vaultExportFailed: "无法生成这份登录指南——请重试。", vaultClose: "关闭", vaultCloseSheet: "关闭", vaultNotSet: "未设置", vaultApproveTitle: "批准登录指南更新？", vaultApproveIntro: "代理想更新这条登录信息的说明。在你批准之前不会有任何更改。", vaultNoChange: "无更改", vaultNow: "现在", vaultProposedByAgent: "代理提议", vaultWillClear: "未设置——这将清空该字段", vaultApprove: "批准更新", vaultApproving: "正在批准…", vaultReject: "拒绝", vaultApproveFoot: "你可以关闭它稍后再决定；更新会留在保险库里等待。", vaultApproved: "更新已批准。代理的说明已保存到“{l}”。", vaultRejected: "更新已拒绝。“{l}”没有任何更改。", vaultProposalExpired: "这项更新已过期，没有任何更改。", vaultProposalGone: "那项更新已不再等待批准。", vaultDecideFailed: "无法保存该决定——请重试。", vaultGuidePendingLine: "代理提议了新的说明，正等待你的批准。", vaultRememberLabel: "记住我", vaultRememberHelp: "告诉代理登录时是否勾选网站的“记住我”选项。未设置表示由代理自行决定。", vaultRememberUnset: "未设置", vaultRememberYes: "是 — 勾选记住我", vaultRememberNo: "否 — 不要勾选", vaultRememberMarkYes: "记住我：是", vaultRememberMarkNo: "记住我：否", vaultRememberClears: "未设置 — 将清除该设置", browserRememberSessions: "保持登录（记住我）", browserRememberSessionsHint: "在会话之间保留浏览器的 Cookie 和存储（agent-browser --restore），勾选了“记住我”的登录会保持已登录。", browserClearData: "清除浏览器数据", browserClearTitle: "清除浏览器数据？", browserClearText: "代理自己的浏览器中记住的所有站点都会被退出登录。密码库中的登录信息不受影响。", browserClearConfirm: "清除", browserClearCancel: "取消", browserClearDone: "浏览器数据已清除。", browserClearFailed: "无法清除浏览器数据——请重试。",
         statusLaneBrowser: '浏览器通道', statusLaneDesktop: '桌面通道', statusLaneSession: '本次会话',
         statusEngine: '引擎', statusNative: '原生程序', statusNativeMode: '解析方式', statusProfile: '工具集', statusStrip: '精简',
         statusTools: '暴露的工具', statusPreset: '预设', statusMount: 'MCP 挂载', statusMounted: '已挂载', statusNotMounted: '未挂载',
@@ -139,10 +139,10 @@ window.__ModuleLoader__.load({
         loadingSettings: 'Loading settings', notLoaded: 'Settings are not loaded', reloadSettings: 'Reload',
         desktopTitle: 'Desktop lane', desktopHint: 'How the agent-desktop engine drives Windows apps: which tools are exposed, whether real input is allowed, and the call limits.',
         indicatorTitle: 'Takeover indicator', indicator: 'Frame the app window', indicatorHint: 'A rim marks the window the agent is driving, with a banner. Your own pointer is never highlighted.',
-        cursorIndicator: 'Show a ghost cursor', cursorIndicatorHint: 'Draws a synthetic cursor where the agent acts. Your real pointer is never followed or highlighted.',
+
         appearance: 'More indicator options', progressAppearance: 'Overlay options', advanced: 'Advanced options', text: 'Banner text', position: 'Banner position', top: 'Top', bottom: 'Bottom',
         delay: 'Keep visible after an action', delayHint: 'Stay visible between consecutive actions. 200–3000 milliseconds.', ms: 'ms',
-        cursorLabel: 'Agent name', cursorLabelHint: 'Used for the ghost cursor tag and the progress panel header. 1–16 characters.',
+        cursorLabel: 'Agent name', cursorLabelHint: 'Shown in the progress panel header. 1–16 characters.',
         remoteVisible: 'Visible in remote sessions and recordings', remoteVisibleHint: 'Show the takeover indicator and overlay in remote access, screen sharing and recordings; turning it off asks Windows to exclude them from capture.',
         preview: 'Preview indicator', previewed: 'Preview requested; resume first if you previously stopped with Esc.', previewHint: 'Save changes before previewing the actual screen indicator.',
         progressTitle: 'Progress overlay', progressOverlay: 'Show the progress overlay', progressOverlayHint: 'Show the current step, reasoning and replies on screen.',
@@ -154,7 +154,7 @@ window.__ModuleLoader__.load({
         progressX: 'X coordinate', progressY: 'Y coordinate', progressShortcut: 'Overlay unlock shortcut', progressShortcutHint: 'Press to temporarily unlock the overlay so you can drag it. Empty means none.',
         toolSurfaceTitle: 'Tool surface', pixelTools: 'Pixel tools (screenshots)', pixelToolsHint: 'Off by default: nothing is captured. The desktop lane reads and drives apps through UI Automation accessibility refs only, and the browser lane does not expose a screenshot tool either. Turn on to bring back the screenshots Vercel\'s engines ship: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (they save a window, screen or page image, which can include anything visible on screen). Applies to the next call; the tool list refreshes by itself.', pixelToolsOffTag: 'Off · no screenshots', pixelToolsFactOff: 'UIA only',
         behaviorTitle: 'Control style', headedDefault: 'Real mouse and keyboard (--headed)', headedDefaultHint: 'Off by default: the desktop MCP server runs headless and Vercel\'s engine acts through accessibility patterns in the background, without moving the pointer or taking the foreground. Turn on and the desktop server starts with --headed, so every call may use real keyboard and mouse input (moves the pointer, focuses the target window). This is a server-start flag: it applies when the desktop lane reconnects (the plugin restarts that lane for you when the manager path is in use).',
-        overlayDefault: 'Engine session overlay', overlayDefaultHint: "Starts the desktop session with the engine's own cursor overlay. Arya's ghost cursor does not depend on it; leave it off unless you want the engine marker too.",
+        overlayDefault: 'Follow the driven window', overlayDefaultHint: 'Lets the takeover overlay frame and show the window the agent is driving (the rim and the progress panel anchor to it). Off: no target is tracked; the overlay only falls back to the screen edges.',
         driverLock: 'One conversation drives at a time', driverLockHint: 'While one conversation is driving, desktop calls from other conversations receive a BUSY notice. Turn off to let the most recent conversation take over automatically.',
         browserTitle: 'Web lane', webToolsGroup: 'Which tools', webBrowserGroup: 'Which browser', webNetworkGroup: 'Network and trust',
         browserTools: 'Tool surface', browserToolsHint: 'Which agent-browser MCP tool profiles the browser lane serves (measured on 0.45.1): core 36 (the default); network / state / debug / tabs / react / mobile / webmcp / all are also selectable. Changing this applies on the next MCP restart.',
@@ -194,7 +194,7 @@ window.__ModuleLoader__.load({
         vaultAdd: 'Add sign-in', vaultEditTitle: 'Edit sign-in', vaultSave: 'Save changes', vaultEdit: 'Edit', vaultCancel: 'Cancel', vaultDelete: 'Delete', vaultConfirmDelete: 'Confirm delete',
         vaultPasswordKeep: 'Leave blank to keep the saved password.', vaultSaved: 'Saved.', vaultDeleted: 'Deleted.', vaultLoaded: 'The vault could not be reached.', vaultBusy: 'Working…', vaultSiteMismatch: 'Enter a site such as example.com.', vaultNeedUsername: 'Enter a username.', vaultNeedPassword: 'Enter a password.',
         vaultCount: '{n} saved sign-ins', vaultSearch: 'Search sign-ins', vaultSearchPlaceholder: 'Search by name, site, or keyword', vaultUntitled: 'Untitled sign-in', vaultHidden: 'hidden', vaultHiddenAria: 'Password hidden', vaultUpdated: 'Updated', vaultLoading: 'Loading saved sign-ins…', vaultEmptyTitle: 'No saved sign-ins yet', vaultEmptyCta: 'Add your first sign-in', vaultNoMatch: 'No sign-ins match “{q}”.', vaultClearSearch: 'Clear search', vaultRetry: 'Try again', vaultShowPassword: 'Show password', vaultHidePassword: 'Hide password', vaultAddSub: 'The password is encrypted when saved and never shown again.', vaultEditSub: 'Leave the password blank to keep the saved one.', vaultPasswordHint: 'Encrypted with your Windows account (DPAPI).', vaultSaveAdd: 'Save sign-in',
-        vaultAgentTitle: 'For your agent', vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.', vaultWhenToUse: 'When to use this login', vaultWhenToUseHint: "Words to match: what it unlocks, and how you'd ask for it.", vaultWhenToUsePh: 'Rockwell knowledge base, TechConnect, KB articles, e300', vaultWhenToUseOver: '{n} characters too many (300 max)', vaultWhenToUseLeft: '{n} characters left', vaultInstructions: 'How to sign in — for the agent', vaultInstructionsHint: 'Anything beyond username and password. Leave blank for a plain login.', vaultInstructionsPh: 'Enter username, Continue, then password. Pick "No" on Stay signed in. Microsoft may ask for a number match — I approve it on my phone.', vaultInstrCount: '{n} / 4,000 characters · {l} / 40 lines', vaultInstrCharsOver: 'Shorten by {n} characters (4,000 max)', vaultInstrLinesOver: 'Shorten by {n} lines (40 max)', vaultGuideChip: 'Agent guide', vaultGuideChipTitle: 'Sign-in instructions for the agent — click to read', vaultGuideHead: 'How to sign in — for the agent', vaultSaveFailed: "Couldn't save this login — try again.", vaultGuideHasPassword: 'The sign-in instructions must not contain the password.',
+        vaultAgentTitle: 'For your agent', vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.', vaultWhenToUse: 'When to use this login', vaultWhenToUseHint: "Words to match: what it unlocks, and how you'd ask for it.", vaultWhenToUsePh: 'Rockwell knowledge base, TechConnect, KB articles, e300', vaultWhenToUseOver: '{n} characters too many (300 max)', vaultWhenToUseLeft: '{n} characters left', vaultInstructions: 'How to sign in — for the agent', vaultInstructionsHint: 'Anything beyond username and password. Leave blank for a plain login.', vaultInstructionsPh: 'Enter username, Continue, then password. Pick "No" on Stay signed in. Microsoft may ask for a number match — I approve it on my phone.', vaultInstrCount: '{n} / 4,000 characters · {l} / 40 lines', vaultInstrCharsOver: 'Shorten by {n} characters (4,000 max)', vaultInstrLinesOver: 'Shorten by {n} lines (40 max)', vaultGuideChip: 'Agent guide', vaultGuideChipTitle: 'Sign-in instructions for the agent — click to read', vaultGuideHead: 'How to sign in — for the agent', vaultSaveFailed: "Couldn't save this login — try again.", vaultGuideHasPassword: 'The sign-in instructions must not contain the password.', vaultWaitingCount: "{m} waiting for approval", vaultPendingStrip: "Agent update waiting for your approval", vaultReview: "Review", vaultReviewAria: "Review agent update for", vaultAgentWritten: "written by the agent", vaultAgentWrittenLong: "Written by the agent", vaultAgentWrittenNote: "The agent wrote these notes after signing in. Check they are right and edit them if needed.", vaultAgentCaption: "Written by the agent — edit or clear anything that is wrong.", vaultNeedPasswordPill: "Password not set", vaultSetPassword: "Set password", vaultSetPasswordAria: "Set password for", vaultNeedPasswordHint: "Set the password on this computer to use it.", vaultPasswordNotSetPh: "No password set yet — type the password here", vaultPasswordNeedsHint: "This login came from a guide and still has no password on this computer. Leave blank to keep it that way.", vaultSavedReady: "Saved. This login is ready to use.", vaultSavedStillNeeds: "Saved. This login still needs a password.", vaultSavedDiscarded: "Saved. The agent's waiting update was discarded.", vaultImport: "Import guide…", vaultImportEmptyCta: "Import a guide…", vaultEmptyImportHint: "Have a guide someone shared? Import it and set your own password.", vaultImportTitle: "Import a login guide", vaultImportSub: "Paste a guide someone shared with you or choose the file they sent. It adds the login details and notes for your agent. A guide never includes a password.", vaultImportInputLabel: "Guide text or file", vaultImportPlaceholder: "Paste the guide here…", vaultImportChoose: "Choose file…", vaultImportChooseAnother: "Choose another file…", vaultImportFile: "File: {f}", vaultImportTooBig: "That file is too big to be a login guide.", vaultImportReady: "Guide ready to import.", vaultImportWillAdd: "This guide will add", vaultImportNoPassword: "The password is not included. You will set your own password on this computer after adding it.", vaultImportClash: "You already have a login called {l}. This will add a second one.", vaultImportAdd: "Add login", vaultImportAdding: "Adding…", vaultImportDifferent: "Use a different guide", vaultImportAddFailed: "Couldn't add this guide — try again.", vaultImported: "Login guide added. Set the password on this computer to use it.", vaultImportInstrAria: "How to sign in — for the agent preview", vaultExport: "Export guide…", vaultExportAria: "Export login guide for", vaultExportTitle: "Export this login guide", vaultExportSub: "The other person imports this guide on their own computer and enters their own password.", vaultExportSecure: "No password is included. Your password stays on this PC.", vaultExportWhat: "What will be shared", vaultExportInstrAria: "How to sign in — for the agent preview", vaultExportAgentNote: "Written by the agent — check it before sharing.", vaultExportPendingNote: "An agent update is waiting for approval. It is not included in this guide.", vaultExportNoNotes: "This login has no agent notes yet. The guide will contain only the label and site and username.", vaultExportEditLogin: "Edit login", vaultExportCopy: "Copy guide", vaultExportCopiedBtn: "Copied", vaultExportSave: "Save as file…", vaultExportCopied: "Guide copied. Paste it to the other person — the password is not included.", vaultExportCopyFailed: "Couldn't copy automatically. Select the preview text and copy it; or save the file instead.", vaultExportSaved: "Saved {f} — no password is included.", vaultExportSaveFailed: "Couldn't save the file — try again.", vaultExportFailed: "Couldn't prepare this login guide — try again.", vaultClose: "Close", vaultCloseSheet: "Close", vaultNotSet: "Not set", vaultApproveTitle: "Approve login guide update?", vaultApproveIntro: "The agent wants to update the notes for this login. Nothing changes until you approve.", vaultNoChange: "No change", vaultNow: "Now", vaultProposedByAgent: "Proposed by the agent", vaultWillClear: "Not set — this will clear the field", vaultApprove: "Approve update", vaultApproving: "Approving…", vaultReject: "Reject", vaultApproveFoot: "You can close this and decide later; the update stays waiting in the vault.", vaultApproved: "Update approved. The agent's notes are now saved for {l}.", vaultRejected: "Update rejected. Nothing changed for {l}.", vaultProposalExpired: "This update expired. Nothing was changed.", vaultProposalGone: "That update is no longer waiting.", vaultDecideFailed: "Couldn't save that decision — try again.", vaultGuidePendingLine: "The agent proposed new notes. They are waiting for your approval.", vaultRememberLabel: "Remember me", vaultRememberHelp: "Tells the agent whether to tick the website's \"Remember me\" box when it signs in. Not set means the agent decides for itself.", vaultRememberUnset: "Not set", vaultRememberYes: "Yes — tick Remember me", vaultRememberNo: "No — leave it unticked", vaultRememberMarkYes: "Remember me: Yes", vaultRememberMarkNo: "Remember me: No", vaultRememberClears: "Not set — this will clear the setting", browserRememberSessions: "Keep me signed in (Remember me)", browserRememberSessionsHint: "Keep the web lane's cookies and storage between sessions (agent-browser --restore), so a login where you ticked Remember me stays signed in. Clear browser data signs every remembered site out again.", browserClearData: "Clear browser data", browserClearTitle: "Clear browser data?", browserClearText: "Every site the agent's own browser remembered is signed out. The sign-ins in the password vault are not affected.", browserClearConfirm: "Clear", browserClearCancel: "Cancel", browserClearDone: "Browser data cleared.", browserClearFailed: "Couldn't clear browser data — try again.",
         statusLaneBrowser: 'Browser lane', statusLaneDesktop: 'Desktop lane', statusLaneSession: 'This session',
         statusEngine: 'Engine', statusNative: 'Native binary', statusNativeMode: 'Resolved by', statusProfile: 'Tool profile', statusStrip: 'Trimming',
         statusTools: 'Exposed tools', statusPreset: 'Preset', statusMount: 'MCP mount', statusMounted: 'mounted', statusNotMounted: 'not mounted',
@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
     const specs = [
       boolField('headedDefault'), boolField('overlayDefault'), boolField('driverLockEnabled'),
       boolField('pixelTools'),
-      boolField('indicatorEnabled'), boolField('cursorIndicatorEnabled'), boolField('remoteIndicatorVisible'),
+      boolField('indicatorEnabled'), boolField('remoteIndicatorVisible'),
       boolField('progressOverlayEnabled'), boolField('progressOverlayLocked'),
       boolField('browserHeaded'), boolField('browserUseSystemCa'),
       choiceField('progressOverlayMode', ['summary', 'source']),
@@ -613,6 +613,14 @@ window.__ModuleLoader__.load({
     // the chip opens the instructions. The dialog is a two-column sheet whose
     // right column is headed "For your agent". An older entry's notes text is
     // shown in "When to use this login" (the host maps notes -> whenToUse).
+    //
+    // 2.3.0: a guide can be exported from a card ("Export guide...": the notes in a
+    // versioned JSON file, never the password) and another imported ("Import guide...":
+    // a new entry with no password yet - "Password not set" until its owner sets one).
+    // The agent may PROPOSE its own notes through vault_learn; the proposal waits in
+    // the header count and a strip on the card, and only the person can Approve or
+    // Reject it here (the approval prompt). Approved text is marked "written by the
+    // agent". Pending proposals arrive in the GET's pendingGuides list.
     const vaultCss = `
       [data-arya-vault]{--v-fg:var(--dsw-alias-label-primary,CanvasText);--v-muted:var(--dsw-alias-label-secondary,#61666b);--v-subtle:var(--dsw-alias-label-tertiary,#81858c);--v-line:var(--dsw-alias-border-l2,rgba(128,128,128,.22));--v-line-strong:var(--dsw-alias-border-l3,rgba(128,128,128,.34));--v-card:var(--dsw-alias-bg-layer-1,Canvas);--v-sunk:var(--dsw-alias-bg-module-platform,color-mix(in srgb,CanvasText 4%,Canvas));--v-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));--v-accent:var(--dsw-alias-state-business-primary,#4176e6);--v-danger:var(--dsw-alias-state-error-primary,#d9414a);--v-ok:var(--dsw-alias-state-success-primary,#1a9b5c);--v-shadow:0 24px 64px rgba(0,0,0,.32),0 10px 24px rgba(0,0,0,.16);--v-dialog-bg:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1,#ffffff));--v-dialog-line:color-mix(in srgb,var(--v-fg) 20%,transparent);--v-field-bg:color-mix(in srgb,var(--v-fg) 5%,var(--v-dialog-bg));--v-field-line:color-mix(in srgb,var(--v-fg) 26%,transparent);--v-scrim:rgba(6,8,12,.56);color:var(--v-fg);font-size:13px}
       [data-arya-vault] *{box-sizing:border-box}
@@ -721,14 +729,76 @@ window.__ModuleLoader__.load({
       @media (max-width:640px){[data-arya-vault] .v-form-cols{grid-template-columns:minmax(0,1fr)}[data-arya-vault] .v-agent{border-left:0;padding-left:0;border-top:1px solid var(--v-dialog-line);padding-top:12px}}
       @media (max-width:600px){[data-arya-vault] .v-tools{width:100%;margin-left:0}[data-arya-vault] .v-search{flex:1}[data-arya-vault] .v-search .v-input{width:100%}[data-arya-vault] .v-overlay{padding:3vh 10px 16px}}
       @media (prefers-reduced-motion:reduce){[data-arya-vault] .v-card,[data-arya-vault] .v-btn,[data-arya-vault] .v-input{transition:none}[data-arya-vault] .v-dialog{animation:none}[data-arya-vault] .v-skel{animation:none;background:var(--v-sunk)}}
+      [data-arya-vault] .v-sheet{width:min(560px,100%);background:var(--v-dialog-bg);color:var(--v-fg);border:1px solid var(--v-dialog-line);border-radius:16px;box-shadow:var(--v-shadow);padding:18px 18px 16px;animation:v-pop .16s ease-out;display:flex;flex-direction:column;max-height:calc(100vh - 40px)}
+      [data-arya-vault] .v-sheet-body{overflow-y:auto;min-height:0;padding-right:2px}
+      [data-arya-vault] .v-sheet-foot{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:4px;flex:none;flex-wrap:wrap}
+      [data-arya-vault] .v-sheet-foot .v-grow{flex:1}
+      [data-arya-vault] .v-sheet-sec{margin:12px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--v-muted)}
+      [data-arya-vault] .v-secure{display:flex;align-items:flex-start;gap:8px;margin:2px 0 10px;padding:8px 11px;border-radius:10px;border:0.5px solid color-mix(in srgb,var(--v-ok) 38%,transparent);background:color-mix(in srgb,var(--v-ok) 10%,transparent);font-size:12.5px;line-height:1.45}
+      [data-arya-vault] .v-secure svg{width:15px;height:15px;flex:none;margin-top:1px;color:var(--v-ok)}
+      [data-arya-vault] .v-preview{margin:0;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:10px;border:0.5px solid var(--v-line);background:var(--v-sunk)}
+      [data-arya-vault] .v-preview .v-row{flex-direction:column;align-items:stretch;gap:2px}
+      [data-arya-vault] .v-preview .v-row dt{flex:none}
+      [data-arya-vault] .v-preview .v-row dd{text-align:left;white-space:pre-wrap}
+      [data-arya-vault] .v-preview-scroll{white-space:pre-wrap;overflow-wrap:anywhere;outline-offset:2px}
+      [data-arya-vault] .v-preview-tall{max-height:220px;overflow:auto}
+      [data-arya-vault] .v-preview-short{max-height:180px;overflow:auto}
+      [data-arya-vault] .v-muted{color:var(--v-muted)}
+      [data-arya-vault] .v-pending-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;background:color-mix(in srgb,var(--v-accent) 10%,transparent);color:var(--v-fg)}
+      [data-arya-vault] .v-pending-strip > svg{width:14px;height:14px;flex:none;color:var(--v-accent)}
+      [data-arya-vault] .v-pending-strip .v-grow{flex:1;min-width:130px}
+      [data-arya-vault] .v-chip-warn{color:var(--v-muted);background:var(--v-sunk);border-color:var(--v-line-strong)}
+      [data-arya-vault] .v-needpw{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+      [data-arya-vault] .v-agentby{font-size:11.5px;color:var(--v-subtle);margin-left:6px;white-space:nowrap}
+      [data-arya-vault] .v-needpw-hint{font-size:12px;color:var(--v-muted);margin:6px 0 0}
+      [data-arya-vault] .v-guide-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--v-accent);margin:0 0 6px;white-space:normal}
+      [data-arya-vault] .v-guide-top .v-grow{flex:1;min-width:130px}
+      [data-arya-vault] .v-guide-note{font-size:11.5px;line-height:1.45;color:var(--v-muted);margin:0 0 6px;white-space:normal}
+      [data-arya-vault] .v-guide-bar{display:flex;align-items:center;gap:8px;margin:0 0 4px;white-space:normal}
+      [data-arya-vault] .v-guide-bar .v-grow{flex:1}
+      [data-arya-vault] .v-guide-by{font-size:12px;color:var(--v-subtle);font-weight:500}
+      [data-arya-vault] .v-empty-notes{margin-top:10px}
+      [data-arya-vault] .v-notice-info{border-color:var(--v-line-strong);background:var(--v-sunk)}
+      [data-arya-vault] .v-notice-info svg{color:var(--v-muted)}
+      [data-arya-vault] .v-sheet .v-notice{margin:10px 0 0}
+      [data-arya-vault] .v-import-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+      [data-arya-vault] .v-import-file{font-size:12px;color:var(--v-muted);overflow-wrap:anywhere}
+      [data-arya-vault] .v-import-clash{margin:10px 0 0;font-size:12.5px;color:var(--v-muted)}
+      [data-arya-vault] .v-hairline{border:0;border-top:0.5px solid var(--v-line);margin:14px 0 2px}
+      [data-arya-vault] .v-approve-intro{margin:0 0 12px;font-size:12.5px;line-height:1.5;color:var(--v-fg)}
+      [data-arya-vault] .v-approve-field{margin:0 0 14px}
+      [data-arya-vault] .v-approve-head{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:12.5px;font-weight:600}
+      [data-arya-vault] .v-nochange{margin-left:auto;font-size:11px;font-weight:500;color:var(--v-muted);padding:1px 8px;border-radius:999px;border:0.5px solid var(--v-line-strong);white-space:nowrap}
+      [data-arya-vault] .v-approve-label{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--v-muted);margin:0 0 4px}
+      [data-arya-vault] .v-approve-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px}
+      [data-arya-vault] .v-approve-now,[data-arya-vault] .v-approve-new{margin:0;padding:8px 10px;border-radius:10px;min-height:44px;max-height:140px;overflow:auto;font-size:12.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--v-sunk);border:0.5px solid var(--v-line);outline-offset:2px}
+      [data-arya-vault] .v-approve-new{background:color-mix(in srgb,var(--v-accent) 8%,transparent);border-left:2px solid var(--v-accent)}
+      [data-arya-vault] .v-approve-new .v-muted{font-style:italic}
+      [data-arya-vault] .v-approve-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px;flex-wrap:wrap}
+      [data-arya-vault] .v-approve-actions .v-right{display:flex;gap:8px;margin-left:auto}
+      [data-arya-vault] .v-approve-foot{margin:10px 0 0;font-size:11.5px;line-height:1.45;color:var(--v-muted)}
+      [data-arya-vault] .v-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+      [data-arya-vault] .v-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.4;cursor:pointer}
+      [data-arya-vault] .v-check input{flex:none;width:15px;height:15px;margin:0;accent-color:var(--v-accent)}
+      [data-arya-vault] .v-check input:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:2px}
+      [data-arya-vault] .v-radio-group{display:flex;flex-wrap:wrap;gap:6px 14px}
+      [data-arya-vault] .v-radio{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.4;cursor:pointer}
+      [data-arya-vault] .v-radio input{flex:none;width:15px;height:15px;margin:0;accent-color:var(--v-accent)}
+      [data-arya-vault] .v-radio input:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:2px}
+      [data-arya-vault] .v-remmark{font-weight:400}
+      @media (max-width:420px){[data-arya-vault] .v-radio-group{flex-direction:column}}
+      @media (max-width:640px){[data-arya-vault] .v-approve-cols{grid-template-columns:minmax(0,1fr)}}
+      @media (max-width:600px){[data-arya-vault] .v-sheet{width:100%}[data-arya-vault] .v-sheet-foot .v-btn{width:100%}[data-arya-vault] .v-sheet-foot .v-foot-copy{order:1}[data-arya-vault] .v-sheet-foot .v-foot-save{order:2}[data-arya-vault] .v-sheet-foot .v-foot-close{order:3}}
     `;
     // The two agent notes are optional and bounded; the same limits are enforced by the host (mcp/vault.mjs).
     const VAULT_WHEN_MAX = 300, VAULT_INSTR_MAX = 4000, VAULT_INSTR_LINES_MAX = 40;
+    const VAULT_IMPORT_FILE_MAX = 64 * 1024;
     function VaultSection() {
       const [entries, setEntries] = React.useState([]);
+      const [pendingGuides, setPendingGuides] = React.useState([]);
       const [loaded, setLoaded] = React.useState(false);
       const [loadError, setLoadError] = React.useState('');
-      const [notice, setNotice] = React.useState(null); // { kind: 'ok' | 'error', text }
+      const [notice, setNotice] = React.useState(null); // { kind: 'ok' | 'error' | 'info', text }
       const [busy, setBusy] = React.useState(false);
       const [query, setQuery] = React.useState('');
       // editingId === null: dialog closed; 'new': adding; any other string: the entry id being edited.
@@ -742,31 +812,133 @@ window.__ModuleLoader__.load({
       const [showPassword, setShowPassword] = React.useState(false);
       const [whenToUse, setWhenToUse] = React.useState('');
       const [instructions, setInstructions] = React.useState('');
+      const [rememberMe, setRememberMe] = React.useState(''); // '' not set | 'yes' | 'no'
       const [dialogError, setDialogError] = React.useState('');
+      // 2.3.0 dialog state: focus the password field (Set password), a guide written
+      // by the agent, an entry imported without a password, and what the entry said
+      // when the dialog opened (to tell whether the person changed the notes).
+      const [focusPassword, setFocusPassword] = React.useState(false);
+      const [editingAgent, setEditingAgent] = React.useState(false);
+      const [editingNeedsPw, setEditingNeedsPw] = React.useState(false);
+      const [editingOriginal, setEditingOriginal] = React.useState({ when: '', instr: '', pending: false, remember: '' });
+      // sheets: 'export' | 'import' | null; the approval prompt has its own id.
+      const [sheet, setSheet] = React.useState(null);
+      const [exportId, setExportId] = React.useState(null);
+      const [exportData, setExportData] = React.useState(null); // { guide, fileName, text, entry }
+      const [exportError, setExportError] = React.useState('');
+      const [exportNotice, setExportNotice] = React.useState(null); // { kind, text }
+      const [copied, setCopied] = React.useState(false);
+      const [importText, setImportText] = React.useState('');
+      const [importFile, setImportFile] = React.useState('');
+      const [importPreview, setImportPreview] = React.useState(null); // { guide, labelClash }
+      const [importError, setImportError] = React.useState('');
+      const [importBusy, setImportBusy] = React.useState(false);
+      const [importReady, setImportReady] = React.useState(false);
+      const [approvalId, setApprovalId] = React.useState(null);
+      const [approvalBusy, setApprovalBusy] = React.useState(false);
       const firstField = React.useRef(null);
+      const rejectButton = React.useRef(null);
+      const copyButton = React.useRef(null);
+      const importBox = React.useRef(null);
+      const fileInput = React.useRef(null);
+      const copyTimer = React.useRef(null);
+      const importSeq = React.useRef(0);
+      const importNow = React.useRef(false);
       const isEdit = editingId !== null && editingId !== 'new';
       const dialogOpen = editingId !== null;
       const say = (kind, text) => setNotice(text ? { kind, text } : null);
-      const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setWhenToUse(''); setInstructions(''); setDialogError(''); };
+      const pendingOf = (entryId) => pendingGuides.find((p) => p.entryId === entryId) || null;
+      const approval = approvalId ? pendingGuides.find((p) => p.id === approvalId) || null : null;
+      const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setWhenToUse(''); setInstructions(''); setRememberMe(''); setDialogError(''); setFocusPassword(false); };
+      const resetImport = () => { setImportText(''); setImportFile(''); setImportPreview(null); setImportError(''); setImportBusy(false); setImportReady(false); };
       const load = React.useCallback(() => fetch(VAULT_PATH, { credentials: 'same-origin' })
         .then((response) => (response.ok ? response.json() : Promise.reject(Error(String(response.status)))))
-        .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
+        .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
         .catch(() => { setLoaded(true); setLoadError(tr('vaultLoaded')); }), []);
       React.useEffect(() => { load(); }, [load]);
-      // The dialog: focus the first field (Label) when it opens, close on Escape.
+      // 2.3.0: while the page is open, pick up what the agent proposed (vault_learn)
+      // or the person decided elsewhere. A quiet refetch; a dialog or sheet keeps
+      // the draft it has, and the change shows after it closes. Nothing is stolen.
+      React.useEffect(() => {
+        const timer = setInterval(() => {
+          if (editingId !== null || sheet !== null || approvalId !== null) return;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          fetch(VAULT_PATH, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null))
+            .then((body) => { if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); } })
+            .catch(() => { /* the next tick tries again */ });
+        }, 2500);
+        return () => clearInterval(timer);
+      }, [editingId, sheet, approvalId]);
+      // The dialog: focus the first field (Label, or Password for "Set password") when it opens, close on Escape.
       React.useEffect(() => {
         if (!dialogOpen) return undefined;
-        const focus = setTimeout(() => { try { if (firstField.current) firstField.current.focus(); } catch { /* not mounted */ } }, 30);
+        const focus = setTimeout(() => { try { const target = focusPassword ? document.getElementById('arya-vault-f-password') : firstField.current; if (target) target.focus(); } catch { /* not mounted */ } }, 30);
         const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) closeDialog(); } };
         document.addEventListener('keydown', onKey, true);
         return () => { clearTimeout(focus); document.removeEventListener('keydown', onKey, true); };
-      }, [dialogOpen, busy]);
-      // A success notice fades after a few seconds; an error stays until the next action.
+      }, [dialogOpen, busy, focusPassword]);
+      // Sheets and the approval prompt close on Escape without deciding anything.
       React.useEffect(() => {
-        if (!notice || notice.kind !== 'ok') return undefined;
+        if (!sheet && !approvalId) return undefined;
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault(); event.stopPropagation();
+          if (approvalId) { if (!approvalBusy) setApprovalId(null); return; }
+          if (importBusy) return;
+          closeSheet();
+        };
+        document.addEventListener('keydown', onKey, true);
+        return () => document.removeEventListener('keydown', onKey, true);
+      }, [sheet, approvalId, approvalBusy, importBusy]);
+      // A success (or neutral) notice fades after a few seconds; an error stays until the next action.
+      React.useEffect(() => {
+        if (!notice || notice.kind === 'error') return undefined;
         const timer = setTimeout(() => setNotice((now) => (now === notice ? null : now)), 5000);
         return () => clearTimeout(timer);
       }, [notice]);
+      // The approval prompt opens with focus on Reject (the safe default).
+      React.useEffect(() => {
+        if (!approval) return undefined;
+        const focus = setTimeout(() => { try { if (rejectButton.current) rejectButton.current.focus(); } catch { /* not mounted */ } }, 40);
+        return () => clearTimeout(focus);
+      }, [approvalId]);
+      // Export sheet: ask the host for the guide built from the CURRENT saved text, then focus Copy guide.
+      React.useEffect(() => {
+        if (sheet !== 'export' || !exportId) return undefined;
+        let live = true;
+        const entryNow = entries.find((e) => e.id === exportId) || null;
+        setExportData(null); setExportError(''); setExportNotice(null); setCopied(false);
+        post({ action: 'export', id: exportId })
+          .then((body) => { if (live && body && body.text) setExportData({ guide: body.guide, fileName: body.fileName, text: body.text, entry: entryNow }); else if (live) setExportError(tr('vaultExportFailed')); })
+          .catch(() => { if (live) setExportError(tr('vaultExportFailed')); });
+        return () => { live = false; };
+      }, [sheet, exportId]);
+      React.useEffect(() => {
+        if (sheet !== 'export' || !exportData) return undefined;
+        const focus = setTimeout(() => { try { if (copyButton.current) copyButton.current.focus(); } catch { /* not mounted */ } }, 40);
+        return () => clearTimeout(focus);
+      }, [sheet, exportData]);
+      // Import sheet: focus the box; validate (asking the host, which uses the same
+      // cleaners as the vault) 300ms after typing - immediately after a file is chosen.
+      React.useEffect(() => {
+        if (sheet !== 'import') return undefined;
+        const focus = setTimeout(() => { try { if (importBox.current) importBox.current.focus(); } catch { /* not mounted */ } }, 60);
+        return () => clearTimeout(focus);
+      }, [sheet]);
+      React.useEffect(() => {
+        if (sheet !== 'import') return undefined;
+        const text = importText;
+        if (!text.trim()) { importSeq.current += 1; setImportPreview(null); setImportError(''); setImportReady(false); return undefined; }
+        const delay = importNow.current ? 0 : 300;
+        importNow.current = false;
+        const seq = (importSeq.current += 1);
+        const timer = setTimeout(() => {
+          post({ action: 'import', guide: text, dryRun: true })
+            .then((body) => { if (seq !== importSeq.current) return; setImportPreview({ guide: body.guide, labelClash: body.labelClash === true }); setImportError(''); setImportReady(true); })
+            .catch((error) => { if (seq !== importSeq.current) return; setImportPreview(null); setImportError(String((error && error.message) || error)); setImportReady(false); });
+        }, delay);
+        return () => clearTimeout(timer);
+      }, [sheet, importText]);
       const post = async (payload) => {
         const response = await fetch(VAULT_PATH, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         let body = null;
@@ -774,14 +946,25 @@ window.__ModuleLoader__.load({
         if (!response.ok || !body || body.ok !== true) throw Error((body && (body.message || body.error)) || ('HTTP ' + response.status));
         return body;
       };
-      function openAdd() { resetFields(); setConfirmId(null); setNotice(null); setEditingId('new'); }
-      function openEdit(entry) {
+      function openAdd() { resetFields(); setEditingAgent(false); setEditingNeedsPw(false); setEditingOriginal({ when: '', instr: '', pending: false, remember: '' }); setConfirmId(null); setNotice(null); setEditingId('new'); }
+      function openEdit(entry, wantPassword) {
         setLabel(entry.label || ''); setSite(entry.site || ''); setUsername(entry.username || ''); setPassword(''); setShowPassword(false);
         // An entry saved before 2.2.0 keeps its text in notes; the host maps notes -> whenToUse.
         setWhenToUse(entry.whenToUse || entry.notes || ''); setInstructions(entry.instructions || '');
-        setConfirmId(null); setNotice(null); setDialogError(''); setEditingId(entry.id);
+        setRememberMe(entry.rememberMe === true ? 'yes' : entry.rememberMe === false ? 'no' : '');
+        setConfirmId(null); setNotice(null); setDialogError('');
+        setFocusPassword(wantPassword === true);
+        setEditingNeedsPw(entry.hasPassword === false);
+        setEditingAgent(entry.agentGuide === true && Boolean(String(entry.instructions || '').trim()));
+        setEditingOriginal({ when: String(entry.whenToUse || entry.notes || '').trim(), instr: String(entry.instructions || '').trim(), pending: Boolean(pendingOf(entry.id)), remember: entry.rememberMe === true ? 'yes' : entry.rememberMe === false ? 'no' : '' });
+        setSheet(null);
+        setEditingId(entry.id);
       }
       function closeDialog() { setEditingId(null); resetFields(); }
+      function openExport(entry) { setConfirmId(null); setNotice(null); setExportData(null); setExportError(''); setExportNotice(null); setExportId(entry.id); setSheet('export'); }
+      function openImport() { setConfirmId(null); setNotice(null); resetImport(); setSheet('import'); }
+      function closeSheet() { setSheet(null); setExportId(null); setExportData(null); setExportError(''); setExportNotice(null); setCopied(false); resetImport(); }
+      function openApproval(proposal) { setConfirmId(null); setNotice(null); setApprovalId(proposal.id); }
       // ---- the agent notes: limits live; Save is held while either is over ----
       const whenClean = whenToUse.trim();
       const whenOver = whenClean.length > VAULT_WHEN_MAX;
@@ -807,15 +990,23 @@ window.__ModuleLoader__.load({
         if (!isEdit && !password) { setDialogError(tr('vaultNeedPassword')); return; }
         if (whenOver || instrOver) return; // Save is disabled; belt and braces.
         setBusy(true);
+        const hadPending = isEdit && editingOriginal.pending;
+        const guideChanged = isEdit && (whenClean !== editingOriginal.when || instrClean !== editingOriginal.instr || rememberMe !== editingOriginal.remember);
+        const rememberValue = rememberMe === 'yes' ? true : rememberMe === 'no' ? false : null;
+        const needsWas = isEdit && editingNeedsPw;
+        const gavePassword = Boolean(password);
         try {
           const payload = isEdit
-            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), whenToUse: whenClean, instructions: instrClean, ...(password ? { password } : {}) }
-            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), whenToUse: whenClean, instructions: instrClean };
+            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), whenToUse: whenClean, instructions: instrClean, rememberMe: rememberValue, ...(password ? { password } : {}) }
+            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), whenToUse: whenClean, instructions: instrClean, rememberMe: rememberValue };
           await post(payload);
           setPassword('');
           closeDialog();
           await load();
-          say('ok', tr('vaultSaved'));
+          if (hadPending && guideChanged) say('ok', tr('vaultSavedDiscarded'));
+          else if (needsWas && gavePassword) say('ok', tr('vaultSavedReady'));
+          else if (needsWas) say('ok', tr('vaultSavedStillNeeds'));
+          else say('ok', tr('vaultSaved'));
         } catch (error) {
           // Keep the dialog open (nothing typed is lost) and say so inside it: a notice behind the overlay would not be seen.
           setPassword('');
@@ -841,6 +1032,89 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       };
+      const copyExport = () => {
+        const text = exportData && exportData.text;
+        if (!text) return;
+        const done = () => {
+          setCopied(true);
+          setExportNotice({ kind: 'ok', text: tr('vaultExportCopied') });
+          if (copyTimer.current) clearTimeout(copyTimer.current);
+          copyTimer.current = setTimeout(() => setCopied(false), 2000);
+        };
+        const fail = () => setExportNotice({ kind: 'error', text: tr('vaultExportCopyFailed') });
+        try {
+          const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+          if (clip && typeof clip.writeText === 'function') { Promise.resolve(clip.writeText(text)).then(done, fail); } else { fail(); }
+        } catch { fail(); }
+      };
+      const saveExport = () => {
+        if (!exportData) return;
+        let url = null;
+        try {
+          const blob = new Blob([exportData.text], { type: 'application/json' });
+          url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = exportData.fileName; a.style.display = 'none';
+          document.body.appendChild(a); a.click(); a.remove();
+          setExportNotice({ kind: 'ok', text: tr('vaultExportSaved').replace('{f}', exportData.fileName) });
+        } catch { setExportNotice({ kind: 'error', text: tr('vaultExportSaveFailed') }); }
+        finally { if (url) setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, 1500); }
+      };
+      const onImportChange = (value) => { setImportText(value); setImportPreview(null); setImportError(''); setImportReady(false); };
+      const onImportFile = (event) => {
+        const input = event && event.target;
+        const file = input && input.files && input.files[0];
+        if (!file) return;
+        setImportFile(file.name);
+        if (file.size > VAULT_IMPORT_FILE_MAX) {
+          setImportText(''); setImportPreview(null); setImportReady(false); setImportError(tr('vaultImportTooBig'));
+          try { input.value = ''; } catch { /* fine */ }
+          return;
+        }
+        try {
+          const reader = new FileReader();
+          reader.onload = () => { importNow.current = true; setImportPreview(null); setImportError(''); setImportText(String(reader.result || '')); };
+          reader.onerror = () => { setImportPreview(null); setImportError(tr('vaultImportTooBig')); };
+          reader.readAsText(file);
+        } catch { setImportError(tr('vaultImportTooBig')); }
+        try { input.value = ''; } catch { /* fine */ }
+      };
+      const addImported = async () => {
+        if (!importPreview || !importPreview.guide || importBusy) return;
+        setImportBusy(true);
+        setImportError('');
+        try {
+          await post({ action: 'import', guide: importPreview.guide });
+          setSheet(null);
+          resetImport();
+          await load();
+          say('ok', tr('vaultImported'));
+        } catch {
+          setImportError(tr('vaultImportAddFailed'));
+        } finally {
+          setImportBusy(false);
+        }
+      };
+      const decideApproval = async (approve) => {
+        if (!approval || approvalBusy) return;
+        setApprovalBusy(true);
+        const labelNow = approval.label || approval.site || '';
+        const id = approval.id;
+        try {
+          await post(approve ? { action: 'approve-guide', id } : { action: 'reject-guide', id });
+          setApprovalId(null);
+          await load();
+          if (approve) say('ok', tr('vaultApproved').replace('{l}', labelNow));
+          else say('info', tr('vaultRejected').replace('{l}', labelNow));
+        } catch (error) {
+          const message = String((error && error.message) || error);
+          setApprovalId(null);
+          await load();
+          say('error', /expire/i.test(message) ? tr('vaultProposalExpired') : /no longer|not exist/i.test(message) ? tr('vaultProposalGone') : tr('vaultDecideFailed'));
+        } finally {
+          setApprovalBusy(false);
+        }
+      };
       // ---- presentation helpers (never touch a password: entries carry none) ----
       const hostOf = (value) => String(value || '').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[/?#].*$/, '').replace(/^www\./i, '').replace(/^\*\./, '').replace(/:\d+$/, '');
       const initialOf = (entry) => { const name = String(entry.label || '').trim() || hostOf(entry.site) || '?'; return name.charAt(0).toUpperCase(); };
@@ -859,6 +1133,11 @@ window.__ModuleLoader__.load({
       const eyeIcon = (open) => open ? svg(16, h('path', { d: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z' }), h('circle', { cx: 12, cy: 12, r: 3 })) : svg(16, h('path', { d: 'M3 3l18 18' }), h('path', { d: 'M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a16.6 16.6 0 0 1-3 3.6M6.4 7.3C4.1 8.9 2.5 12 2.5 12s3.5 6 9.5 6c1.5 0 2.9-.4 4.1-.9' }), h('path', { d: 'M9.9 9.9a3 3 0 0 0 4.2 4.2' }));
       const checkIcon = () => svg(15, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M8 12.4l2.7 2.7 5.3-5.6' }));
       const warnIcon = () => svg(15, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 7.5v5.2M12 16.2v.3' }));
+      const infoIcon = () => svg(15, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 11v5.2M12 7.6v.3' }));
+      const shareIcon = () => svg(18, h('path', { d: 'M12 15V4M7.5 8.5L12 4l4.5 4.5' }), h('path', { d: 'M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5' }));
+      const importIcon = () => svg(14, h('path', { d: 'M12 4v11M7.5 10.5L12 15l4.5-4.5' }), h('path', { d: 'M5 19h14' }));
+      const downloadIcon = () => svg(15, h('path', { d: 'M12 4v11M7.5 10.5L12 15l4.5-4.5' }), h('path', { d: 'M5 19h14' }));
+      const copyIcon = () => svg(15, h('rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }), h('path', { d: 'M5 15V6a2 2 0 0 0 2-2h9' }));
       const dotMask = '••••••••';
       // ---- the entry card ----
       const cardFor = (entry) => {
@@ -867,6 +1146,10 @@ window.__ModuleLoader__.load({
         const when = whenOf(entry);
         const guide = guideOf(entry);
         const guideOpen = guideOpenId === entry.id;
+        const pending = pendingOf(entry.id);
+        const needsPw = entry.hasPassword === false;
+        const agentBy = entry.agentGuide === true && Boolean(guide);
+        const title = entry.label || host;
         return h('article', { key: entry.id, className: 'v-card', 'data-arya-vault-row': entry.id },
           h('div', { className: 'v-card-top' },
             h('span', { className: 'v-avatar', 'aria-hidden': 'true', style: { background: avatarColor(entry) } }, initialOf(entry)),
@@ -875,19 +1158,37 @@ window.__ModuleLoader__.load({
               h('div', { className: 'v-card-host', title: entry.site || '' }, host),
               when ? h('div', { className: 'v-card-when', 'data-arya-vault-when': 'true', title: when }, when) : null),
             date ? h('span', { className: 'v-card-date', 'data-arya-vault-date': 'true', title: entry.updatedAt || entry.createdAt || '' }, tr('vaultUpdated') + ' ' + date) : null),
+          pending ? h('div', { className: 'v-pending-strip', 'data-arya-vault-pending': 'true', 'data-arya-vault-entry': entry.id },
+            infoIcon(), h('span', { className: 'v-grow' }, tr('vaultPendingStrip')),
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'review-pending', 'data-arya-vault-id': entry.id, 'aria-label': tr('vaultReviewAria') + ' ' + title, onClick: () => openApproval(pending) }, tr('vaultReview'))) : null,
           h('dl', { className: 'v-rows' },
             h('div', { className: 'v-row' }, h('dt', null, tr('vaultUsername')), h('dd', { 'data-arya-vault-username': 'true' }, entry.username || '—',
-              guide ? h('button', { type: 'button', className: 'v-chip', 'data-arya-vault-guide-chip': 'true', 'aria-expanded': guideOpen ? 'true' : 'false', 'aria-controls': 'arya-vault-guide-' + entry.id, title: tr('vaultGuideChipTitle'), onClick: () => setGuideOpenId(guideOpen ? null : entry.id) }, tr('vaultGuideChip')) : null)),
+              guide ? h('button', { type: 'button', className: 'v-chip', 'data-arya-vault-guide-chip': 'true', 'aria-expanded': guideOpen ? 'true' : 'false', 'aria-controls': 'arya-vault-guide-' + entry.id, title: tr('vaultGuideChipTitle'), onClick: () => setGuideOpenId(guideOpen ? null : entry.id) }, tr('vaultGuideChip')) : null,
+              agentBy ? h('span', { className: 'v-agentby', 'data-arya-vault-guide-by': 'agent' }, tr('vaultAgentWritten')) : null,
+              entry.rememberMe === true || entry.rememberMe === false ? h('span', { className: 'v-agentby v-remmark', 'data-arya-vault-remember-mark': entry.rememberMe === true ? 'yes' : 'no', title: tr('vaultRememberLabel') }, entry.rememberMe === true ? tr('vaultRememberMarkYes') : tr('vaultRememberMarkNo')) : null)),
             h('div', { className: 'v-row' }, h('dt', null, tr('vaultPassword')), h('dd', null,
-              h('span', { className: 'v-mask', 'data-arya-vault-mask': 'true', 'aria-label': tr('vaultHiddenAria'), title: tr('vaultHiddenAria') }, dotMask, h('span', { className: 'v-mask-note' }, tr('vaultHidden')))))), 
-          guideOpen ? h('div', { className: 'v-guide', id: 'arya-vault-guide-' + entry.id, 'data-arya-vault-guide': 'true', role: 'region', 'aria-label': tr('vaultGuideHead') }, h('div', { className: 'v-guide-head' }, tr('vaultGuideHead')), guide) : null,
+              needsPw
+                ? h('span', { className: 'v-needpw' },
+                  h('span', { className: 'v-chip v-chip-warn', 'data-arya-vault-needs-password': 'true' }, tr('vaultNeedPasswordPill')),
+                  h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'set-password', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultSetPasswordAria') + ' ' + title, onClick: () => openEdit(entry, true) }, tr('vaultSetPassword')))
+                : h('span', { className: 'v-mask', 'data-arya-vault-mask': 'true', 'aria-label': tr('vaultHiddenAria'), title: tr('vaultHiddenAria') }, dotMask, h('span', { className: 'v-mask-note' }, tr('vaultHidden')))))),
+          needsPw ? h('p', { className: 'v-needpw-hint', 'data-arya-vault-needs-password-hint': 'true' }, tr('vaultNeedPasswordHint')) : null,
+          guideOpen ? h('div', { className: 'v-guide', id: 'arya-vault-guide-' + entry.id, 'data-arya-vault-guide': 'true', role: 'region', 'aria-label': tr('vaultGuideHead') },
+            pending ? h('div', { className: 'v-guide-top' }, h('span', { className: 'v-grow' }, tr('vaultGuidePendingLine')),
+              h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'review-pending', 'data-arya-vault-id': entry.id, 'aria-label': tr('vaultReviewAria') + ' ' + title, onClick: () => openApproval(pending) }, tr('vaultReview'))) : null,
+            h('div', { className: 'v-guide-bar' },
+              h('span', { className: 'v-guide-head v-grow' }, tr('vaultGuideHead')),
+              agentBy ? h('span', { className: 'v-guide-by', 'data-arya-vault-guide-by-agent': 'true' }, tr('vaultAgentWrittenLong')) : null),
+            agentBy ? h('div', { className: 'v-guide-note', 'data-arya-vault-agent-note': 'true' }, tr('vaultAgentWrittenNote')) : null,
+            guide) : null,
           h('div', { className: 'v-card-actions' },
-            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'edit', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultEdit') + ' ' + (entry.label || host), onClick: () => openEdit(entry) }, tr('vaultEdit')),
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'edit', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultEdit') + ' ' + title, onClick: () => openEdit(entry) }, tr('vaultEdit')),
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'export', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultExportAria') + ' ' + title, onClick: () => openExport(entry) }, tr('vaultExport')),
             confirmId === entry.id
               ? h(React.Fragment, null,
                 h('button', { type: 'button', className: 'v-btn v-btn-danger v-btn-sm', 'data-arya-vault-action': 'confirm-delete', 'data-arya-vault-id': entry.id, disabled: busy, onClick: () => remove(entry.id) }, tr('vaultConfirmDelete')),
                 h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'cancel-delete', 'data-arya-vault-id': entry.id, disabled: busy, onClick: () => setConfirmId(null) }, tr('vaultCancel')))
-              : h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'delete', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultDelete') + ' ' + (entry.label || host), onClick: () => { setConfirmId(entry.id); setNotice(null); } }, tr('vaultDelete'))));
+              : h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'delete', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultDelete') + ' ' + title, onClick: () => { setConfirmId(entry.id); setNotice(null); } }, tr('vaultDelete'))));
       };
       // ---- one labelled field of the dialog (input, or textarea with area:true) ----
       const field = (name, text, value, setter, extra) => {
@@ -912,7 +1213,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'v-pw-wrap' }, control,
               h('button', { type: 'button', className: 'v-eye', 'data-arya-vault-action': 'toggle-password', 'aria-label': tr(showPassword ? 'vaultHidePassword' : 'vaultShowPassword'), 'aria-pressed': showPassword ? 'true' : 'false', title: tr(showPassword ? 'vaultHidePassword' : 'vaultShowPassword'), onClick: () => setShowPassword((v) => !v) }, eyeIcon(showPassword)))
             : control,
-          options.hint ? h('span', { className: 'v-hint' }, options.hint) : null,
+          (options.hintOverride || options.hint) ? h('span', { className: 'v-hint' }, options.hintOverride || options.hint) : null,
           options.extra || null);
       };
       const dialog = !dialogOpen ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) closeDialog(); } },
@@ -929,11 +1230,12 @@ window.__ModuleLoader__.load({
                 field('label', tr('vaultLabel'), label, setLabel, { placeholder: '' }),
                 field('site', tr('vaultSite'), site, setSite, { placeholder: 'example.com', hint: tr('vaultSiteHint') }),
                 field('username', tr('vaultUsername'), username, setUsername, { placeholder: '' }),
-                field('password', tr('vaultPassword'), password, setPassword, { type: showPassword ? 'text' : 'password', eye: true, hint: isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint') })),
+                field('password', tr('vaultPassword'), password, setPassword, { type: showPassword ? 'text' : 'password', eye: true, placeholder: isEdit && editingNeedsPw ? tr('vaultPasswordNotSetPh') : '', hintOverride: isEdit && editingNeedsPw ? tr('vaultPasswordNeedsHint') : '', hint: isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint') })),
               h('div', { className: 'v-col v-agent', 'data-arya-vault-col': 'agent' },
                 h('div', { className: 'v-agent-head' },
                   h('span', { className: 'v-agent-title' }, tr('vaultAgentTitle')),
-                  h('span', { className: 'v-agent-sub' }, tr('vaultAgentSub'))),
+                  h('span', { className: 'v-agent-sub' }, tr('vaultAgentSub')),
+                  isEdit && editingAgent ? h('span', { className: 'v-agent-sub', 'data-arya-vault-agent-caption': 'true' }, tr('vaultAgentCaption')) : null),
                 field('whenToUse', tr('vaultWhenToUse'), whenToUse, setWhenToUse, {
                   placeholder: tr('vaultWhenToUsePh'), hint: tr('vaultWhenToUseHint'),
                   extra: whenOver || whenNear ? h('span', { className: 'v-counter' + (whenOver ? ' v-over' : ''), 'data-arya-vault-counter': 'whenToUse', role: whenOver ? 'alert' : undefined }, whenCounterText) : null,
@@ -941,13 +1243,131 @@ window.__ModuleLoader__.load({
                 field('instructions', tr('vaultInstructions'), instructions, setInstructions, {
                   area: true, placeholder: tr('vaultInstructionsPh'), hint: tr('vaultInstructionsHint'),
                   extra: instrOver || instrNear ? h('span', { className: 'v-counter' + (instrOver ? ' v-over' : ''), 'data-arya-vault-counter': 'instructions', role: instrOver ? 'alert' : undefined }, instrCounterText) : null,
-                }))),
+                }),
+                h('div', { className: 'v-field', 'data-arya-vault-field': 'rememberMe' },
+                  h('span', { className: 'v-label', id: 'arya-vault-f-remember-label' }, tr('vaultRememberLabel')),
+                  h('div', { className: 'v-radio-group', role: 'radiogroup', 'aria-labelledby': 'arya-vault-f-remember-label', 'aria-describedby': 'arya-vault-f-remember-help', 'data-arya-vault-remember': rememberMe === '' ? 'unset' : rememberMe },
+                    [['', 'vaultRememberUnset'], ['yes', 'vaultRememberYes'], ['no', 'vaultRememberNo']].map(([value, key]) => h('label', { key: value || 'unset', className: 'v-radio', htmlFor: 'arya-vault-f-remember-' + (value || 'unset') },
+                      h('input', { type: 'radio', id: 'arya-vault-f-remember-' + (value || 'unset'), name: 'arya-vault-f-remember', value: value || 'unset', 'data-arya-vault-input': 'rememberMe', checked: rememberMe === value, disabled: busy, onChange: () => setRememberMe(value) }),
+                      h('span', null, tr(key))))),
+                  h('span', { className: 'v-hint', id: 'arya-vault-f-remember-help' }, tr('vaultRememberHelp'))))),
             dialogError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-dialog-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, dialogError)) : null,
             h('div', { className: 'v-dialog-actions' },
               busy ? h('span', { className: 'v-busy', role: 'status', 'aria-live': 'polite' }, tr('vaultBusy')) : null,
               h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'cancel', disabled: busy, onClick: closeDialog }, tr('vaultCancel')),
               h('button', { type: 'submit', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'save', disabled: saveBlocked, 'aria-busy': busy ? 'true' : 'false' }, isEdit ? tr('vaultSave') : tr('vaultSaveAdd'))))));
-      const noticeBar = notice ? h('div', { className: 'v-notice v-notice-' + notice.kind, role: notice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-message': 'true', 'data-arya-vault-notice': notice.kind }, notice.kind === 'ok' ? checkIcon() : warnIcon(), h('span', { className: 'v-grow' }, notice.text)) : null;
+      const noticeBar = notice ? h('div', { className: 'v-notice v-notice-' + notice.kind, role: notice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-message': 'true', 'data-arya-vault-notice': notice.kind }, notice.kind === 'ok' ? checkIcon() : notice.kind === 'info' ? infoIcon() : warnIcon(), h('span', { className: 'v-grow' }, notice.text)) : null;
+      // ---- the preview rows shared by the export and import sheets ----
+      const rememberText = (value) => value === true ? tr('vaultRememberYes') : value === false ? tr('vaultRememberNo') : tr('vaultRememberUnset');
+      const previewRows = (guide, scrollAria, scrollClass, hook) => h('dl', { className: 'v-preview v-rows', ['data-arya-vault-' + hook]: 'true' },
+        h('div', { className: 'v-row' }, h('dt', null, tr('vaultLabel')), h('dd', null, guide.label || h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
+        h('div', { className: 'v-row' }, h('dt', null, tr('vaultSite')), h('dd', null, guide.site || h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
+        h('div', { className: 'v-row' }, h('dt', null, tr('vaultUsername')), h('dd', null, guide.username || h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
+        h('div', { className: 'v-row' }, h('dt', null, tr('vaultWhenToUse')), h('dd', null, guide.whenToUse ? guide.whenToUse : h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
+        h('div', { className: 'v-row' }, h('dt', null, tr('vaultInstructions')), h('dd', null,
+          guide.instructions ? h('div', { className: 'v-preview-scroll ' + scrollClass, tabIndex: 0, role: 'region', 'aria-label': scrollAria }, guide.instructions) : h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
+        h('div', { className: 'v-row' }, h('dt', null, tr('vaultRememberMe')), h('dd', null, h('span', { 'data-arya-vault-remember': guide.rememberMe === true ? 'true' : guide.rememberMe === false ? 'false' : 'null' }, rememberText(guide.rememberMe)))));
+      // ---- 2.3.0: export sheet ----
+      const exportEntry = exportData && exportData.entry ? exportData.entry : (entries.find((e) => e.id === exportId) || null);
+      const exportPending = exportEntry ? pendingOf(exportEntry.id) : null;
+      const exportSheet = sheet !== 'export' ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget) closeSheet(); } },
+        h('div', { className: 'v-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-export-title', 'data-arya-vault-export': 'true' },
+          h('div', { className: 'v-dialog-head' },
+            h('span', { className: 'v-head-icon' }, shareIcon()),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('h4', { className: 'v-dialog-title', id: 'arya-vault-export-title' }, tr('vaultExportTitle')),
+              h('p', { className: 'v-dialog-sub' }, tr('vaultExportSub'))),
+            h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close-sheet', 'aria-label': tr('vaultClose'), title: tr('vaultClose'), onClick: closeSheet }, '×')),
+          h('div', { className: 'v-sheet-body' },
+            h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultExportSecure'))),
+            exportError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-export-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, exportError)) : null,
+            !exportData && !exportError ? h('div', { className: 'v-loading', 'data-arya-vault-export-loading': 'true' }, h('div', { className: 'v-skel', style: { height: '120px' } })) : null,
+            exportData ? h(React.Fragment, null,
+              h('p', { className: 'v-sheet-sec' }, tr('vaultExportWhat')),
+              exportEntry && exportEntry.agentGuide === true && guideOf(exportEntry) ? h('p', { className: 'v-guide-note', 'data-arya-vault-export-agent': 'true' }, tr('vaultExportAgentNote')) : null,
+              exportPending ? h('p', { className: 'v-guide-note', 'data-arya-vault-export-pending': 'true' }, tr('vaultExportPendingNote')) : null,
+              previewRows(exportData.guide, tr('vaultExportInstrAria'), 'v-preview-tall', 'export-preview'),
+              exportData.guide.whenToUse || exportData.guide.instructions ? null : h('div', { className: 'v-empty-notes', 'data-arya-vault-export-nonotes': 'true' },
+                h('p', { className: 'v-guide-note' }, tr('vaultExportNoNotes')),
+                h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'edit-from-export', onClick: () => { const target = exportEntry || entries.find((e) => e.id === exportId); closeSheet(); if (target) openEdit(target); } }, tr('vaultExportEditLogin'))),
+              exportNotice ? h('div', { className: 'v-notice v-notice-' + exportNotice.kind, role: exportNotice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-export-notice': exportNotice.kind }, exportNotice.kind === 'error' ? warnIcon() : checkIcon(), h('span', { className: 'v-grow' }, exportNotice.text)) : null
+            ) : null),
+          h('div', { className: 'v-sheet-foot' },
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-foot-close', 'data-arya-vault-action': 'close-sheet', onClick: closeSheet }, tr('vaultCloseSheet')),
+            h('span', { className: 'v-grow' }),
+            h('button', { type: 'button', className: 'v-btn v-foot-save', 'data-arya-vault-action': 'save-guide', disabled: !exportData, onClick: saveExport }, downloadIcon(), tr('vaultExportSave')),
+            h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', ref: copyButton, 'data-arya-vault-action': 'copy-guide', disabled: !exportData, onClick: copyExport }, copied ? checkIcon() : copyIcon(), copied ? tr('vaultExportCopiedBtn') : tr('vaultExportCopy')))));
+      // ---- 2.3.0: import sheet ----
+      const importGuide = importPreview ? importPreview.guide : null;
+      const importSheet = sheet !== 'import' ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget && !importBusy) closeSheet(); } },
+        h('div', { className: 'v-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-import-title', 'data-arya-vault-import': 'true' },
+          h('div', { className: 'v-dialog-head' },
+            h('span', { className: 'v-head-icon' }, importIcon()),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('h4', { className: 'v-dialog-title', id: 'arya-vault-import-title' }, tr('vaultImportTitle')),
+              h('p', { className: 'v-dialog-sub' }, tr('vaultImportSub'))),
+            h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close-sheet', 'aria-label': tr('vaultClose'), title: tr('vaultClose'), disabled: importBusy, onClick: closeSheet }, '×')),
+          h('div', { className: 'v-sheet-body' },
+            h('div', { className: 'v-field' },
+              h('label', { className: 'v-label', htmlFor: 'arya-vault-import-text' }, tr('vaultImportInputLabel')),
+              h('textarea', { ref: importBox, id: 'arya-vault-import-text', className: 'v-input v-textarea', rows: 6, 'data-arya-vault-input': 'import-text', 'aria-label': tr('vaultImportInputLabel'), placeholder: tr('vaultImportPlaceholder'), value: importText, disabled: importBusy, autoComplete: 'off', spellCheck: false,
+                onChange: (event) => onImportChange(event.target.value),
+                onKeyDown: (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && importGuide && !importBusy) { event.preventDefault(); addImported(); } } })),
+            h('div', { className: 'v-import-row' },
+              h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'choose-file', disabled: importBusy, onClick: () => { try { if (fileInput.current) fileInput.current.click(); } catch { /* not mounted */ } } }, importFile ? tr('vaultImportChooseAnother') : tr('vaultImportChoose')),
+              importFile ? h('span', { className: 'v-import-file', 'data-arya-vault-import-file': 'true' }, tr('vaultImportFile').replace('{f}', importFile)) : null,
+              h('input', { ref: fileInput, type: 'file', accept: '.json,.aryaguide,.aryaguide.json,application/json', style: { display: 'none' }, tabIndex: -1, 'data-arya-vault-file': 'true', onChange: onImportFile })),
+            importError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-import-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, importError)) : null,
+            h('span', { role: 'status', 'aria-live': 'polite', className: 'v-sr', 'data-arya-vault-import-live': 'true' }, importReady ? tr('vaultImportReady') : ''),
+            importGuide ? h(React.Fragment, null,
+              h('hr', { className: 'v-hairline' }),
+              importPreview.labelClash ? h('p', { className: 'v-import-clash', 'data-arya-vault-import-clash': 'true' }, tr('vaultImportClash').replace('{l}', importGuide.label)) : null,
+              h('p', { className: 'v-sheet-sec' }, tr('vaultImportWillAdd')),
+              previewRows(importGuide, tr('vaultImportInstrAria'), 'v-preview-short', 'import-preview'),
+              h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultImportNoPassword')))) : null),
+          h('div', { className: 'v-sheet-foot' },
+            importGuide ? h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'use-different-guide', disabled: importBusy, onClick: () => { onImportChange(''); setImportFile(''); try { if (importBox.current) importBox.current.focus(); } catch { /* not mounted */ } } }, tr('vaultImportDifferent')) : null,
+            h('span', { className: 'v-grow' }),
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-foot-close', 'data-arya-vault-action': 'close-sheet', disabled: importBusy, onClick: closeSheet }, tr('vaultCancel')),
+            importGuide ? h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', 'data-arya-vault-action': 'add-import-login', disabled: importBusy, 'aria-busy': importBusy ? 'true' : 'false', onClick: addImported }, importBusy ? tr('vaultImportAdding') : tr('vaultImportAdd')) : null)));
+      // ---- 2.3.0: the approval prompt (the only place a proposed update lands) ----
+      const approvalSheet = !approval ? null : (() => {
+        const changedSet = new Set(approval.changed || []);
+        const fields = [
+          { key: 'whenToUse', title: tr('vaultWhenToUse'), now: approval.current.whenToUse || '', next: approval.proposed.whenToUse || '' },
+          { key: 'instructions', title: tr('vaultInstructions'), now: approval.current.instructions || '', next: approval.proposed.instructions || '' },
+          { key: 'rememberMe', title: tr('vaultRememberMe'), now: approval.current.rememberMe === null || approval.current.rememberMe === undefined ? '' : rememberText(approval.current.rememberMe), next: approval.proposed.rememberMe === null || approval.proposed.rememberMe === undefined ? '' : rememberText(approval.proposed.rememberMe) },
+        ];
+        const identity = (approval.label || approval.site || '') + (approval.site ? ' · ' + approval.site : '');
+        return h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true' },
+          h('div', { className: 'v-dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-approve-title', 'data-arya-vault-approval': 'true' },
+            h('div', { className: 'v-dialog-head' },
+              h('span', { className: 'v-head-icon' }, infoIcon()),
+              h('div', { style: { flex: 1, minWidth: 0 } },
+                h('h4', { className: 'v-dialog-title', id: 'arya-vault-approve-title' }, tr('vaultApproveTitle')),
+                h('p', { className: 'v-dialog-sub', 'data-arya-vault-approval-who': 'true' }, identity)),
+              h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close-sheet', 'aria-label': tr('vaultClose'), title: tr('vaultClose'), disabled: approvalBusy, onClick: () => setApprovalId(null) }, '×')),
+            h('p', { className: 'v-approve-intro' }, tr('vaultApproveIntro')),
+            h('div', { className: 'v-sheet-body' },
+              ...fields.map((f) => {
+                const changed = changedSet.has(f.key);
+                const nowBlock = h('div', null, h('span', { className: 'v-approve-label' }, tr('vaultNow')),
+                  h('div', { className: 'v-approve-now', tabIndex: 0, role: 'region', 'aria-label': tr('vaultNow') + ': ' + f.title, 'data-arya-vault-now': f.key },
+                    f.now ? f.now : h('span', { className: 'v-muted' }, tr('vaultNotSet'))));
+                const newBlock = h('div', null, h('span', { className: 'v-approve-label' }, tr('vaultProposedByAgent')),
+                  h('div', { className: 'v-approve-new', tabIndex: 0, role: 'region', 'aria-label': tr('vaultProposedByAgent') + ': ' + f.title, 'data-arya-vault-proposed': f.key },
+                    f.next ? f.next : h('span', { className: 'v-muted' }, tr('vaultWillClear'))));
+                return h('section', { key: f.key, className: 'v-approve-field', 'data-arya-vault-approval-field': f.key },
+                  h('div', { className: 'v-approve-head' }, h('span', null, f.title), changed ? null : h('span', { className: 'v-nochange' }, tr('vaultNoChange'))),
+                  changed ? h('div', { className: 'v-approve-cols' }, nowBlock, newBlock) : nowBlock);
+              })),
+            h('div', { className: 'v-approve-actions' },
+              h('button', { type: 'button', className: 'v-btn', ref: rejectButton, 'data-arya-vault-action': 'reject-update', disabled: approvalBusy, onClick: () => decideApproval(false) }, tr('vaultReject')),
+              h('div', { className: 'v-right' },
+                h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'approve-update', disabled: approvalBusy, 'aria-busy': approvalBusy ? 'true' : 'false', onClick: () => decideApproval(true) }, approvalBusy ? tr('vaultApproving') : tr('vaultApprove')))),
+            h('p', { className: 'v-approve-foot' }, tr('vaultApproveFoot'))));
+      })();
+      const pendingCount = pendingGuides.length;
       const body = !loaded && !loadError ? h('div', { className: 'v-loading', 'data-arya-vault-loading': 'true' }, h('div', { className: 'v-skel' }), h('div', { className: 'v-skel', style: { height: '64px' } }), h('span', { className: 'v-loading-text' }, tr('vaultLoading')))
         : loadError ? h('div', { className: 'v-empty', 'data-arya-vault-error': 'true' },
             h('span', { className: 'v-empty-art', 'aria-hidden': 'true' }, warnIcon()),
@@ -957,7 +1377,9 @@ window.__ModuleLoader__.load({
             h('span', { className: 'v-empty-art', 'aria-hidden': 'true' }, shieldIcon(24)),
             h('p', { className: 'v-empty-title' }, tr('vaultEmptyTitle')),
             h('p', { className: 'v-empty-text' }, tr('vaultEmpty')),
-            h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'add', 'data-arya-vault-add': 'empty', onClick: openAdd }, plusIcon(), tr('vaultEmptyCta')))
+            h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'add', 'data-arya-vault-add': 'empty', onClick: openAdd }, plusIcon(), tr('vaultEmptyCta')),
+            h('p', { className: 'v-empty-extra' }, tr('vaultEmptyImportHint')),
+            h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'import', 'data-arya-vault-add': 'empty-import', onClick: openImport }, importIcon(), tr('vaultImportEmptyCta')))
         : visible.length === 0 ? h('div', { className: 'v-empty', 'data-arya-vault-nomatch': 'true' },
             h('span', { className: 'v-empty-art', 'aria-hidden': 'true' }, searchIcon()),
             h('p', { className: 'v-empty-title' }, tr('vaultNoMatch').replace('{q}', query.trim())),
@@ -969,15 +1391,17 @@ window.__ModuleLoader__.load({
           h('span', { className: 'v-head-icon', 'aria-hidden': 'true' }, lockIcon()),
           h('div', { className: 'v-head-text' },
             h('h3', { className: 'v-title' }, tr('vaultTitle')),
-            h('div', { className: 'v-count', 'data-arya-vault-count': 'true' }, tr('vaultCount').replace('{n}', String(entries.length)))),
+            h('div', { className: 'v-count', 'data-arya-vault-count': 'true' },
+              tr('vaultCount').replace('{n}', String(entries.length)) + (pendingCount > 0 ? ' · ' + tr('vaultWaitingCount').replace('{m}', String(pendingCount)) : ''))),
           h('div', { className: 'v-tools' },
             entries.length > 0 || query ? h('div', { className: 'v-search' }, searchIcon(),
               h('input', { type: 'search', className: 'v-input', 'data-arya-vault-search': 'true', value: query, placeholder: tr('vaultSearchPlaceholder'), 'aria-label': tr('vaultSearch'), onChange: (event) => setQuery(event.target.value) })) : null,
+            h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'import', 'data-arya-vault-import-open': 'header', disabled: busy, onClick: openImport }, importIcon(), tr('vaultImport')),
             h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'add', 'data-arya-vault-add': 'header', disabled: busy, onClick: openAdd }, plusIcon(), tr('vaultAdd')))),
         h('p', { className: 'v-intro' }, tr('vaultIntro')),
         noticeBar,
         body,
-        dialog);
+        dialog, exportSheet, importSheet, approvalSheet);
     }
     function useShell(props, model) {
       // The reserved hooks compartment arrives bound as useCard (ui-slots
@@ -1083,7 +1507,6 @@ window.__ModuleLoader__.load({
           tab === 'indicator' ? h('div', { role: 'tabpanel', 'data-arya-indicator-settings': true },
             card('indicator', 'cardIndicator', [
               switchRow('indicatorEnabled', 'indicator', 'indicatorHint', { art: arts.indicator(model.field('indicatorEnabled').text === 'true', model.field('indicatorPosition').text === 'bottom') }),
-              switchRow('cursorIndicatorEnabled', 'cursorIndicator', 'cursorIndicatorHint', { art: arts.cursor(model.field('cursorIndicatorEnabled').text === 'true') }),
               switchRow('remoteIndicatorVisible', 'remoteVisible', 'remoteVisibleHint', { icon: P.IconShareOutlineRegular }),
               iconCardsRow('indicatorPosition', 'position', null, [{ value: 'top', glyph: '↑', label: tr('top') }, { value: 'bottom', glyph: '↓', label: tr('bottom') }]),
               numRow('indicatorIdleMs'),
@@ -1113,6 +1536,7 @@ window.__ModuleLoader__.load({
           tab === 'browser' ? h('div', { role: 'tabpanel', 'data-arya-browser-settings': true },
             card('launch', 'cardLaunch', [
               switchRow('browserHeaded', 'browserHeaded', 'browserHeadedHint', { art: arts.cursor(model.field('browserHeaded').text === 'true') }),
+              switchRow('browserRememberSessions', 'browserRememberSessions', 'browserRememberSessionsHint', { icon: P.IconGlobeOutlineRegular }),
               h(ExecutableField, { name: 'browserExecutablePath', model, shell, picker, browsers, idp: idPrefix }),
               h(FolderField, { name: 'browserProfile', model, shell, picker, idp: idPrefix }),
               valueRow('browserSession'),

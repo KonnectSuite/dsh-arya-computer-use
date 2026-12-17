@@ -68,7 +68,7 @@ ghost cursor, and a global **Esc** stops it.
 
 ![A card's Agent guide opened: the sign-in steps the agent follows](docs/vault/vault-02-guide.png)
 
-A walkthrough with screenshots is in [docs/vault.md](docs/vault.md).
+A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a login with another person, the agent's own proposed notes and their approval, and the per-login Remember me setting are covered in [docs/share-login.md](docs/share-login.md).
 
 ## Requirements
 
@@ -128,7 +128,7 @@ into a profile.
 A per-Windows-user store of website sign-ins the agent may use, so it can log in to a site that
 needs an account instead of asking you for the password or stopping at the login page.
 
-A walkthrough with screenshots is in [docs/vault.md](docs/vault.md).
+A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a login with another person, the agent's own proposed notes and their approval, and the per-login Remember me setting are covered in [docs/share-login.md](docs/share-login.md).
 
 **Managing entries.** Open **Settings -> Plugins -> Computer Use -> Password vault**. The tab is a
 card grid: a header with a lock icon, the count ("N saved sign-ins"), a search box (name, site or

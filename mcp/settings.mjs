@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // the verbatim panel.
   progressOverlayEnabled: true, progressOverlayMode: 'summary',
   progressOverlayOpacity: 60, progressOverlayWidth: 360, progressOverlayHeight: 240, progressOverlayPosition: 'top-right', progressOverlayX: 80, progressOverlayY: 80, progressOverlayLocked: true, progressLockShortcut: '', progressPreviewToken: 0,
-  indicatorEnabled: true, cursorIndicatorEnabled: true, remoteIndicatorVisible: true, indicatorText: 'Arya is controlling your computer', pointerLabel: 'Arya',
+  indicatorEnabled: true, remoteIndicatorVisible: true, indicatorText: 'Arya is controlling your computer', pointerLabel: 'Arya',
   indicatorPosition: 'top', indicatorIdleMs: 800, stopShortcut: '',
   resumeToken: 0, previewToken: 0,
   // Desktop lane: headedDefault becomes --headed on the agent-desktop MCP
@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // capture tools off unless the person turns them on.
   headedDefault: false, overlayDefault: true, driverLockEnabled: true, pixelTools: false,
   // Browser lane: agent-browser MCP server flags (mcp/policy-relay.mjs).
-  browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false,
+  browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false, browserRememberSessions: true,
   browserExecutablePath: '',
   browserAllowedDomains: '', browserIdleTimeout: '', browserNamespace: '', browserCaCert: '',
   browserUseSystemCa: false, browserDefaultTimeoutMs: 0, browserConfirmActions: '',
@@ -54,7 +54,10 @@ export function normalizeStopShortcut(value) {
 // and call ceilings went with it). A saved config that still carries them must
 // not keep the plugin from loading — they are dropped like any other stale
 // choice, and reported.
-export const LEGACY_SETTINGS_KEYS = Object.freeze(['toolPreset', 'browserToolFlags', 'screenshotDir', 'engineCallTimeoutMs', 'leaseRetryBaseMs']);
+// 2.3.0: the ghost cursor is gone (the agent's synthetic arrow could not follow
+// the actions of the default lane), so a saved `cursorIndicatorEnabled` is a
+// retired key like the 2.0.0 ones and is dropped with a report.
+export const LEGACY_SETTINGS_KEYS = Object.freeze(['toolPreset', 'browserToolFlags', 'screenshotDir', 'engineCallTimeoutMs', 'leaseRetryBaseMs', 'cursorIndicatorEnabled']);
 
 // A saved value this version does not offer (chosen in another version, or
 // edited by hand) must not keep the plugin from loading: DSH refuses the whole
@@ -63,7 +66,7 @@ export const LEGACY_SETTINGS_KEYS = Object.freeze(['toolPreset', 'browserToolFla
 // returned so it can be reported. Values typed on the settings page (shortcut,
 // text, numbers) stay strict, so a mistyped one is still refused when saved.
 const SETTING_CHOICES = { indicatorPosition: ['top', 'bottom'] };
-const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'cursorIndicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserUseSystemCa'];
+const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserRememberSessions', 'browserUseSystemCa'];
 SETTING_CHOICES.progressOverlayPosition = ['top-right','top-left','bottom-right','bottom-left','custom'];
 SETTING_CHOICES.progressOverlayMode = ['source','summary'];
 SETTING_CHOICES.browserTools = ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'];

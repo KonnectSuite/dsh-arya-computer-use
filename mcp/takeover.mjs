@@ -47,9 +47,10 @@ export function atomicJson(file, value) {
 // 2.1.0 overlay lifecycle: what the overlay should show for one activity lease.
 // 'held' is the turn/series lease; 'desktop' is true only while a desktop tool
 // call is actually in flight (the activity publisher keeps `pending` at the
-// number of running desktop calls). The indicator, the ghost cursor and the
-// progress panel follow 'desktop', so they end when the call returns, fails or
-// times out - not when the whole turn later ends.
+// number of running desktop calls). The indicator and the progress panel
+// follow 'desktop', so they end when the call returns, fails or times out -
+// not when the whole turn later ends. (2.3.0: the ghost cursor is removed; the
+// overlay draws the framed window, the banner and the progress panel only.)
 export function overlayState(activity, now = Date.now()) {
   const held = !!activity && activity.active === true && Number.isFinite(activity.expiresAt) && activity.expiresAt > now;
   const pending = held && Number.isFinite(Number(activity.pending)) ? Math.max(0, Number(activity.pending)) : 0;
@@ -88,19 +89,17 @@ export class TakeoverControl {
     atomicJson(this.stateFile, { paused: this.paused, active: this.active, seriesActive:this.seriesHeld,reason: reason ?? null,
       resumeToken: this.resumeToken,stoppedSeriesKey:this.stoppedSeriesKey,blockedSeries:Object.fromEntries(this.blockedSeries),pauseMessage: this.paused ? this.pauseMessage : null, updatedAt: new Date().toISOString() });
   }
-  // What the overlay should frame: the app window being driven, and where the
-  // harness acted (its ghost cursor). Written by the MCP adapter after each call.
+  // What the overlay should frame: the app window being driven. Written by the
+  // MCP adapter after each call. 2.3.0: the ghost cursor is gone - only the
+  // window rectangle travels now.
   readTarget() {
     let raw = null;
     try { raw = readJsonFile(this.targetFile); } catch { raw = null; }
-    const window = raw?.window, pointer = raw?.pointer;
+    const window = raw?.window;
     const rect = window && Number.isFinite(window.width) && Number.isFinite(window.height) && window.width > 0 && window.height > 0
       ? { left: Math.round(window.left), top: Math.round(window.top), width: Math.round(window.width), height: Math.round(window.height) }
       : null;
-    const point = pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y)
-      ? { x: Math.round(pointer.x), y: Math.round(pointer.y) }
-      : null;
-    return { target: rect, pointer: point };
+    return { target: rect };
   }
   async resumeOperation(clearScope=true){
     if(this.child)await this.command('resume');
@@ -145,11 +144,11 @@ export class TakeoverControl {
         this.persist();
       }
     }
-    const presentation=JSON.stringify([this.config.indicatorEnabled,this.config.cursorIndicatorEnabled,this.config.remoteIndicatorVisible,this.config.indicatorText,this.config.pointerLabel,this.config.indicatorPosition,this.config.indicatorIdleMs,this.config.stopShortcut]);
+    const presentation=JSON.stringify([this.config.indicatorEnabled,this.config.remoteIndicatorVisible,this.config.indicatorText,this.config.pointerLabel,this.config.indicatorPosition,this.config.indicatorIdleMs,this.config.stopShortcut]);
     if (this.available() && this.sentPresentation!==presentation) {
       await this.command(((this.seriesHeld&&this.seriesIndicator)||this.shown>0)&&!this.paused&&!this.blockedSeries.has(this.seriesKey)?'begin':'configure', this.config);
       this.sentPresentation=presentation;
-      this.sentShortcut = this.config.stopShortcut; this.sentCursorIndicator = this.config.cursorIndicatorEnabled;this.sentRemoteVisible=this.config.remoteIndicatorVisible;
+      this.sentShortcut = this.config.stopShortcut;this.sentRemoteVisible=this.config.remoteIndicatorVisible;
       // A new overlay host paints nothing until it is told where to look.
       this.sentTarget=null;
     }
@@ -181,7 +180,7 @@ export class TakeoverControl {
     if (this.paused) throw new Error(this.pauseMessage);
     if (this.closed) throw new Error('COMPUTER_USE_STOPPING');
     if (!quiet&&!this.disabledForTest&&(!this.seriesHeld||!this.seriesIndicator||!this.child)) {
-      try { await this.command('begin', this.config); this.sentShortcut = this.config.stopShortcut; this.sentCursorIndicator = this.config.cursorIndicatorEnabled;this.sentRemoteVisible=this.config.remoteIndicatorVisible; }
+      try { await this.command('begin', this.config); this.sentShortcut = this.config.stopShortcut;this.sentRemoteVisible=this.config.remoteIndicatorVisible; }
       catch (error) { this.fail(error); throw error; }
     }
     if (this.paused) throw new Error(this.pauseMessage);

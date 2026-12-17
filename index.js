@@ -317,17 +317,16 @@ const fields = {
   progressLockShortcut: z.string().pattern(STOP_SHORTCUT_PATTERN).default('').description('Overlay lock shortcut'),
   progressPreviewToken: z.number().min(0).default(0),
   indicatorEnabled: z.boolean().default(true).description('Frame the app window the agent drives'),
-  cursorIndicatorEnabled: z.boolean().default(true).description('Show a ghost cursor where the agent acts'),
   remoteIndicatorVisible: z.boolean().default(true).description('Visible in remote sessions and recordings'),
   indicatorText: z.string().default(DEFAULT_SETTINGS.indicatorText).description('Banner text'),
-  pointerLabel: z.string().default(DEFAULT_SETTINGS.pointerLabel).description('Agent name used by the ghost cursor tag and the progress panel header'),
+  pointerLabel: z.string().default(DEFAULT_SETTINGS.pointerLabel).description('Agent name shown in the progress panel header'),
   indicatorPosition: z.union([z.const('top'), z.const('bottom')]).default('top').description('Banner position'),
   indicatorIdleMs: z.number().min(200).max(3000).default(800).description('Hide delay after the turn (ms)'),
   stopShortcut: z.string().pattern(STOP_SHORTCUT_PATTERN).default('').description('Custom stop shortcut'),
   resumeToken: z.number().min(0).default(0),
   previewToken: z.number().min(0).default(0),
   headedDefault: z.boolean().default(false).description('Start the agent-desktop MCP server with --headed so Vercel\'s engine may use real keyboard and mouse input for every call (off: headless, background accessibility actions only). Applies when the desktop lane reconnects.'),
-  overlayDefault: z.boolean().default(true).description('Start the cursor overlay with each desktop session'),
+  overlayDefault: z.boolean().default(true).description('Follow the driven window: lets the takeover overlay frame and show the window the agent is driving'),
   driverLockEnabled: z.boolean().default(true).description('One conversation drives the desktop at a time'),
   pixelTools: z.boolean().default(false).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (off by default: UIA accessibility only, no screenshots)'),
   browserTools: z.union(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'].map(value => z.const(value))).default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools)'),
@@ -337,6 +336,7 @@ const fields = {
   browserCdp: z.string().default('').description('CDP endpoint of a browser to attach to instead of launching one'),
   browserExecutablePath: z.string().default('').description('Absolute path to a Chromium-family browser executable (Edge, Chrome, Brave) the web lane launches when it starts its own browser; empty lets agent-browser find system Chrome'),
   browserHeaded: z.boolean().default(false).description('Show the web lane browser window'),
+  browserRememberSessions: z.boolean().default(true).description('Keep web lane sessions signed in: passes --restore to agent-browser so cookies and storage survive between sessions (used with each login\'s Remember me setting); ignored when browserCdp attaches to a browser of your own'),
   // Host-wide agent-browser flags. mcp/policy-relay.mjs applies them when it
   // spawns the agent-browser MCP server: flags on the command line and the rest
   // as AGENT_BROWSER_* environment variables (browserArgs / browserEnv there).

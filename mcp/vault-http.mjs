@@ -3,10 +3,18 @@
 // Mounted by index.js on the harness web server at /plugins/arya/vault, next to
 // the loopback-only status route. Two verbs:
 //
-//   GET  -> { ok: true, entries: [{ id, label, site, username, whenToUse, instructions, createdAt, updatedAt }] }
+//   GET  -> { ok: true, entries: [{ id, label, site, username, whenToUse, instructions, hasPassword, agentGuide, guideProposal, createdAt, updatedAt }], pendingGuides: [...] }
 //   POST -> { action: 'add',    site, username, password, label?, whenToUse?, instructions? }
 //           { action: 'update', id, site?, username?, password? (blank keeps), label?, whenToUse?, instructions? }
 //           { action: 'delete', id }
+//           2.3.0:
+//           { action: 'export', id }                       -> { ok, guide, fileName, text } (never a password)
+//           { action: 'import', guide: text|object, mode?: 'add'|'update-guide', dryRun?: boolean }
+//           { action: 'approve-guide', id }                -> applies the EXACT proposed text (metadata only)
+//           { action: 'reject-guide', id }                 -> vault.json is not opened at all
+//
+// There is no approve verb on the agent's tool surface: only this loopback,
+// same-origin route (called by the vault page) can approve or reject.
 // (`notes` is still accepted as the legacy name of `whenToUse`.)
 //
 // Rules this module enforces:
@@ -20,10 +28,14 @@
 //
 // The store and DPAPI live in mcp/vault.mjs; this file is only the wire.
 
-import { addEntry, deleteEntry, listEntries, updateEntry, vaultFilePath } from './vault.mjs';
+import { addEntry, deleteEntry, listEntries, updateEntry, vaultFilePath, exportGuide, importGuide, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
+import { livePendingProposals, proposalsFilePath } from './vault-proposals.mjs';
 
 export const VAULT_PATH = '/plugins/arya/vault';
 export const MAX_BODY_BYTES = 16 * 1024;
+// A guide is at most 12 KB (MAX_GUIDE_BYTES); the body may also carry a pasted
+// text longer than that, which the guide parser refuses in its own words.
+const BODY_LIMIT = 80 * 1024;
 
 export function isLoopbackAddress(address) {
   if (typeof address !== 'string') return false;
@@ -72,6 +84,7 @@ export function readJsonBody(req, limit = MAX_BODY_BYTES) {
       if (settled) return;
       settled = true;
       const text = Buffer.concat(chunks).toString('utf8');
+      try { req.aryaBytes = size; } catch { /* a bare mock request */ }
       if (!text.trim()) {
         const error = new Error('request body is empty');
         error.status = 400;
@@ -137,13 +150,14 @@ export function createVaultHandler(options = {}) {
 
       const method = String(req.method || '').toUpperCase();
       if (method === 'GET' || method === 'HEAD') {
-        let entries;
+        let entries, pendingGuides = [];
         try {
           entries = listEntries(file);
+          pendingGuides = livePendingProposals(entries, proposalsFilePath(file));
         } catch (error) {
           return sendJson(res, 500, { ok: false, error: 'vault_unreadable', message: safeVaultMessage(error) });
         }
-        return sendJson(res, 200, { ok: true, entries });
+        return sendJson(res, 200, { ok: true, entries, pendingGuides });
       }
       if (method !== 'POST') {
         return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'GET, HEAD, POST' });
@@ -164,7 +178,7 @@ export function createVaultHandler(options = {}) {
 
       let body;
       try {
-        body = await readJsonBody(req);
+        body = await readJsonBody(req, BODY_LIMIT);
       } catch (error) {
         return sendJson(res, error?.status || 400, { ok: false, error: error?.code || 'bad_request', message: String(error?.message || 'bad request').slice(0, 160) });
       }
@@ -173,6 +187,12 @@ export function createVaultHandler(options = {}) {
       }
 
       const action = body.action;
+      // Every action but `import` keeps the 16 KB ceiling: only a pasted guide may
+      // be larger (up to 80 KB on the wire), and the guide parser refuses anything
+      // over 12 KB in its own words.
+      if (action !== 'import' && Number(req.aryaBytes || 0) > MAX_BODY_BYTES) {
+        return sendJson(res, 413, { ok: false, error: 'body_too_large', message: `request body is larger than ${MAX_BODY_BYTES} bytes` });
+      }
       try {
         if (action === 'add') {
           const entry = addEntry(pickAdd(body), file);
@@ -191,6 +211,38 @@ export function createVaultHandler(options = {}) {
           const removed = deleteEntry(id, file);
           if (!removed) return sendJson(res, 404, { ok: false, error: 'not_found' });
           return sendJson(res, 200, { ok: true, deleted: true, id });
+        }
+        if (action === 'export') {
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          if (!id) return sendJson(res, 400, { ok: false, error: 'id_required' });
+          const result = exportGuide(id, file);
+          if (!result) return sendJson(res, 404, { ok: false, error: 'not_found' });
+          // The guide is built from the public view: no password, no id, no timestamps.
+          return sendJson(res, 200, { ok: true, guide: result.guide, fileName: result.fileName, text: result.text });
+        }
+        if (action === 'import') {
+          const result = importGuide(body.guide, { mode: body.mode, dryRun: body.dryRun === true }, file);
+          if (!result.ok) {
+            const extra = {};
+            if (result.existingId) { extra.existingId = result.existingId; extra.existingLabel = result.existingLabel; }
+            return sendJson(res, result.status || 400, { ok: false, error: result.error, message: result.message, ...extra });
+          }
+          if (body.dryRun === true) return sendJson(res, 200, { ok: true, guide: result.guide, duplicate: result.duplicate || null, labelClash: result.labelClash === true });
+          return sendJson(res, 200, { ok: true, entry: result.entry, updatedExisting: result.updatedExisting === true });
+        }
+        if (action === 'approve-guide') {
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          if (!id) return sendJson(res, 400, { ok: false, error: 'id_required' });
+          const result = approveGuideProposal(id, file);
+          if (!result.ok) return sendJson(res, result.status || 409, { ok: false, error: result.error, message: result.message });
+          return sendJson(res, 200, { ok: true, entry: result.entry, proposal: result.proposal });
+        }
+        if (action === 'reject-guide') {
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          if (!id) return sendJson(res, 400, { ok: false, error: 'id_required' });
+          const result = rejectGuideProposal(id, file);
+          if (!result.ok) return sendJson(res, result.status || 409, { ok: false, error: result.error, message: result.message });
+          return sendJson(res, 200, { ok: true, proposal: result.proposal });
         }
         return sendJson(res, 400, { ok: false, error: 'unknown_action' });
       } catch (error) {
