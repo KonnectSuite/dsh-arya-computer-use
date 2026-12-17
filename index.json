@@ -292,6 +292,18 @@
           "engines": {
             "dsh": ">=0.2.1-rc.3 <0.4.0 || ^0.3.0-rc.2"
           }
+        },
+        {
+          "version": "2.1.0",
+          "publishTimestamp": 1797477225,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/KonnectSuite/dsh-arya-computer-use.git",
+            "commit": "bebacb5b14bc15fd04feaa15eaa4943fd91260f5"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.3 <0.4.0 || ^0.3.0-rc.2"
+          }
         }
       ]
     }
