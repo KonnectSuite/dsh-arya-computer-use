@@ -35,6 +35,7 @@ import { DEFAULT_SETTINGS, normalizeSettings, STOP_SHORTCUT_PATTERN, repairStale
 import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
+import { createBrowserDataHandler, BROWSER_PATH } from './mcp/browser-data.mjs';
 
 export const name = 'arya-computer-use';
 export const inject = ['tools'];
@@ -584,9 +585,11 @@ export async function apply(ctx, config) {
 
   // Loopback-only status endpoint (pattern derived from @axyatech/dsh-plugin-rea).
   const vaultHandler = createVaultHandler();
+  const browserDataHandler = createBrowserDataHandler({ getSettings: () => desired });
   ctx.inject(['webServer'], web => {
     web.effect(() => web.webServer.register({ kind: 'exact', path: STATUS_PATH, handler: statusHandler }), 'arya-computer-use: status route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: VAULT_PATH, handler: vaultHandler }), 'arya-computer-use: vault route');
+    web.effect(() => web.webServer.register({ kind: 'exact', path: BROWSER_PATH, handler: browserDataHandler }), 'arya-computer-use: browser data route');
   });
   function statusHandler(req, res) {
     if (!isLoopbackAddress(req?.socket?.remoteAddress)) return sendJson(res, 403, { error: 'loopback_only' });

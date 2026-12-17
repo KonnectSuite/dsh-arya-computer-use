@@ -259,6 +259,12 @@ export function browserEnv(settings = {}, base = process.env) {
   // AGENT_BROWSER_CDP, so the browserCdp setting has to travel in the environment (2.1.0).
   const cdp = text(settings.browserCdp);
   if (cdp) env.AGENT_BROWSER_CDP = cdp;
+  // 2.3.0 Remember browser sessions: in `mcp` server mode the restore key travels
+  // in the environment (AGENT_BROWSER_RESTORE, the key --restore would use on the
+  // command line: the --session name, or "default"); the --restore flag in
+  // browserArgs() is the CLI-mode spelling only. agent-browser 0.45.1 saves the
+  // state to ~/.agent-browser/sessions/v2@.<key>.<session id>.json on close.
+  if (settings.browserRememberSessions !== false && !cdp) env.AGENT_BROWSER_RESTORE = text(settings.browserSession) || 'default';
   const domains = domainList(settings.browserAllowedDomains);
   if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
   const timeout = Number(settings.browserDefaultTimeoutMs);

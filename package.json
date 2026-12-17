@@ -34,6 +34,7 @@
     "mcp/vault-http.mjs",
     "mcp/login-guide.mjs",
     "mcp/vault-proposals.mjs",
+    "mcp/browser-data.mjs",
     "scripts/dpapi.ps1",
     "scripts/windows-takeover.ps1",
     "scripts/windows-takeover.cs",

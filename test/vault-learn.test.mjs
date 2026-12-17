@@ -14,7 +14,7 @@ import {
 import { callVaultTool, ownerGuideOf, rememberMeGuidance } from '../mcp/vault-relay.mjs';
 import { readProposals, proposalsFilePath, pendingProposalFor } from '../mcp/vault-proposals.mjs';
 import { createVaultHandler, VAULT_PATH } from '../mcp/vault-http.mjs';
-import { browserArgs } from '../mcp/policy-relay.mjs';
+import { browserArgs, browserEnv } from '../mcp/policy-relay.mjs';
 import { DEFAULT_SETTINGS, normalizeSettings, repairStaleSettings, LEGACY_SETTINGS_KEYS } from '../mcp/settings.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -297,7 +297,7 @@ test('2.3.0 ghost cursor removed: no cursor window in the helper, no pointer in 
   assert.equal(client.includes('cursorIndicatorEnabled'), false, 'no dead switch in the settings page');
 });
 
-test('2.3.0 browser sessions: Remember me persistence is wired the 0.45.1 way (--restore), on by default, off when attached over CDP', () => {
+test('2.3.0 browser sessions: Remember me persistence is wired the 0.45.1 way (AGENT_BROWSER_RESTORE in mcp mode, --restore for CLI mode), on by default, off when attached over CDP', () => {
   assert.equal(normalizeSettings({}).browserRememberSessions, true, 'default on: a ticked Remember me actually keeps the site signed in');
   assert.ok(browserArgs(normalizeSettings({})).includes('--restore'));
   assert.ok(browserArgs({}).includes('--restore'), 'bare --restore uses the session name as its key');
@@ -308,6 +308,12 @@ test('2.3.0 browser sessions: Remember me persistence is wired the 0.45.1 way (-
   assert.equal(attached.includes('--restore'), false);
   // --restore is not doubled or given a value
   assert.equal(browserArgs({ browserSession: 'arya' }).filter((a) => a === '--restore').length, 1);
+  // agent-browser mcp --help accepts only --tools / --config, so in mcp mode the restore key has to
+  // travel in the environment (AGENT_BROWSER_RESTORE): the session name, or "default" when none is set.
+  assert.equal(browserEnv({ browserSession: 'arya', browserRememberSessions: true }, {}).AGENT_BROWSER_RESTORE, 'arya');
+  assert.equal(browserEnv({}, {}).AGENT_BROWSER_RESTORE, 'default', 'empty session name uses the default restore key');
+  assert.equal(browserEnv({ browserRememberSessions: false }, {}).AGENT_BROWSER_RESTORE, undefined, 'Remember off: no restore key in the environment');
+  assert.equal(browserEnv({ browserCdp: '9351', browserRememberSessions: true }, {}).AGENT_BROWSER_RESTORE, undefined, 'attached browser: no restore key in the environment');
   const index = readFileSync(join(ROOT, 'index.js'), 'utf8');
   assert.match(index, /browserRememberSessions: z\.boolean\(\)\.default\(true\)/);
 });
@@ -325,5 +331,6 @@ test('2.3.0 client: Remember me is a three-option radio group in Luigi\'s words;
   }
   assert.ok(client.includes("'data-arya-vault-remember-mark': entry.rememberMe === true ? 'yes' : 'no'"), 'card marker hook');
   assert.ok(client.includes('Tells the agent whether to tick the website'), 'helper text');
-  assert.ok(client.includes("switchRow('browserRememberSessions', 'browserRememberSessions', 'browserRememberSessionsHint'"), 'the persistence switch is on the settings page');
+  assert.ok(client.includes("row('browserRememberSessions', { icon: P.IconGlobeOutlineRegular, titleKey: 'browserRememberSessions', hintKey: 'browserRememberSessionsHint', caption: tr('browserRememberSessionsCaption')"), 'the persistence switch is on the settings page, with a visible helper line');
+  assert.ok(client.includes('h(BrowserDataControl)'), 'the Clear browser data control sits right under it');
 });
