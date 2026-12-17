@@ -1,6 +1,6 @@
 // Arya Computer Use - password vault tools for the web lane.
 //
-// browser-launcher.mjs is a transparent MCP relay in front of `agent-browser mcp`.
+// mcp/policy-relay.mjs is a transparent MCP relay in front of `agent-browser mcp`.
 // This module adds two tools to that lane's tools/list and answers them inside the
 // relay process, driving the SAME agent-browser session the model already uses:
 //

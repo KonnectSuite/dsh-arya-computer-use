@@ -14,9 +14,12 @@
 //  - a loopback-only /plugins/arya/vault route (GET list, POST add/update/delete)
 //    for the password vault section of the settings page.
 //
-// The MCP adapter (mcp/adapter-server.mjs) runs as its own profile entry
-// (mcp-arya-desktop); it polls control/settings.json for the behavior
-// switches. See docs/PLAN.md §2 for the full design.
+// The two MCP lanes are Vercel's own MCP servers -- `agent-desktop mcp` and
+// `agent-browser mcp` -- spawned by a thin policy relay (mcp/policy-relay.mjs)
+// that only applies the pixel-tools deny-list, adds the vault tools to the
+// browser lane and feeds the overlay its target. The lanes are registered with
+// the harness MCP manager (ctx.mcpManager.register) when that service is present,
+// otherwise mounted in-process through @deepseek-ai/dsh-mcp-client.
 
 import z from '@deepseek-ai/schemastery';
 import os from 'node:os';
@@ -65,6 +68,9 @@ const HOST_DSH_ROOT = (() => {
 })();
 
 let mcpStatus = { mounted: false, servers: [], resolveErrors: [] };
+// Which registration path won (mcpManager or the mcp-client fallback) and, for
+// the manager path, the manager itself so a headed change can restart the lane.
+let mcpRuntime = { via: null, manager: null };
 
 // Every place a host's mcp-client copy can live: the profile that installed us
 // (pnpm gives a registry install its peer link beside our own node_modules), the
@@ -150,7 +156,7 @@ function engineBinaryReady(root) {
 async function engineBinaryFor(pkg) {
   if (pkg === 'agent-browser') {
     try {
-      const launcher = await import('./mcp/browser-launcher.mjs');
+      const launcher = await import('./mcp/policy-relay.mjs');
       const found = await launcher.nativeBin();
       if (found?.bin) return { binary: found.mode, path: found.bin };
     } catch { /* resolver unavailable: fall back to the scan + vendor repair */ }
@@ -189,19 +195,76 @@ async function ensureEngines() {
 // Internal hook so a diagnostic can exercise the repair without a host.
 export { ensureEngines as ensureEngineBinaries };
 
-// One in-process mcp-client per lane. stdio transport with our own files, so
-// the same code path serves a checkout and a registry install.
+// The MCP lanes: Vercel's own two MCP servers, spawned through the policy relay
+// (mcp/policy-relay.mjs <lane>). The relay is what adds the pixel-tools
+// deny-list, the vault tools and the overlay target; the tool schemas,
+// descriptions and results are the Vercel servers' own.
+//
+// Registration goes through the harness MCP manager when the host has it
+// (ctx.mcpManager.register -> Settings -> MCP servers sees the fleet and the
+// harness owns the connection). If the service is absent or refuses, the lanes
+// mount in-process through @deepseek-ai/dsh-mcp-client exactly as before.
+const MCP_LANES = () => {
+  const relay = join(HERE, 'mcp', 'policy-relay.mjs');
+  return [
+    { serverName: 'arya_desktop', args: [relay, 'desktop'], toolLoading: 'on-demand' },
+    { serverName: 'arya_browser', args: [relay, 'browser'], toolLoading: 'eager' },
+  ];
+};
+
+function tryRegisterWithManager(ctx, lanes, errors) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => { if (settled) return; settled = true; clearTimeout(timer); resolve(value); };
+    const timer = setTimeout(() => { errors.push('mcpManager: service not reachable within 2 s'); finish(null); }, 2000);
+    timer.unref?.();
+    try {
+      ctx.inject(['mcpManager'], (scope) => {
+        if (settled) return;
+        const disposers = [];
+        try {
+          const manager = scope.mcpManager ?? scope.get?.('mcpManager');
+          if (!manager || typeof manager.register !== 'function') { errors.push('mcpManager: service has no register()'); finish(null); return; }
+          for (const lane of lanes) {
+            disposers.push(manager.register(lane.serverName, {
+              transport: 'stdio', command: process.execPath, args: lane.args,
+              toolCallTimeoutMs: 315000, toolLoading: lane.toolLoading,
+            }));
+          }
+          mcpRuntime = { via: 'mcpManager', manager };
+          ctx.effect(() => () => { for (const dispose of disposers) { try { dispose(); } catch { /* already gone */ } } });
+          finish(true);
+        } catch (error) {
+          for (const dispose of disposers) { try { dispose(); } catch { /* already gone */ } }
+          mcpRuntime = { via: null, manager: null };
+          errors.push('mcpManager: ' + (error?.message ?? String(error)));
+          finish(null);
+        }
+      });
+    } catch (error) {
+      errors.push('mcpManager: ' + (error?.message ?? String(error)));
+      finish(null);
+    }
+  });
+}
+
 async function mountMcpServers(ctx) {
-  const { bridge, resolveErrors } = await loadMcpBridge();
-  if (!bridge) {
-    mcpStatus = { ...mcpStatus, mounted: false, servers: [], resolveErrors };
-    ctx.logger.warn('dsh-arya-computer-use: could not resolve @deepseek-ai/dsh-mcp-client, no desktop or browser tools: %s', resolveErrors.join(' | '));
+  const lanes = MCP_LANES();
+  const errors = [];
+  const viaManager = await tryRegisterWithManager(ctx, lanes, errors);
+  if (viaManager) {
+    mcpStatus = { ...mcpStatus, mounted: true, via: 'mcpManager', servers: lanes.map(lane => lane.serverName), toolLoading: Object.fromEntries(lanes.map(lane => [lane.serverName, lane.toolLoading])), resolveErrors: errors };
     return mcpStatus;
   }
-  const lanes = [
-    { serverName: 'arya_desktop', args: [join(HERE, 'mcp', 'adapter-server.mjs')] },
-    { serverName: 'arya_browser', args: [join(HERE, 'mcp', 'browser-launcher.mjs')] },
-  ];
+  // Fallback: one in-process mcp-client per lane, as this plugin always mounted.
+  const { bridge, resolveErrors } = await loadMcpBridge();
+  errors.push(...resolveErrors);
+  if (!bridge) {
+    mcpRuntime = { via: null, manager: null };
+    mcpStatus = { ...mcpStatus, mounted: false, via: null, servers: [], resolveErrors: errors };
+    ctx.logger.warn('dsh-arya-computer-use: could not resolve @deepseek-ai/dsh-mcp-client and mcpManager was unavailable, no desktop or browser tools: %s', errors.join(' | '));
+    return mcpStatus;
+  }
   for (const lane of lanes) {
     try {
       ctx.plugin(bridge, {
@@ -209,27 +272,27 @@ async function mountMcpServers(ctx) {
         serverName: lane.serverName,
         command: process.execPath,
         args: lane.args,
-        // The host ceiling must sit ABOVE every lane's own timeout, otherwise the
-        // host kills the call first and the adapter's timeout envelope — the one
-        // that says why, and what to do about it — never reaches the model. The
-        // desktop lane answers within engineCallTimeoutMs (max 300000) and the web
-        // lane within the engine's own call timeout, so 315000 is the floor.
+        // The host ceiling must sit above every call's own budget, so a slow
+        // engine call is answered by the engine's envelope rather than by a
+        // host-side timeout that says nothing about why.
         toolCallTimeoutMs: 315000,
         failOnStartupError: false,
+        toolLoading: lane.toolLoading,
       });
     } catch (error) {
-      resolveErrors.push(`${lane.serverName}: ${error?.message ?? String(error)}`);
+      errors.push(`${lane.serverName}: ${error?.message ?? String(error)}`);
     }
   }
+  mcpRuntime = { via: 'mcp-client-fallback', manager: null };
   // Spread, never replace: apply() merges the per-engine readiness results into
   // mcpStatus before this runs, and the Status panel renders those rows.
-  mcpStatus = { ...mcpStatus, mounted: true, servers: lanes.map(lane => lane.serverName), resolveErrors };
+  mcpStatus = { ...mcpStatus, mounted: true, via: 'mcp-client-fallback', servers: lanes.map(lane => lane.serverName), toolLoading: Object.fromEntries(lanes.map(lane => [lane.serverName, lane.toolLoading])), resolveErrors: errors };
   return mcpStatus;
 }
 
-// Control files shared with the MCP adapter: the adapter polls settings.json
-// for the behavior switches; the host publishes activity.json and TakeoverControl
-// reads it. Both sides compute this path the same way (plugin-owned directory;
+// Control files shared with the MCP lanes: the host publishes settings.json
+// (which the relay reads for pixelTools/headedDefault/overlayDefault) and
+// activity.json, and TakeoverControl reads it. Both sides compute this path the same way (plugin-owned directory;
 // the engine's private-DACL check applies only to its own state root).
 export function controlDir() {
   const local = process.env.LOCALAPPDATA || join(os.homedir(), 'AppData', 'Local');
@@ -260,23 +323,21 @@ const fields = {
   stopShortcut: z.string().pattern(STOP_SHORTCUT_PATTERN).default('').description('Custom stop shortcut'),
   resumeToken: z.number().min(0).default(0),
   previewToken: z.number().min(0).default(0),
-  headedDefault: z.boolean().default(false).description('Allow real keyboard and mouse input for the rest of the conversation (off: clicks stay semantic or posted)'),
+  headedDefault: z.boolean().default(false).description('Start the agent-desktop MCP server with --headed so Vercel\'s engine may use real keyboard and mouse input for every call (off: headless, background accessibility actions only). Applies when the desktop lane reconnects.'),
   overlayDefault: z.boolean().default(true).description('Start the cursor overlay with each desktop session'),
   driverLockEnabled: z.boolean().default(true).description('One conversation drives the desktop at a time'),
-  toolPreset: z.union(['lite', 'lazy'].map(value => z.const(value))).default('lite').description('Tool surface size: lite lists every enabled tool (30 with pixel tools on, 28 with them off); lazy starts with tools/snapshot/find/list_surfaces/click and reveals the rest on demand'),
-  pixelTools: z.boolean().default(false).description('Expose the screenshot and ocr tools on the desktop lane (off by default: UIA accessibility only, no screen capture and no OCR)'),
-  browserTools: z.union(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'].map(value => z.const(value))).default('core').description('agent-browser tool profiles exposed on the MCP row'),
-  browserToolFlags: z.union(['strip', 'lean', 'off'].map(value => z.const(value))).default('strip').description('Web lane schema size: strip drops the host/launch flags the plugin sets at launch from every tool, lean keeps session/restore/timeout, off keeps the agent-browser schemas unchanged'),
+  pixelTools: z.boolean().default(false).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (off by default: UIA accessibility only, no screenshots)'),
+  browserTools: z.union(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'].map(value => z.const(value))).default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools)'),
   browserProfile: z.string().default('').description('Chrome profile name or directory the web lane reuses for sign-ins'),
   browserSession: z.string().default('').description('Isolated browser session key'),
   browserStateFile: z.string().default('').description('Saved sign-in state file for the web lane'),
   browserCdp: z.string().default('').description('CDP endpoint of a browser to attach to instead of launching one'),
   browserExecutablePath: z.string().default('').description('Absolute path to a Chromium-family browser executable (Edge, Chrome, Brave) the web lane launches when it starts its own browser; empty lets agent-browser find system Chrome'),
   browserHeaded: z.boolean().default(false).description('Show the web lane browser window'),
-  // Host-wide agent-browser flags. These are applied to the daemon command line
-  // by mcp/browser-launcher.mjs, which is what makes the web lane's 'strip' mode
-  // honest: the tool schemas drop these keys because the plugin sets them once,
-  // host-wide. Empty / 0 = the engine's own default.
+  // Host-wide agent-browser flags. mcp/policy-relay.mjs applies them when it
+  // spawns the agent-browser MCP server: flags on the command line and the rest
+  // as AGENT_BROWSER_* environment variables (browserArgs / browserEnv there).
+  // Empty / 0 = the engine's own default.
   browserAllowedDomains: z.string().default('').description('Domain patterns the web lane may open, comma-separated (e.g. example.com,*.docs.example.com). Needs a fresh browser context: it cannot combine with a reused profile or session'),
   browserIdleTimeout: z.string().default('').description('Shut the web lane daemon down after this much idle time (45s, 30m, 1h); 0 keeps it alive; empty = agent-browser default of 1h'),
   browserNamespace: z.string().default('').description('Isolate this install\u2019s agent-browser daemon sockets and saved state from other installs'),
@@ -284,10 +345,6 @@ const fields = {
   browserUseSystemCa: z.boolean().default(false).description('Trust the operating system certificate store in the web lane'),
   browserDefaultTimeoutMs: z.number().min(0).max(600000).default(0).description('Default per-call timeout for web lane tools in ms; 0 = agent-browser default of 120000'),
   browserConfirmActions: z.string().default('').description('agent-browser policy actions that always need your approval, comma-separated (e.g. flow_write:deploy, plugin:vault:credential.read)'),
-  // Desktop-lane limits that were compiled in before 1.0.13.
-  engineCallTimeoutMs: z.number().min(10000).max(300000).default(150000).description('Hard wall-clock limit for one engine call in ms'),
-  leaseRetryBaseMs: z.number().min(0).max(10000).default(800).description('Wait before retrying a busy desktop lease (doubles per try); 0 answers contention immediately'),
-  screenshotDir: z.string().default('').description('Absolute directory for engine screenshots; empty keeps them in the plugin folder'),
 };
 export const SettingsConfig = z.object(fields);
 
@@ -443,7 +500,14 @@ export async function apply(ctx, config) {
     // a failed write so the next poll retries the pending settings.
     const nextSettings = normalizeSettings(next);
     atomicJson(runtime.configFile, nextSettings);
+    const headedChanged = nextSettings.headedDefault !== desired.headedDefault;
     desired = nextSettings;
+    // --headed is a server-start flag (D3). With the manager path the desktop
+    // lane is restarted so the new flag applies now; the fallback path needs
+    // AryaCode restarted instead.
+    if (headedChanged && mcpRuntime.via === 'mcpManager' && mcpRuntime.manager) {
+      Promise.resolve().then(() => mcpRuntime.manager.restart('arya_desktop')).catch(error => ctx.logger.warn('dsh-arya-computer-use: could not restart the desktop lane for the headed change: %s', error?.message ?? String(error)));
+    }
     return Promise.resolve();
   };
 

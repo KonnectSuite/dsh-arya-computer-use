@@ -3,7 +3,7 @@
 // (node --test test/*.test.mjs). DPAPI cases run on Windows only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -15,7 +15,8 @@ import {
   VAULT_TOOLS, VAULT_TOOL_NAMES, SELECTOR_USERNAME, SELECTOR_PASSWORD, SELECTOR_SUBMIT,
   LOCATE_SCRIPT, VERIFY_SCRIPT, childResponse, fillWithVault, callVaultTool,
 } from '../mcp/vault-relay.mjs';
-import { createLaneRelay } from '../mcp/browser-launcher.mjs';
+import { createPolicyRelay, deniedTools, PIXEL_TOOL_NAMES, pixelRefusal, targetFromResult } from '../mcp/policy-relay.mjs';
+import { normalizeSettings, repairStaleSettings, DEFAULT_SETTINGS } from '../mcp/settings.mjs';
 
 const WIN = process.platform === 'win32';
 const DUMMY = 'DummyPass!234';
@@ -297,32 +298,40 @@ async function pump(relay, sent, out, respond, until, timeoutMs = 4000) {
   }
 }
 
-test('relay: tools/list pages gain vault_list and vault_fill exactly once, on the final page, with flags stripped', () => {
+test('relay: Vercel tools pass through untouched, the deny-list filters every page, vault tools are appended once on the final page', () => {
   const { child, sent } = fakeChild();
   const out = [];
-  const relay = createLaneRelay({ child, stripKeys: ['extraArgs', 'session'], write: (line) => out.push(JSON.parse(line)) });
+  const relay = createPolicyRelay({ lane: 'browser', child, vault: true, denied: ['agent_browser_screenshot'], write: (line) => out.push(JSON.parse(line)) });
   assert.deepEqual(VAULT_TOOL_NAMES, ['vault_list', 'vault_fill']);
   assert.equal(VAULT_TOOLS.length, 2);
 
-  // page 1 (paginated: nextCursor present) - forwarded with flags stripped, no vault tools yet
+  // page 1 (nextCursor present): screenshot dropped, everything else verbatim (schema keys included - no flag stripping any more), no vault tools yet
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
   assert.equal(sent[0].id, 1);
-  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'agent_browser_open', inputSchema: { type: 'object', properties: { extraArgs: { type: 'array' }, session: { type: 'string' }, url: { type: 'string' } }, required: ['session', 'url'] } }], nextCursor: 'page2' } }) + '\n');
+  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [
+    { name: 'agent_browser_open', inputSchema: { type: 'object', properties: { extraArgs: { type: 'array' }, session: { type: 'string' }, url: { type: 'string' } }, required: ['session', 'url'] } },
+    { name: 'agent_browser_screenshot', inputSchema: { type: 'object' } },
+  ], nextCursor: 'page2' } }) + '\n');
   assert.equal(out.length, 1);
-  assert.ok(!out[0].result.tools.some((tool) => tool.name === 'vault_list'));
-  assert.ok(!('extraArgs' in out[0].result.tools[0].inputSchema.properties));
-  assert.ok(!('session' in out[0].result.tools[0].inputSchema.properties));
-  assert.deepEqual(out[0].result.tools[0].inputSchema.required, ['url']);
+  assert.deepEqual(out[0].result.tools.map((tool) => tool.name), ['agent_browser_open']);
+  assert.deepEqual(Object.keys(out[0].result.tools[0].inputSchema.properties), ['extraArgs', 'session', 'url']);
+  assert.deepEqual(out[0].result.tools[0].inputSchema.required, ['session', 'url']);
+  assert.equal(out[0].result.nextCursor, 'page2');
 
-  // page 2 (final) - vault tools appended once
+  // page 2 (final): screenshot dropped again, vault tools appended once
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { cursor: 'page2' } }) + '\n');
-  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'agent_browser_get_url', inputSchema: { type: 'object' } }] } }) + '\n');
+  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'agent_browser_get_url', inputSchema: { type: 'object' } }, { name: 'agent_browser_screenshot', inputSchema: { type: 'object' } }] } }) + '\n');
   assert.equal(out.length, 2);
-  const names = out[1].result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['agent_browser_get_url', 'vault_list', 'vault_fill']);
+  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_fill']);
   const fillSchema = out[1].result.tools.find((tool) => tool.name === 'vault_fill').inputSchema;
   assert.deepEqual(fillSchema.required, ['id']);
   assert.ok(fillSchema.properties.submit.type === 'boolean');
+
+  // facts: 4 tools offered by the engine over two pages, 2 listed after the filter (screenshot dropped twice)
+  assert.equal(relay.facts().toolsDenied.length, 1);
+  assert.equal(relay.facts().toolCount, 2); // Vercel's own tools listed after the deny filter: open + get_url
+  assert.equal(relay.facts().toolsTotal, 4);
+  assert.equal(relay.facts().vaultTools, 2);
 
   // A later single-page listing still yields exactly one of each.
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }) + '\n');
@@ -335,7 +344,7 @@ test('relay: tools/list pages gain vault_list and vault_fill exactly once, on th
 test('relay: non-vault host messages and child notifications pass through untouched', () => {
   const { child, sent } = fakeChild();
   const out = [];
-  const relay = createLaneRelay({ child, stripKeys: ['session'], write: (line) => out.push(line) });
+  const relay = createPolicyRelay({ lane: 'browser', child, vault: true, write: (line) => out.push(line) });
   const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
   relay.onHostData(init + '\n');
   assert.deepEqual(sent[0], JSON.parse(init));
@@ -357,7 +366,7 @@ test('relay: vault_list is answered in-process (never sent to agent-browser) and
     addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file);
     const { child, sent } = fakeChild();
     const out = [];
-    const relay = createLaneRelay({ child, stripKeys: [], vaultOptions: { file }, write: (line) => out.push(JSON.parse(line)) });
+    const relay = createPolicyRelay({ lane: 'browser', child, vault: true, vaultOptions: { file }, write: (line) => out.push(JSON.parse(line)) });
     relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'vault_list', arguments: {} } }) + '\n');
     await pump(relay, sent, out, () => undefined, () => out.length === 1);
     assert.equal(sent.length, 0, 'vault_list must not reach the agent-browser child');
@@ -377,10 +386,10 @@ test('relay: vault_fill drives agent-browser through the child and forwards only
   const file = join(dir, 'vault.json');
   try {
     // The relay passes file/decrypt straight through to callVaultTool; a stub decrypt avoids DPAPI here.
-    const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: 'placeholder' }, file).id;
+    const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file).id;
     const { child, sent } = fakeChild();
     const out = [];
-    const relay = createLaneRelay({ child, stripKeys: [], vaultOptions: { file, decrypt: () => DUMMY }, write: (line) => out.push(JSON.parse(line)) });
+    const relay = createPolicyRelay({ lane: 'browser', child, vault: true, vaultOptions: { file, decrypt: () => DUMMY }, write: (line) => out.push(JSON.parse(line)) });
     const respond = (req) => {
       if (req.method !== 'tools/call' || typeof req.id !== 'string' || !req.id.startsWith('arya-vault-')) return undefined;
       const name = req.params.name;
@@ -414,7 +423,6 @@ test('relay: vault_fill drives agent-browser through the child and forwards only
     assert.deepEqual(childCalls.map((req) => req.params.name), ['agent_browser_get_url', 'agent_browser_eval', 'agent_browser_fill', 'agent_browser_fill', 'agent_browser_eval', 'agent_browser_click']);
     assert.equal(childCalls[2].params.arguments.text, 'ada.test@example.com');
     assert.equal(childCalls[3].params.arguments.text, DUMMY);
-    // internal ids never collide with host ids
     assert.ok(childCalls.every((req) => req.id.startsWith('arya-vault-')));
 
     // Mismatch through the relay: host gets an error, the child is asked only for the URL and never for a fill.
@@ -612,227 +620,236 @@ test('settings page and host entry wire the Password vault tab to the vault rout
   assert.ok(client.includes("vaultTitle: '密码保险库'"));
 });
 
-/* ------------------------------------------- pixel tools (UIA-only default) */
+/* ------------------------------------- pixel tools deny-list (D1) + wiring */
 
-const ADAPTER = join(import.meta.dirname, '..', 'mcp', 'adapter-server.mjs');
+const SNAP_ENVELOPE = (data) => ({ command: 'snapshot', data, ok: true, version: '2.7' });
 
-// The desktop lane is a stdio MCP server. Each case gets its own child with
-// LOCALAPPDATA/USERPROFILE pointed at a temp folder, so its control/settings.json,
-// facts file and screenshots dir never touch the real user profile. No engine
-// call is made: only initialize, tools/list, tools/call of tools/batch refusals.
-function startDesktopLane(settings) {
-  const root = tempDir();
-  const control = join(root, 'dsh-plugin-arya-desktop', 'control');
-  mkdirSync(control, { recursive: true });
-  const settingsFile = join(control, 'settings.json');
-  if (settings !== undefined) writeFileSync(settingsFile, JSON.stringify(settings));
-  const child = spawn(process.execPath, [ADAPTER], {
-    env: { ...process.env, LOCALAPPDATA: root, USERPROFILE: root, AGENT_DESKTOP_HOME: join(root, 'engine') },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  let buffer = '', stderr = '', nextId = 1;
-  const pending = new Map(), notifications = [], watchers = [];
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk) => { stderr += chunk; });
-  child.stdout.on('data', (chunk) => {
-    buffer += chunk;
-    let nl;
-    while ((nl = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!line) continue;
-      let msg;
-      try { msg = JSON.parse(line); } catch { continue; }
-      if (msg.id !== undefined && pending.has(msg.id)) { pending.get(msg.id).resolve(msg); pending.delete(msg.id); continue; }
-      if (msg.method === 'notifications/tools/list_changed') {
-        notifications.push(msg);
-        for (const fn of watchers.slice()) fn();
-      }
-    }
-  });
-  const request = (method, params) => new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve });
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-    setTimeout(() => { if (pending.delete(id)) reject(new Error('timeout waiting for ' + method + '; stderr=' + stderr)); }, 8000).unref();
-  });
-  const notify = (method) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n');
-  const ready = request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'arya-test', version: '0' } })
-    .then((init) => { notify('notifications/initialized'); return init; });
-  const toolNames = async () => (await request('tools/list', {})).result.tools.map((t) => t.name);
-  const callTool = (name, args) => request('tools/call', { name, arguments: args });
-  const writeSettings = (value) => writeFileSync(settingsFile, JSON.stringify(value));
-  const waitForListChanged = (count) => new Promise((resolve, reject) => {
-    if (notifications.length >= count) { resolve(); return; }
-    const check = () => {
-      if (notifications.length < count) return;
-      clearTimeout(timer);
-      const i = watchers.indexOf(check);
-      if (i >= 0) watchers.splice(i, 1);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      const i = watchers.indexOf(check);
-      if (i >= 0) watchers.splice(i, 1);
-      reject(new Error('no tools/list_changed after ' + count + ' (have ' + notifications.length + '); stderr=' + stderr));
-    }, 6000);
-    watchers.push(check);
-  });
-  const stop = () => {
-    try { child.stdin.end(); } catch { /* closed */ }
-    try { child.kill(); } catch { /* gone */ }
-    try { rmSync(root, { recursive: true, force: true }); } catch { /* temp dir */ }
-  };
-  return { ready, toolNames, callTool, writeSettings, waitForListChanged, notifications, stop };
-}
+test('relay: desktop lane drops desktop_screenshot by default and refuses its call without reaching the engine; pixelTools on lists and forwards it', () => {
+  const { child, sent } = fakeChild();
+  const out = [];
+  let settings = { pixelTools: false };
+  const relay = createPolicyRelay({ lane: 'desktop', child, getDenied: () => deniedTools('desktop', settings), write: (line) => out.push(JSON.parse(line)) });
+  assert.deepEqual(deniedTools('desktop', {}), ['desktop_screenshot']);
+  assert.deepEqual(deniedTools('browser', {}), ['agent_browser_screenshot']);
+  assert.deepEqual(deniedTools('desktop', { pixelTools: true }), []);
+  assert.deepEqual(PIXEL_TOOL_NAMES.browser, ['agent_browser_screenshot']);
 
-test('desktop lane defaults to UIA-only: screenshot and ocr are not listed, loadable or callable', async () => {
-  const lane = startDesktopLane(); // no settings file yet = defaults
+  // default list: Vercel's tools minus desktop_screenshot
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
+  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [
+    { name: 'desktop_snapshot', description: 'Capture accessibility tree as structured JSON with @ref IDs', inputSchema: { type: 'object', properties: { app: { type: 'string' } } } },
+    { name: 'desktop_screenshot', inputSchema: { type: 'object' } },
+    { name: 'desktop_click', inputSchema: { type: 'object', properties: { ref_id: { type: 'string' } }, required: ['ref_id'] } },
+  ] } }) + '\n');
+  assert.deepEqual(out[0].result.tools.map((tool) => tool.name), ['desktop_snapshot', 'desktop_click']);
+  assert.equal(out[0].result.tools[0].description, 'Capture accessibility tree as structured JSON with @ref IDs');
+  assert.equal(relay.facts().toolCount, 2);
+  assert.equal(relay.facts().toolsTotal, 3);
+  assert.deepEqual(relay.facts().toolsDenied, ['desktop_screenshot']);
+
+  // a direct call is refused here (fixed isError, TOOL_DISABLED) and never forwarded
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'desktop_screenshot', arguments: {} } }) + '\n');
+  assert.equal(sent.some((req) => req.method === 'tools/call'), false, 'a denied tool must not reach the engine');
+  assert.equal(out[1].id, 5);
+  assert.equal(out[1].result.isError, true);
+  assert.equal(out[1].result.structuredContent.error, 'TOOL_DISABLED');
+  assert.deepEqual(out[1].result, pixelRefusal('desktop', 'desktop_screenshot'));
+
+  // an allowed call is forwarded and its result passes back unchanged
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'desktop_snapshot', arguments: { app: 'Notepad' } } }) + '\n');
+  assert.equal(sent.at(-1).params.name, 'desktop_snapshot');
+  assert.deepEqual(sent.at(-1).params.arguments, { app: 'Notepad' });
+  const result = { content: [{ type: 'text', text: JSON.stringify(SNAP_ENVELOPE({ snapshot_id: 's1', ref_count: 2 })) }], structuredContent: SNAP_ENVELOPE({ snapshot_id: 's1', ref_count: 2 }), isError: false };
+  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 6, result }) + '\n');
+  assert.deepEqual(out[2].result, result);
+
+  // pixelTools on: both listed again and the call is forwarded
+  settings = { pixelTools: true };
+  out.length = 0; sent.length = 0;
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} }) + '\n');
+  relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 7, result: { tools: [{ name: 'desktop_snapshot' }, { name: 'desktop_screenshot' }] } }) + '\n');
+  assert.deepEqual(out[0].result.tools.map((tool) => tool.name), ['desktop_snapshot', 'desktop_screenshot']);
+  assert.deepEqual(relay.facts().toolsDenied, []);
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'desktop_screenshot', arguments: { output_path: 'C:\\tmp\\shot.png' } } }) + '\n');
+  assert.equal(sent.at(-1).params.name, 'desktop_screenshot');
+
+  // off again: back to denied on the next call
+  settings = { pixelTools: false };
+  out.length = 0;
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'desktop_screenshot', arguments: {} } }) + '\n');
+  assert.equal(out[0].result.isError, true);
+  assert.equal(out[0].result.structuredContent.error, 'TOOL_DISABLED');
+});
+
+test('relay: overlay target is written from observed desktop results, never on a refusal, and only while the overlay is enabled', () => {
+  const dir = tempDir();
+  const targetFile = join(dir, 'target.json');
   try {
-    const init = await lane.ready;
-    const instructions = init.result.instructions;
-    assert.match(instructions, /UIA-only/);
-    assert.ok(!instructions.includes('Pixel tools are ON'), 'the off instructions do not advertise OCR');
-    const names = await lane.toolNames();
-    assert.equal(names.length, 28, '28 of the 30 tools by default');
-    assert.ok(names.includes('snapshot') && names.includes('click') && names.includes('tools'));
-    assert.ok(!names.includes('screenshot'));
-    assert.ok(!names.includes('ocr'));
-    // a direct call by name is refused before anything runs
-    for (const name of ['screenshot', 'ocr']) {
-      const res = await lane.callTool(name, {});
-      assert.equal(res.result.isError, true);
-      assert.equal(res.result.structuredContent.ok, false);
-      assert.equal(res.result.structuredContent.error.code, 'TOOL_DISABLED');
-      assert.match(res.result.structuredContent.error.message, /UIA-only/);
-      assert.match(res.result.structuredContent.error.suggestion, /Pixel tools/);
-    }
-    // batch rejects them as unknown while off, before anything runs
-    for (const step of ['screenshot', 'ocr']) {
-      const res = await lane.callTool('batch', { commands_json: JSON.stringify([{ action: step, arguments: {} }]) });
-      assert.equal(res.result.isError, true);
-      const body = JSON.parse(res.result.content[0].text);
-      assert.deepEqual(body.unknown, [step]);
-      assert.deepEqual(body.disabled, [step]);
-      assert.ok(!body.supported.includes('screenshot') && !body.supported.includes('ocr'));
-      assert.match(body.hint, /pixel tools/i);
-    }
-    // load cannot reveal them; describe refuses them; list reports them hidden
-    const load = await lane.callTool('tools', { operation: 'load', names: ['screenshot'] });
-    assert.equal(load.result.isError, true);
-    assert.deepEqual(JSON.parse(load.result.content[0].text).disabled, ['screenshot']);
-    const loadAll = await lane.callTool('tools', { operation: 'load' }); // no names = reveal every loadable tool
-    assert.equal(loadAll.result.isError, undefined);
-    assert.equal(JSON.parse(loadAll.result.content[0].text).revealed, 0);
-    const afterLoad = await lane.toolNames();
-    assert.ok(!afterLoad.includes('screenshot') && !afterLoad.includes('ocr'));
-    const describe = await lane.callTool('tools', { operation: 'describe', name: 'ocr' });
-    assert.equal(describe.result.isError, true);
-    assert.equal(JSON.parse(describe.result.content[0].text).disabled, 'ocr');
-    const described = await lane.callTool('tools', { operation: 'describe' });
-    const catalog = JSON.parse(described.result.content[0].text);
-    assert.equal(catalog.pixelTools, false);
-    assert.ok(!catalog.tools.some((t) => t.name === 'screenshot' || t.name === 'ocr'));
-    const list = await lane.callTool('tools', { operation: 'list' });
-    const surface = JSON.parse(list.result.content[0].text);
-    assert.equal(surface.pixelTools, false);
-    assert.equal(surface.hidden, 2);
-    assert.ok(!surface.tools.includes('screenshot') && !surface.tools.includes('ocr'));
+    const { child, sent } = fakeChild();
+    const out = [];
+    let overlay = true;
+    const relay = createPolicyRelay({ lane: 'desktop', child, observe: { file: targetFile, enabled: () => overlay }, write: (line) => out.push(JSON.parse(line)) });
+    // list-windows: the focused window carries the rectangle
+    const listResult = { content: [{ type: 'text', text: JSON.stringify({ command: 'list-windows', ok: true, data: [
+      { id: 'w-1', app_name: 'Notepad', is_focused: false, title: 'a', bounds: { x: 10, y: 20, width: 300, height: 200 } },
+      { id: 'w-2', app_name: 'Notepad', is_focused: true, title: 'b', bounds: { x: 100.4, y: 150.6, width: 800, height: 600 } },
+    ] }) }], structuredContent: { command: 'list-windows', ok: true, data: [
+      { id: 'w-1', is_focused: false, bounds: { x: 10, y: 20, width: 300, height: 200 } },
+      { id: 'w-2', is_focused: true, bounds: { x: 100.4, y: 150.6, width: 800, height: 600 } },
+    ] }, isError: false };
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'desktop_list_windows', arguments: {} } }) + '\n');
+    relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: listResult }) + '\n');
+    let target = JSON.parse(readFileSync(targetFile, 'utf8'));
+    assert.deepEqual(target.window, { left: 100, top: 151, width: 800, height: 600 });
+    assert.deepEqual(target.pointer, { x: 500, y: 451 });
+    assert.deepEqual(out[0].result, listResult, 'the result is forwarded untouched');
+
+    // an element-bearing result moves the ghost cursor to the element centre, keeping the window
+    const clickResult = { content: [{ type: 'text', text: '{}' }], structuredContent: { command: 'click', ok: true, data: { element: { bounds: { x: 120, y: 160, width: 40, height: 20 } } } }, isError: false };
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'desktop_click', arguments: { ref_id: '@s1:e1' } } }) + '\n');
+    relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: clickResult }) + '\n');
+    target = JSON.parse(readFileSync(targetFile, 'utf8'));
+    assert.deepEqual(target.window, { left: 100, top: 151, width: 800, height: 600 });
+    assert.deepEqual(target.pointer, { x: 140, y: 170 });
+
+    // a refusal does not move the target
+    const before = readFileSync(targetFile, 'utf8');
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'desktop_click', arguments: { ref_id: '@s1:e9' } } }) + '\n');
+    relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: '{"command":"click","ok":false,"error":{"code":"STALE_REF"}}' }], structuredContent: { command: 'click', ok: false, data: null, error: { code: 'STALE_REF' } }, isError: true } }) + '\n');
+    assert.equal(readFileSync(targetFile, 'utf8'), before);
+
+    // overlay off: no write (even a fresh result)
+    overlay = false;
+    relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'desktop_list_windows', arguments: {} } }) + '\n');
+    relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 4, result: { content: [{ type: 'text', text: '{}' }], structuredContent: { command: 'list-windows', ok: true, data: [{ id: 'w-9', is_focused: true, bounds: { x: 1, y: 2, width: 50, height: 60 } }] }, isError: false } }) + '\n');
+    assert.equal(readFileSync(targetFile, 'utf8'), before);
+
+    // rectOf / targetFromResult shapes
+    assert.deepEqual(targetFromResult('desktop_list_windows', {}, listResult), { window: { left: 100, top: 151, width: 800, height: 600 }, pointer: null });
+    assert.equal(targetFromResult('desktop_click', {}, { isError: true }), null);
   } finally {
-    lane.stop();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('desktop lane: turning pixelTools on lists screenshot and ocr; turning it off hides them again with list_changed', async () => {
-  const lane = startDesktopLane({ pixelTools: false });
-  try {
-    await lane.ready;
-    assert.ok(!(await lane.toolNames()).includes('screenshot'));
-    lane.writeSettings({ pixelTools: true });
-    await lane.waitForListChanged(1);
-    const on = await lane.toolNames();
-    assert.equal(on.length, 30);
-    assert.ok(on.includes('screenshot') && on.includes('ocr'));
-    const ocr = await lane.callTool('tools', { operation: 'describe', name: 'ocr' });
-    assert.equal(ocr.result.isError, undefined);
-    assert.match(JSON.parse(ocr.result.content[0].text).description, /Pixel tool/);
-    const list = await lane.callTool('tools', { operation: 'list' });
-    const surface = JSON.parse(list.result.content[0].text);
-    assert.equal(surface.pixelTools, true);
-    assert.equal(surface.hidden, 0);
-    lane.writeSettings({ pixelTools: false });
-    await lane.waitForListChanged(2);
-    const off = await lane.toolNames();
-    assert.ok(!off.includes('screenshot') && !off.includes('ocr'));
-    const refused = await lane.callTool('screenshot', {});
-    assert.equal(refused.result.structuredContent.error.code, 'TOOL_DISABLED');
-  } finally {
-    lane.stop();
-  }
+test('settings 2.0.0: pixelTools defaults off; legacy adapter fields are repaired away; retired switches are gone', () => {
+  assert.equal(DEFAULT_SETTINGS.pixelTools, false);
+  assert.equal(DEFAULT_SETTINGS.headedDefault, false);
+  for (const key of ['toolPreset', 'browserToolFlags', 'screenshotDir', 'engineCallTimeoutMs', 'leaseRetryBaseMs']) assert.ok(!(key in DEFAULT_SETTINGS), key + ' must be gone');
+  const stale = { toolPreset: 'lazy', browserToolFlags: 'lean', screenshotDir: 'C:\\shots', engineCallTimeoutMs: 150000, leaseRetryBaseMs: 800, pixelTools: true, browserTools: 'core' };
+  const repair = repairStaleSettings(stale);
+  assert.deepEqual(repair.repaired.map((r) => r.split(':')[0]).sort(), ['browserToolFlags', 'engineCallTimeoutMs', 'leaseRetryBaseMs', 'screenshotDir', 'toolPreset']);
+  assert.ok(!('toolPreset' in repair.value));
+  assert.equal(repair.value.pixelTools, true);
+  const normalized = normalizeSettings(repair.value);
+  assert.equal(normalized.pixelTools, true);
+  assert.ok(!('toolPreset' in normalized));
+  assert.equal(normalizeSettings({}).pixelTools, false);
 });
 
-test('desktop lane lazy preset: pixel tools stay hidden and unloadable while off; on they load on demand and are dropped when off', async () => {
-  const lane = startDesktopLane({ toolPreset: 'lazy', pixelTools: false });
-  try {
-    await lane.ready;
-    await lane.waitForListChanged(1); // the lite -> lazy preset change is announced once
-    let names = await lane.toolNames();
-    assert.deepEqual(names.slice().sort(), ['click', 'find', 'list_surfaces', 'snapshot', 'tools']);
-    const loadAll = await lane.callTool('tools', { operation: 'load' }); // no names = reveal every loadable tool
-    assert.equal(loadAll.result.isError, undefined);
-    assert.equal(JSON.parse(loadAll.result.content[0].text).revealed, 23, 'the 23 other tools load; the two pixel tools never do');
-    names = await lane.toolNames();
-    assert.equal(names.length, 28);
-    assert.ok(!names.includes('screenshot') && !names.includes('ocr'));
-    const refusedLoad = await lane.callTool('tools', { operation: 'load', names: ['ocr'] });
-    assert.equal(refusedLoad.result.isError, true);
-    assert.deepEqual(JSON.parse(refusedLoad.result.content[0].text).disabled, ['ocr']);
-    // pixel tools on: the change is announced; lazy still lists only the core until loaded
-    const before = lane.notifications.length;
-    lane.writeSettings({ toolPreset: 'lazy', pixelTools: true });
-    await lane.waitForListChanged(before + 1);
-    const loadOcr = await lane.callTool('tools', { operation: 'load', names: ['ocr'] });
-    assert.equal(loadOcr.result.isError, undefined);
-    await lane.waitForListChanged(before + 2);
-    names = await lane.toolNames();
-    assert.ok(names.includes('ocr') && !names.includes('screenshot'));
-    // off again: the loaded reveal is dropped and the list changes once more
-    lane.writeSettings({ toolPreset: 'lazy', pixelTools: false });
-    await lane.waitForListChanged(before + 3);
-    names = await lane.toolNames();
-    assert.ok(!names.includes('ocr') && !names.includes('screenshot'), 'the pixel reveal is dropped when the setting goes off');
-    assert.equal(names.length, 28);
-    assert.ok(names.includes('snapshot'));
-    const again = await lane.callTool('tools', { operation: 'load', names: ['ocr'] });
-    assert.equal(again.result.isError, true);
-  } finally {
-    lane.stop();
-  }
-});
-
-test('pixel tools setting is wired through host config, defaults and the settings page; docs stop overclaiming', () => {
+test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, registered through the MCP manager, and the old adapter is gone', () => {
   const root = join(import.meta.dirname, '..');
-  const settings = readFileSync(join(root, 'mcp', 'settings.mjs'), 'utf8');
   const index = readFileSync(join(root, 'index.js'), 'utf8');
+  const settings = readFileSync(join(root, 'mcp', 'settings.mjs'), 'utf8');
   const client = readFileSync(join(root, 'client.js'), 'utf8');
-  const adapter = readFileSync(join(root, 'mcp', 'adapter-server.mjs'), 'utf8');
+  const relay = readFileSync(join(root, 'mcp', 'policy-relay.mjs'), 'utf8');
   const skill = readFileSync(join(root, 'skills', 'arya-desktop', 'SKILL.md'), 'utf8');
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
-  assert.ok(settings.includes("toolPreset: 'lite', pixelTools: false,"));
-  assert.ok(settings.includes("'driverLockEnabled', 'pixelTools', 'browserHeaded'"));
-  assert.match(index, /pixelTools: z\.boolean\(\)\.default\(false\)/);
-  assert.ok(client.includes("boolField('pixelTools')"));
-  assert.ok(client.includes("switchRow('pixelTools', 'pixelTools', 'pixelToolsHint'"));
-  assert.ok(client.includes("pixelTools: 'Pixel tools (screenshot, OCR)'"));
-  assert.ok(client.includes("pixelTools: '像素工具（截图、OCR）'"));
-  assert.ok(client.includes("pixelToolsOffTag: 'Off · pixel tools disabled'"));
-  assert.ok(adapter.includes("const PIXEL_TOOLS = new Set(['screenshot', 'ocr']);"));
-  assert.ok(adapter.includes("code: 'TOOL_DISABLED'"));
-  assert.ok(skill.includes('UIA-only by default'));
-  assert.ok(!skill.includes('There is no coordinate-click path in this plugin'));
-  assert.ok(skill.includes('bounding-rectangle'));
-  assert.ok(!readme.includes('click, type, scroll, take screenshots'));
-  assert.ok(readme.includes('no pixel-coordinate click'));
-  assert.ok(readme.includes('Pixel tools'));
+  const adapter = readFileSync(join(root, 'mcp', 'activity.mjs'), 'utf8');
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+
+  // the old adapter surface is gone from the tree and the manifest
+  for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
+    assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
+  }
+  assert.equal(pkg.version, '2.0.0');
+  assert.equal(pkg.bin, undefined);
+  assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
+  assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
+  assert.ok(!pkg.files.some((f) => /adapter-server|quiet-input|ocr\.ps1|browser-launcher/.test(f)));
+
+  // index.js: lane registration (manager first, mcp-client fallback), on-demand desktop loading, policy relay args
+  assert.ok(index.includes("const relay = join(HERE, 'mcp', 'policy-relay.mjs');"));
+  assert.ok(index.includes("serverName: 'arya_desktop', args: [relay, 'desktop'], toolLoading: 'on-demand'"));
+  assert.ok(index.includes("serverName: 'arya_browser', args: [relay, 'browser'], toolLoading: 'eager'"));
+  assert.ok(index.includes("ctx.inject(['mcpManager']"));
+  assert.ok(index.includes("manager.register(lane.serverName, {"));
+  assert.ok(index.includes("via: 'mcpManager'"));
+  assert.ok(index.includes("via: 'mcp-client-fallback'"));
+  assert.ok(index.includes("toolLoading: lane.toolLoading,"));
+  assert.ok(index.includes("mcpRuntime.manager.restart('arya_desktop')"));
+  assert.ok(!index.includes('adapter-server'));
+
+  // settings + client: pixelTools kept (labelled as screenshots), retired fields gone
+  assert.ok(settings.includes("pixelTools: false"));
+  assert.ok(settings.includes('LEGACY_SETTINGS_KEYS'));
+  assert.ok(!settings.includes('toolPreset:'));
+  assert.ok(!settings.includes('browserToolFlags:'));
+  assert.ok(!settings.includes('screenshotDir:'));
+  assert.ok(client.includes("pixelTools: 'Pixel tools (screenshots)'"));
+  assert.ok(client.includes("pixelTools: '像素工具（截图）'"));
+  assert.ok(client.includes('desktop_screenshot'));
+  assert.ok(!client.includes('toolPreset'));
+  assert.ok(!client.includes('screenshotDir'));
+  assert.ok(!client.includes("'ocr'"));
+  assert.ok(index.includes("pixelTools: z.boolean().default(false)"));
+  assert.ok(index.includes('desktop_screenshot'));
+  assert.ok(!/ocr/i.test(index.split("/* ------------------------------------------------------------------ schema */")[1].split('export const SettingsConfig')[0]));
+
+  // relay: the deny-list names are Vercel's, the vault tools ride the browser lane, observation is read-only
+  assert.ok(relay.includes("desktop: ['desktop_screenshot']"));
+  assert.ok(relay.includes("browser: ['agent_browser_screenshot']"));
+  assert.ok(relay.includes("TOOL_DISABLED"));
+  assert.ok(relay.includes("getDenied"));
+  assert.ok(relay.includes("target.json"));
+  assert.ok(relay.includes("--headed"));
+  assert.ok(relay.includes("notifications/tools/list_changed"));
+
+  // activity labels follow Vercel's names
+  assert.ok(adapter.includes('/^mcp__arya_desktop__desktop_[a-z_]+$/'));
+  assert.ok(adapter.includes('desktop_snapshot'));
+  assert.ok(adapter.includes('desktop_batch'));
+
+  // docs
+  assert.ok(skill.includes('desktop_skills_get'));
+  assert.ok(skill.includes('vault_list') && skill.includes('vault_fill'));
+  assert.ok(skill.includes('--headed'));
+  assert.ok(skill.includes('headless by default'));
+  assert.ok(skill.includes('desktop_screenshot'));
+  assert.ok(skill.includes('no per-call'));
+  assert.ok(readme.includes('agent-desktop mcp') && readme.includes('agent-browser mcp'));
+  assert.ok(readme.includes('75 desktop tools'));
+  assert.ok(readme.includes('version-2.0.0'));
+  assert.ok(!readme.includes('agent-browser 0.45.0'));
+});
+
+test('2.0.0 chat rows: client tool-view keys follow Vercel wire names and cover every tool both lanes expose', () => {
+  const root = join(import.meta.dirname, '..');
+  const client = readFileSync(join(root, 'client.js'), 'utf8');
+  const activity = readFileSync(join(root, 'mcp', 'activity.mjs'), 'utf8');
+
+  const table = client.match(/const actionKeys = \{([^}]*)\};/);
+  assert.ok(table, 'actionKeys table found');
+  const desktopKeys = [...table[1].matchAll(/([a-z_]+):\s*'/g)].map((m) => m[1]);
+  assert.equal(desktopKeys.length, 75, 'one key per Vercel desktop tool');
+  assert.ok(desktopKeys.every((k) => k.startsWith('desktop_')), 'every desktop key is a Vercel desktop_* name');
+  for (const name of ['desktop_snapshot', 'desktop_click', 'desktop_skills_get', 'desktop_sandbox_exec']) assert.ok(desktopKeys.includes(name), name);
+  assert.ok(!desktopKeys.includes('snapshot'), 'the old adapter name is not a key');
+
+  const btable = client.match(/const browserActionKeys = \{([^}]*)\};/);
+  assert.ok(btable, 'browserActionKeys table found');
+  const browserKeys = [...btable[1].matchAll(/([a-z_]+):\s*'/g)].map((m) => m[1]);
+  for (const name of ['open', 'snapshot', 'fill', 'dialog_status', 'dialog_accept', 'dialog_dismiss']) assert.ok(browserKeys.includes(name), name);
+
+  // the registration builds the wire names the harness actually exposes
+  assert.ok(client.includes("Object.keys(actionKeys).map((name) => 'mcp__arya_desktop__' + name)"));
+  assert.ok(client.includes("Object.keys(browserActionKeys).map((name) => 'mcp__arya_browser__agent_browser_' + name)"));
+  assert.ok(client.includes('/^mcp__arya_desktop__desktop_[a-z_]+$/.test'));
+  assert.ok(client.includes("action === 'desktop_find'"));
+  assert.ok(client.includes("action === 'desktop_launch'"));
+  assert.ok(!client.includes('ocrAction'));
+
+  // activity labels cover the Vercel names the chat rows use
+  for (const label of ['desktop_sandbox_exec', 'desktop_cursor_overlay_enable', 'desktop_list_notifications', 'desktop_permissions', 'desktop_mouse_down', 'desktop_trace_export', 'desktop_session_gc']) assert.ok(activity.includes(label + ':'), label + ' labelled');
+  assert.ok(client.includes('dialogPage:'));
 });

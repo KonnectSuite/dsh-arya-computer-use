@@ -1,184 +1,101 @@
 # Agent notes — dsh-arya-computer-use
 
-`@aryacode/dsh-plugin-arya-computer-use` (version lives in `package.json` — never pin it
-here): computer use for AryaCode, built on Vercel's desktop and browser-use MCP servers.
-The agent drives Windows apps through UIA refs (`agent-desktop`) and web pages through CDP
-(`agent-browser`), with a takeover overlay that frames the driven window, draws a
-synthetic ghost cursor and stops on a global Esc.
+`@aryacode/dsh-plugin-arya-computer-use` (version lives in `package.json` — never pin it here):
+computer use for DSH / AryaCode built on Vercel's own MCP servers. The desktop lane is
+`agent-desktop mcp` (`desktop_*` tools, UIA accessibility refs); the browser lane is
+`agent-browser mcp` (`agent_browser_*` tools). This plugin adds only a thin policy relay, a password
+vault, the takeover overlay / Esc stop and the settings page.
 
-There is **no build step and no test suite**. The published payload is the committed
-tree; `files` in `package.json` is the exact set that reaches a profile, so a file that
-is not listed ships nothing at all.
+There is no build step. `files` in `package.json` is the exact set that reaches a profile, so a file
+that is not listed ships nothing at all.
 
-## Layout
+## Layout (2.0.0)
 
 | Path | What it is |
 |---|---|
-| `index.js` | Host half: the `cordis` row, settings, the MCP adapter wiring, the status route, the market-index self-registration |
+| `index.js` | Host half: the `cordis` row, settings, MCP lane registration, status + vault routes, market-index self-registration |
 | `client.js` | Settings page, plugin rows and chat step rows (client half, `platform: web`) |
 | `cordis.patch.yml` | The row this bundle inserts |
-| `mcp/adapter-server.mjs` | The MCP server the host mounts in-process (`bin: arya-computer-use-mcp`) |
-| `mcp/browser-launcher.mjs` | Web-lane stdio pipe applying the settings to `agent-browser mcp` |
-| `mcp/quiet-input.mjs` | Driver for the background posted click (no cursor, no foreground) |
-| `mcp/settings.mjs`, `mcp/takeover.mjs`, `mcp/activity.mjs` | Settings bridge, overlay, step feed |
-| `skills/arya-desktop/SKILL.md` | The skill that teaches the agent the loop |
-| `locale/en.json` | Market-card metadata only (title/description) — the strings the client renders live in `client.js`'s en + zh dictionaries |
-| `scripts/` | PowerShell/C# helpers the adapter calls |
-| `scripts/sync-market-index.mjs` | Rebuilds `index.json` from git release tags — run at every release |
-| `index.json` | The market listing this repo serves through jsDelivr (see Releasing) |
-| `CHANGELOG.md` | One entry per published version, newest first — becomes the GitHub release notes |
-| `README.md` / `README.zh.md` | The public front; the market card previews images from the README |
-| `docs/PLAN.md` | Design history, incl. the `wincu` retirement path (§7) — history, not positioning |
-| `NOTICE.md` | Third-party attribution — the engines are pinned npm dependencies, not vendored |
+| `mcp/policy-relay.mjs` | The only MCP process of ours: `node mcp/policy-relay.mjs desktop\|browser` spawns the Vercel MCP server unchanged and relays JSON-RPC |
+| `mcp/vault.mjs`, `mcp/vault-http.mjs`, `mcp/vault-relay.mjs` | Password vault: DPAPI store, `/plugins/arya/vault` route, `vault_list` / `vault_fill` tools |
+| `mcp/settings.mjs`, `mcp/takeover.mjs`, `mcp/activity.mjs` | Settings bridge + legacy repair, overlay control, activity feed + driver lock |
+| `skills/arya-desktop/SKILL.md` | The skill: Vercel's own guides, the vault rule, headed and pixel-tools notes |
+| `scripts/` | PowerShell/C# helpers (`dpapi.ps1`, takeover, hide-consoles) + check / verify / market-index / release scripts |
+| `test/vault.test.mjs` | `npm test` — vault, relay, settings and wiring checks (Node test runner) |
+| `index.json` | The market listing this repo serves through jsDelivr (derived from git tags) |
+| `CHANGELOG.md`, `HANDOFF.md`, `docs/PLAN.md` | Release history, engineering record, historical 1.0.x plan — history, not positioning |
+
+Removed in 2.0.0 and not to be brought back: `mcp/adapter-server.mjs` (the bespoke 30-tool adapter),
+`mcp/quiet-input.mjs` + `scripts/quiet-input.ps1`, `mcp/browser-launcher.mjs`, the `ocr` tool +
+`scripts/ocr.ps1`, the `bin` entry, and the `toolPreset` / `browserToolFlags` settings.
 
 ## Rules
 
-1. **The host must run elevated.** The engine's interaction lease lives at
-   `C:\ProgramData\agent-desktop\<user-SID>\interaction.lock` with a protected DACL
-   `{SYSTEM, Administrators, token user}`; a medium-IL (non-administrator) token fails
-   validation and the adapter reports `lease_directory_untrusted`. That error means
-   "restart AryaCode as administrator" — never work around it by retrying another tool
-   or by loosening the DACL.
-2. **Do not point `AGENT_DESKTOP_HOME` at `%LOCALAPPDATA%`.** The engine's state root is
-   its default `~/.agent-desktop`; under `%LOCALAPPDATA%` inherited AppContainer ACEs
-   fail the engine's own private-DACL check.
-3. **Refs, not pixels.** Targeting is a semantic UIA ref; coordinates are never the
-   mechanism. On `STALE_REF`/`AMBIGUOUS_TARGET`, re-snapshot and act on the fresh ref —
-   do not add a coordinate fallback, which is the defect this plugin exists to remove.
-   Do not add a pixel path for canvas/game surfaces either; use `ocr` plus headed mouse
-   input, and only where the tree genuinely does not exist.
-4. **The engines stay pinned npm dependencies.** `agent-desktop@1.4.0` and
-   `agent-browser@0.45.0` are Apache-2.0 third-party tools; keep them in `dependencies`
-   with `NOTICE.md` attribution, and do not vendor their binaries into this package. They
-   deliver their native differently: agent-desktop keeps its natives in its own `bin/`
-   (postinstall download, so it is the one build script to approve), while agent-browser
-   0.45.0 ships only `bin/agent-browser.js` — a shim — and brings its native in as an
-   *optional platform package* (`@agent-browser/cli-*`). Never judge agent-browser
-   readiness by scanning its `bin/`: resolve it through `nativeBin()` in
-   `mcp/browser-launcher.mjs` (the engine-anchored `createRequire`), which is also what
-   `index.js` uses for `mcp.engines`.
-5. **Verify by re-reading, not by trusting the return value.** A stateful action is
-   confirmed by a following snapshot; `delivered_verified` is confirmation, and
-   `delivered_unverified` is not a licence to retry — the engine reports it with
-   `retry: unsafe` because the effect may already have landed. A post-action
-   verification failure means the action landed; read the new state instead of
-   repeating it. The one delivery that may be retried is the one that provably did
-   nothing: `not_delivered` with `retry: safe`, which is what the next rule's
-   posted-input judge answers when it can see no effect.
-6. **Never claim a capability from a mode switch alone.** The takeover overlay and the
-   ghost cursor are presentation; the engine doing the work is what makes a step real.
-7. **No physical input without consent — and no reasoning that needs it.** The user's
-   mouse and keyboard are theirs: `runCli` defaults to headless, and `--headed` is passed
-   only by call sites that checked `physicalAllowed(args)` (`physical: true` on the call,
-   or `tools {operation:"headed",on:true}`). `click` therefore climbs a ladder —
-   engine semantic click → the control's own advertised action (`select`/`toggle`/
-   `expand`/`collapse`) → a background `WM_*` posted click (`mcp/quiet-input.mjs`,
-   no cursor movement, no foreground change) — and reports which rung it used in
-   `data.mechanism`. Physical stays the **last** rung even when consent is present: a
-   consented call reaches it only after the posted rung provably did nothing (judged
-   against the app) or could not be posted at all, because a real click is the one
-   thing the user asked us to stop doing by default. `press` posts `WM_KEYDOWN`/`WM_KEYUP` to the
-   control that window already has focused when the engine cannot confirm focus, and
-   `expand`/`collapse`/`toggle` fall back to a posted click — as does a `select` the engine refuses for want of a SelectionItem pattern, because the intent of `select` IS to select and the posted click is the quiet rung — never a blind `check`/
-   `uncheck` click, which would flip whatever state exists. Do not add a rung that
-   raises the window: the Windows foreground lock means physical delivery only works on
-   a window that is already foreground, so raising it is precisely the defect this
-   contract removes (that is why `type` promotes with `focus-window --headed`, never a
-   click at the element centre).
-   Because a posted message proves only that the queue took it, the posted rung must
-   never answer for itself: `finishPosted`/`finishKey`/`finishSelection` judge it by
-   asking the app — the element's `states`, its `selected`, the window title, and the
-   containers (window/tab/document/pane) whose name contains the item's name, captured
-   on both sides so an already-open tab cannot pass for a new one. That judge runs only
-   for **activation roles** (`treeitem`, `listitem`, `option`, `documentitem`,
-   `tabitem`, `dataitem`), because those are the roles whose effect is "something
-   opened"; any other control keeps the engine's `delivered_unverified` rather than
-   being called a failure the judge cannot see. A provable no-op is
-   `ok: false` / `ACTION_FAILED` / `details.kind: posted_no_effect` (or
-   `selection_no_effect` for `select`, `posted_ignored` when the control that received
-   a posted key has no keyboard input, `posted_input_unavailable` when the helper could
-   not start) with `not_delivered` / `retry: safe` — nothing landed, so retrying is
-   correct. Consent still gates the physical rung: with `physical: true` a no-op
-   escalates in the same call to the engine's own headed command, which is the only
-   path that reaches a WinUI/XAML control with no live bounding rectangle.
-8. **One engine action drives the desktop at a time.** The interaction lease is exclusive
-   for the whole of `launch` (up to its `timeout_ms`, 30 s default) and a refused call
-   comes back `TIMEOUT` / `details.kind: "lock_timeout"`. That is contention, not a
-   broken click: the adapter skips engine-based alternatives on it and posts the click.
-   Never diagnose a click from a single lock_timeout sample. `engineAction` retries a
-   refused engine call twice with backoff (800/1600/3200 ms) before the ladder answers,
-   so contention that reaches a tool result has already lasted several seconds.
-9. **`client.js` keys its tool rows by wire name, per lane.** A `tool.call.toolview`
-   registration is keyed by the wire tool name: desktop rows use
-   `mcp__arya_desktop__<name>`, web rows use `mcp__arya_browser__agent_browser_<name>`.
-   Never register a bare name and never apply a prefix to the other lane's names — a
-   bare key collides with a first-party card (`read` is owned by
-   `dsh-client-ui-tool`'s readToolview), a keyed-slot collision throws at renderer
-   startup, and because the injection is a generator the throw aborts every later
-   registration (issue #1: 1.0.6–1.0.9 registered 8 of 29 web rows behind one startup
-   error). The registration replay at
-   `KonnectSuite/.tmp-verify/toolview-keys.mjs` proves it; keep it passing.
-10. **Public surfaces state what this plugin is, not what it replaced.** README (both
-    languages), `locale/en.json`, the GitHub About, and release notes lead with the
-    Vercel `agent-desktop`/`agent-browser` positioning. `wincu` history stays in
-    `docs/PLAN.md` and `HANDOFF.md`; `NOTICE.md` and the source provenance headers are
-    licence attribution and stay.
-11. **A dialog or menu is a surface, not part of the window tree.** A window snapshot of
-    an app with a modal up shows the blocked parent and nothing else, and every ref
-    action on that parent fails while the dialog owns the thread. The lane therefore
-    exposes `list_surfaces` and the `surface` parameter on `snapshot`/`find`
-    (`sheet` = the app's modal dialog, `menu` = the open menu), `wait` carries
-    `event`/`menu`/`menu_closed`, and a failed ref action names the window that appeared
-    in `error.details.blocking_windows`. Never let a refusal turn into screenshot or
-    `list_windows` polling — that polling loop (55 `screenshot` calls, 53 `list_windows`
-    calls in one audited session) is the symptom of a surface nobody read. A closed
-    surface answers `WINDOW_NOT_FOUND`, which is confirmation, not an error.
-12. **An observation is scoped to one app, and the queue is the only serializer.**
-    `observeScope()` defaults `snapshot`/`find` to the app of the window this
-    conversation last touched (an unscoped read costs ~2.4 s versus ~350 ms scoped, and
-    it matches other apps' windows — in the audited session it matched the agent's own
-    window and the model spent a series driving its own UI); the result carries
-    `data.scoped_to` so the model can see the scope it got. Every engine call for one
-    conversation also has to run inside `enqueue()` — the overlay's `list-windows` and
-    `get-bounds` calls used to be spawned from the JSON-RPC loop outside the queue, so
-    they lost the engine's exclusive interaction lease against the next queued action,
-    which is what produced the 21 s and 42 s click tails in the audited session.
-    `runCli` itself must never enqueue: nesting would deadlock the promise chain.
+1. **Vercel's MCP servers are the source of truth for tools.** Their names, schemas, descriptions and
+   results reach the model unchanged. Do not re-implement a Vercel tool in this repo, do not rewrite a
+   tool schema, and keep the relay's own logic to: the pixel-tools deny-list, the two vault tools on
+   the browser lane, the overlay target observation, and the facts files for the status page.
+2. **Pixel tools are off by default.** With `pixelTools: false` the relay drops `desktop_screenshot`
+   and `agent_browser_screenshot` from every `tools/list` page and refuses a `tools/call` for either
+   with a fixed `TOOL_DISABLED` isError without reaching the engine. Never add another screen-capture
+   path while the setting is off. A change is announced with `notifications/tools/list_changed`.
+3. **Headed is a server switch, not a per-call flag.** `headedDefault` (default `false`) starts the
+   desktop MCP server with `--headed`, so every call shares it; the plugin restarts the desktop lane
+   through the MCP manager when the setting changes. There is no `physical: true` argument.
+4. **The engines stay pinned npm dependencies.** `agent-desktop@1.4.1` and `agent-browser@0.45.1`
+   (exact pins, Apache-2.0, `NOTICE.md` attribution; never vendored). agent-desktop ships its natives
+   in its own `bin/`; agent-browser brings its native in an *optional platform package*
+   (`@agent-browser/cli-*`) — never judge its readiness by scanning `bin/`. Resolve them through
+   `desktopNativeBin()` and `nativeBin()` in `mcp/policy-relay.mjs` (also what `index.js` uses).
+5. **Registration goes through the harness MCP manager when it exists.** `ctx.mcpManager.register(name,
+   entry)` (`via: 'mcpManager'`) with `serverName` `arya_desktop` / `arya_browser`; only when no
+   manager is reachable does `index.js` mount the lanes in-process through `@deepseek-ai/dsh-mcp-client`
+   (`via: 'mcp-client-fallback'`). Desktop: `toolLoading: 'on-demand'` (75 tools via the harness
+   loader `mcp__arya_desktop__load_tools`); browser: `toolLoading: 'eager'` (36 + 2 vault tools);
+   `toolCallTimeoutMs: 315000`, `failOnStartupError: false`. The status route reports which path won.
+6. **A password exists only in the browser-lane relay process memory**, between the DPAPI decrypt and
+   the fill message sent to the agent-browser child over its stdio pipe. No tool result, error, log,
+   activity row or file may carry it; outgoing child messages are scrubbed and the child's reply to a
+   fill is consumed and discarded. `vault_list` returns `{id, label, site, username, notes}` only.
+   `vault_fill {id, submit?}` reads the page URL first and refuses `host_mismatch` unless the page host
+   matches the entry site (exact host, or a subdomain for `*.domain`; stored scheme/port/path prefix
+   honoured) — before any decrypt or fill. No tool accepts a password argument.
+7. **Wire tool names.** The harness names a server's tools `mcp__<serverName>__<rawName>`:
+   `mcp__arya_desktop__desktop_*` (75; on-demand loader `mcp__arya_desktop__load_tools`) and
+   `mcp__arya_browser__agent_browser_*` (36 in `core`, incl. `dialog_status`/`accept`/`dismiss`) plus
+   `mcp__arya_browser__vault_list` / `vault_fill`. `client.js` registers `tool.call.toolview` rows by
+   those wire names: desktop keys are `'mcp__arya_desktop__' + <desktop_* name>`, browser keys are
+   `'mcp__arya_browser__agent_browser_' + <short name>`. Never register a bare key and never apply a
+   prefix to the other lane's names — a bare key collides with a first-party card (`read` belongs to the
+   shipped read toolview) and a keyed-slot collision throws at renderer startup (issue #1).
+   `mcp/activity.mjs` labels every `desktop_*` tool name.
+8. **Old saved settings must not break loading.** Configs saved by 1.1.0 or earlier may carry
+   `toolPreset`, `browserToolFlags`, `screenshotDir`, `engineCallTimeoutMs`, `leaseRetryBaseMs`;
+   `repairStaleSettings()` drops and reports them. Do not add those fields back.
+9. **Tests are the gate.** `npm run check` (syntax), `npm test` (vault, DPAPI, relay unit tests with a
+   fake child, settings repair, wiring checks; DPAPI cases run on Windows), `npm run verify:package`
+   (every `exports` / runtime path is in `files`), `npm run verify:index`. Keep them green.
+10. **Public surfaces state what this plugin is, not what it replaced.** README (both languages) and
+    `locale/en.json` lead with the Vercel MCP positioning; history stays in `CHANGELOG.md`,
+    `HANDOFF.md` and `docs/PLAN.md`.
 
 ## Releasing
 
-**npm publishing stopped at 1.0.18.** Do not run `npm publish` for this package. A release is
-a git tag: the repo at `v<version>` is the artifact, and `index.json` — the listing this repo
-serves through jsDelivr and self-registers at first run (`index.js`, `MARKET_INDEX_URL`) —
-pins the tag's code commit. One command does the whole flow:
+**npm publishing stopped at 1.0.18.** Do not run `npm publish` for this package. A release is a git
+tag: the repo at `v<version>` is the artifact, and `index.json` pins the tag's code commit. One
+command does the whole flow:
 
-    npm run release -- 1.0.20 --message "subject"
+    npm run release -- <version> --message "subject"
 
-It bumps `package.json`/`package-lock.json`, runs `npm run check`, `verify:package` and
-`verify:index`, commits the release tree, tags it, regenerates `index.json` from the tags,
-commits the listing, moves the tag onto that listing commit (so jsDelivr's `@latest`, the
-newest tag, serves the new index), pushes `main` + tag, packs the tarball, attaches it and
-its sha256 to the GitHub release, then verifies the remote tag and the listing jsDelivr
-serves. Before running it: write the `CHANGELOG.md` entry with the exact `## <version>`
-heading (the release notes are extracted from it) and keep the tree clean. Never hand-edit
-`index.json`; `scripts/sync-market-index.mjs` derives it from tags and keeps untagged old
-versions (1.0.0, 1.0.1, 1.0.13) as npm entries.
+It bumps `package.json` / `package-lock.json`, runs `check`, `verify:package` and `verify:index`,
+commits, tags, regenerates `index.json` from the tags, commits the listing, moves the tag onto it,
+pushes, attaches the tarball + sha256 to the GitHub release, then verifies the remote. Before running
+it: write the `CHANGELOG.md` entry with the exact `## <version>` heading and keep the tree clean.
+`scripts/sync-market-index.mjs` derives `index.json` from tags (untagged old versions stay as npm
+entries); a tag must match `package.json` at that commit. The plugin-manager's generic **Update**
+action only understands registry installs; updates for a git install go through the market card (or
+remove + reinstall).
 
-A tag must match `package.json` at that commit — both sync and `verify:index` refuse
-otherwise. The listing entry's `source.commit` is the tagged code commit (the tag itself is
-one commit later and carries the listing); installing that commit is the release.
-
-Because this repository has no build and no tests, the evidence for a release is one
-manual pass on Dev AryaCode: install the tagged build (or the release tarball) there, drive
-one Windows window through a ref, load one page through the browser lane, press Esc and see
-it stop; record it in `HANDOFF.md` with the version and digest. The launch facts:
-`ARYACODE_REPO` must point at a checkout with `node_modules`; use
-`DSH_DESKTOP_RENDERER_DEBUG_PORT=9333` (9222 is commonly taken); from an agent shell
-Electron needs `ELECTRON_DISABLE_SANDBOX=1` (sandboxed child processes fail to launch —
-see the HANDOFF launch note); swap versions with `pnpm remove` + `pnpm add <spec>` in the
-dev profile; stop only `electron.exe` whose command line matches `*AryaCode-dev*`, never
-`node.exe`. A hot-copy into a profile's `node_modules` is a debug aid, never a release.
-
-The plugin-manager's generic **Update** action only understands registry installs; updates
-for a git install go through the market card (or remove + reinstall). The engines remain
-pinned npm dependencies (rule 4) — only this plugin's own publishing moved to git.
+Evidence for a release is a pass on Dev AryaCode: install the tagged build, confirm both lanes mount
+(status route: `via`, tool counts), drive one window through a ref, load one page through the browser
+lane, press Esc and see it stop; record it in `HANDOFF.md` with the version and digest.

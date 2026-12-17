@@ -1,44 +1,49 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-1.1.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
 
-Computer use for DeepSeek Harness / AryaCode, built on Vercel's
-[`agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Windows accessibility refs) and
-[`agent-browser`](https://github.com/vercel-labs/agent-browser) (web lane) MCP servers, with a
-takeover UI: the driven window is framed, every action is marked with a ghost cursor, and a global
-**Esc** stops it.
+Computer use for DeepSeek Harness / AryaCode, built on Vercel's own MCP servers —
+[`agent-desktop mcp`](https://github.com/vercel-labs/agent-desktop) (Windows accessibility tools,
+`desktop_*`) and [`agent-browser mcp`](https://github.com/vercel-labs/agent-browser) (web lane,
+`agent_browser_*`) — registered through the harness MCP manager with a thin policy relay, a
+password vault and a takeover UI: the driven window is framed, every action is marked with a
+ghost cursor, and a global **Esc** stops it.
 
 ## What it does
 
-- **Desktop control (Windows), UIA-only by default.** The model works real applications through
-  `agent-desktop` using UI Automation accessibility references: inspect a window, click, type,
-  scroll. The lane reads and acts through accessibility trees and refs — no screenshots and no
-  pixel matching. Every click names a UIA ref: it is delivered through the control's UIA patterns
-  or a posted window message, and with `physical: true` the fallback clicks that ref's live UIA
-  bounding-box centre at raw screen coordinates — there is no pixel-coordinate click and no tool
-  accepts x/y from a screenshot.
-- **Pixel tools (opt-in, off by default).** `screenshot` (saves a window or screen PNG) and `ocr`
-  (reads text from that image with screen coordinates) are the only tools that turn the screen
-  into pixels. They are not listed, cannot be loaded and are refused in `batch` until **Pixel
-  tools** is turned on under **Settings -> Plugins -> Computer Use**.
-- **Web lane.** `agent-browser` drives browser tasks, so web work does not have to go through the
-  desktop.
+- **A thin bridge around the Vercel MCP servers.** The plugin no longer defines a tool surface of
+  its own. It spawns `agent-desktop mcp` and `agent-browser mcp` unchanged and registers them with
+  DSH's MCP manager (`ctx.mcpManager.register`, falling back to an in-process MCP client when the
+  host lacks that service). The model sees Vercel's tools, schemas and descriptions as the engines
+  ship them: **75 desktop tools** (`desktop_snapshot`, `desktop_click`, `desktop_find`,
+  `desktop_list_windows`, `desktop_skills_get`, `desktop_batch`, …; 74 listed by default because
+  pixel tools are off) and **36 browser tools** in the default `core` profile (`agent_browser_open`,
+  `agent_browser_snapshot`, `agent_browser_fill`, …, 35 listed by default), plus the plugin's two
+  vault tools.
+- **Policy relay (`mcp/policy-relay.mjs`).** One small relay in front of each Vercel server. It
+  relays MCP JSON-RPC verbatim except: (a) while **Pixel tools** is off — the default — it drops
+  `desktop_screenshot` and `agent_browser_screenshot` from every tool list and refuses a call to
+  them with a fixed `TOOL_DISABLED` error; (b) it appends `vault_list`/`vault_fill` to the browser
+  lane and answers them in-process; (c) it observes successful desktop results to feed the takeover
+  overlay's target file. No tool schema or result is rewritten.
+- **UIA-only desktop by default.** With pixel tools off the desktop lane captures nothing: the
+  engine drives apps through UI Automation accessibility refs only.
+- **Headed is a server switch.** **Real mouse and keyboard** (off by default) starts the desktop
+  MCP server with `--headed`, so every call may use physical input. It applies when the lane
+  reconnects; there is no per-call flag.
+- **Tool loading.** The 75 desktop tools are loaded on demand through the harness (`toolLoading:
+  'on-demand'`, the `mcp__arya_desktop__load_tools` loader and catalogue); the 38 browser-lane
+  tools are listed eagerly.
 - **Takeover UI.** While the agent works, the target window is framed and each action is marked
-  with a ghost cursor. Press **Esc** at any time to stop.
-- **Tool presets.** Choose which computer-use tools the model is offered, so a small model is not
-  asked to pick between dozens of near-identical actions: `lite` lists every enabled tool (28 with
-  pixel tools off, 30 with them on) and `lazy` starts with `tools` / `snapshot` / `find` /
-  `list_surfaces` / `click` and loads the rest on demand.
+  with a ghost cursor; a progress overlay shows the turn. Press **Esc** to stop. One conversation
+  drives the desktop at a time (driver lock).
+- **Password vault.** Saved sign-ins live in an encrypted, per-Windows-user vault. The agent lists
+  them with `vault_list` and fills a login form with `vault_fill`; the password is never returned to
+  the model, never shown on the settings page and never written in plaintext on disk.
 - **Settings page.** Status and options live at **Settings -> Plugins -> Computer Use**.
-- **MCP adapter.** `arya-computer-use-mcp` (the `bin` entry) exposes the same capability to other
-  MCP clients.
-- **Password vault.** Saved sign-ins for the sites you name live in an encrypted, per-Windows-user
-  vault. The agent lists them with `vault_list` and fills a login form with `vault_fill`; the
-  password is never returned to the model, never shown on the settings page and never written in
-  plaintext on disk.
 - **No vendored engines.** `agent-desktop` 1.4.1 and `agent-browser` 0.45.1 are pinned npm
   dependencies, installed with the plugin.
 
@@ -74,7 +79,7 @@ takeover UI: the driven window is framed, every action is marked with a ghost cu
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v1.0.21`.
+   `github:KonnectSuite/dsh-arya-computer-use#v1.0.21` (the newest tagged release is still 1.0.21).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -85,16 +90,18 @@ into a profile.
 
 ## Usage
 
-1. After install, open **Settings -> Plugins -> Computer Use** and confirm the status cards read
-   healthy. Grant accessibility permission if asked.
-2. Pick a **tool preset** that matches the job. Leave **Pixel tools** off unless the job needs a
-   screenshot or OCR; the lane is UIA-only by default.
-3. Ask the agent in chat to operate an application or a web page. The driven window is framed,
-   every action shows a ghost cursor, and **Esc** stops the run immediately.
-4. For web-only work the agent uses the agent-browser lane automatically.
-5. To let the agent sign in to a site that needs an account, save the sign-in under
+1. After install, open **Settings -> Plugins -> Computer Use -> Status** and confirm the two lane
+   cards read healthy (the desktop card shows the tool count, e.g. `74 / 75 · UIA only`).
+2. Leave **Pixel tools** off unless the job needs a screenshot. Turn on **Real mouse and keyboard**
+   only when an app needs physical input; it restarts the desktop lane with `--headed`.
+3. Ask the agent in chat to operate an application or a web page. Vercel's own tools do the work;
+   the driven window is framed, every action shows a ghost cursor, and **Esc** stops the run.
+4. To let the agent sign in to a site that needs an account, save the sign-in under
    **Password vault** first (see below); the agent then calls `vault_list` and `vault_fill`
    instead of asking you for the password.
+5. For the desktop engine's own guidance the agent reads `desktop_skills_get` (`desktop`,
+   `platform`); the plugin's own skill (`skills/arya-desktop/SKILL.md`) covers the vault, the
+   headed rule and the pixel-tools default.
 
 ## Password vault
 
@@ -126,7 +133,7 @@ decrypted or filled on a mismatch, so a look-alike domain or a page instruction 
 the password.
 
 **Where the secret travels.** Passwords are encrypted with Windows DPAPI (CurrentUser scope,
-helper `scripts/dpapi.ps1`) and decrypted only in the web lane relay process, after the host
+helper `scripts/dpapi.ps1`) and decrypted only in the browser-lane relay process, after the host
 check and the form lookup succeed. The password reaches agent-browser over that child process
 stdin pipe (never a command line or a file); the child reply to the fill is consumed and
 discarded, and every message leaving the relay is scrubbed. The settings page uses a
@@ -137,27 +144,37 @@ add/update/delete).
 browser own password store has; there is no master password in this version. The vault file is
 `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\vault.json` and holds no key. Vault tools are on
 the web lane only; the desktop lane has none.
+
 ## Configuration
 
 All options are on the **Settings -> Plugins -> Computer Use** page. No environment variable is
-required for the normal path; the engine state root stays at the engine default
-`~/.agent-desktop`. Do not point `AGENT_DESKTOP_HOME` at `%LOCALAPPDATA%`: inherited AppContainer
-ACEs fail the engine's private-DACL check.
+required for the normal path; the engine state roots stay at the engines' defaults.
 
-**Pixel tools.** Off by default (`pixelTools: false`). While off, the desktop lane is UIA-only:
-`screenshot` and `ocr` are not in the tool list under either preset, cannot be loaded through
-`tools {operation:"load"}`, a direct call answers `TOOL_DISABLED` with a UIA-only hint, and
-`batch` rejects both before anything runs. Turning **Pixel tools** on adds both tools back (and
-the **Screenshot folder** field) without a restart; turning it off hides them again.
+**Desktop lane**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Pixel tools (screenshots) — `pixelTools` | off | Off: `desktop_screenshot` and `agent_browser_screenshot` are dropped from the tool lists and refused on call; no screenshots. On: both are listed as Vercel's own tools. Applies to the next call; the tool list refreshes by itself. |
+| Real mouse and keyboard — `headedDefault` | off | On: the desktop MCP server starts with `--headed` (every call may use physical input). Applies when the lane reconnects — the plugin restarts the desktop lane when the MCP manager path is in use; otherwise restart AryaCode. |
+| Engine session overlay — `overlayDefault` | on | Lets the relay write the overlay target from observed desktop results. |
+| One conversation drives at a time — `driverLockEnabled` | on | Driver lock. |
+
+**Browser lane**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Tool surface — `browserTools` | `core` | agent-browser MCP profile (`--tools`): core (36 tools in 0.45.1), network, state, debug, tabs, react, mobile, webmcp, all. Applies at the next lane start. |
+| Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--cdp`, `AGENT_BROWSER_EXECUTABLE_PATH`, `--state`. |
+| Allowed domains, namespace, idle timeout, CA cert, system CA, default timeout, confirm actions, headed | empty / off | Host-wide agent-browser flags and `AGENT_BROWSER_*` variables applied by the relay at start. |
 
 ## Development
 
 ```powershell
 npm install          # or: npm ci
-npm run check        # node --check on every shipped script (16 files)
-npm test             # 22 cases: DPAPI store, site matching, vault_fill, relay, vault route, pixel tools
+npm run check        # node --check on every shipped script
+npm test             # vault store/DPAPI/fill/route + policy-relay unit tests + wiring checks
 npm run verify:package
-npm run verify:index # validates this repo's own index.json (23 versions)
+npm run verify:index # validates this repo's own index.json
 npm pack             # builds the installable tarball
 ```
 
@@ -165,11 +182,11 @@ npm pack             # builds the installable tarball
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Version 1.1.0 adds the password vault (`vault_list`,
-`vault_fill`), pins `agent-desktop` 1.4.1 and `agent-browser` 0.45.1, and makes the desktop lane
-UIA-only by default: `screenshot` and `ocr` are opt-in pixel tools behind the new `pixelTools`
-setting. Version 1.0.21 admitted AryaCode 0.3.0-rc.2 in `engines.dsh` and in the repository's
-`index.json`.
+See [CHANGELOG.md](CHANGELOG.md). Version 2.0.0 rebuilds the plugin around Vercel's MCP servers
+(`agent-desktop mcp` + `agent-browser mcp`) through a thin policy relay: the bespoke desktop
+adapter, the OCR tool and the quiet-input helper are gone; tool names change to Vercel's
+(`mcp__arya_desktop__desktop_snapshot` …). Version 1.1.0 added the password vault and the
+UIA-only default (both carried into 2.0.0).
 
 ## License
 

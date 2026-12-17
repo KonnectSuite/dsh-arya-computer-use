@@ -1,18 +1,15 @@
 // Settings for dsh-arya-computer-use. Derived from dsh-computer-use-win (MIT),
 // trimmed to the takeover/indicator fields this plugin uses, plus behavior
-// switches for the adapter (headedDefault, overlayDefault, driverLockEnabled).
+// switches for the lanes (headedDefault, overlayDefault, driverLockEnabled,
+// pixelTools).
 
 import { readFileSync } from 'node:fs';
 
 // The one JSON reader for every control-file read in this package (settings,
 // takeover state, activity, target, layout). The control files are documented as
 // hand-editable, and Windows editors — Notepad included — write a UTF-8 BOM by
-// default, which JSON.parse rejects ("Unexpected token '﻿'"). Every reader here
-// used to swallow that in a catch and fall back to defaults, so a user could
-// edit settings.json and see nothing happen, with no error anywhere. Measured
-// 2026-11-20: a BOM'd control file made the browser lane start with zero flags
-// and an empty env while the file plainly named them. Strip the BOM, keep the
-// throw for genuinely broken JSON so callers still report it.
+// default, which JSON.parse rejects. Strip the BOM, keep the throw for genuinely
+// broken JSON so callers still report it.
 export function readJsonFile(file) {
   const raw = readFileSync(file, 'utf8');
   return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
@@ -27,16 +24,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   indicatorEnabled: true, cursorIndicatorEnabled: true, remoteIndicatorVisible: true, indicatorText: 'Arya is controlling your computer', pointerLabel: 'Arya',
   indicatorPosition: 'top', indicatorIdleMs: 800, stopShortcut: '',
   resumeToken: 0, previewToken: 0,
-  headedDefault: false, overlayDefault: true, driverLockEnabled: true, toolPreset: 'lite', pixelTools: false,
+  // Desktop lane: headedDefault becomes --headed on the agent-desktop MCP
+  // server (server-wide, set at start); pixelTools keeps the two Vercel screen
+  // capture tools off unless the person turns them on.
+  headedDefault: false, overlayDefault: true, driverLockEnabled: true, pixelTools: false,
+  // Browser lane: agent-browser MCP server flags (mcp/policy-relay.mjs).
   browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false,
-  browserToolFlags: 'strip', browserExecutablePath: '',
-  // Host-wide web-lane flags the launcher really passes (1.0.13): domains, idle
-  // shutdown, daemon namespace, certificate trust, default call timeout, and the
-  // consent list for upstream policy actions. Empty = the engine's own default.
+  browserExecutablePath: '',
   browserAllowedDomains: '', browserIdleTimeout: '', browserNamespace: '', browserCaCert: '',
   browserUseSystemCa: false, browserDefaultTimeoutMs: 0, browserConfirmActions: '',
-  // Desktop-lane knobs that were adapter constants before 1.0.13.
-  engineCallTimeoutMs: 150000, leaseRetryBaseMs: 800, screenshotDir: '',
 });
 
 export const STOP_SHORTCUT_PATTERN = /^(?:(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(?:Win\+)?(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Enter|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Pause|CapsLock|NumLock|ScrollLock))?$/;
@@ -53,6 +49,13 @@ export function normalizeStopShortcut(value) {
   return [...modifiers.filter(part => parts.includes(part)), key].join('+');
 }
 
+// Settings 1.1.0 and earlier offered fields that 2.0.0 no longer has (the
+// desktop adapter is gone, so its preset, schema trimming, screenshot folder
+// and call ceilings went with it). A saved config that still carries them must
+// not keep the plugin from loading — they are dropped like any other stale
+// choice, and reported.
+export const LEGACY_SETTINGS_KEYS = Object.freeze(['toolPreset', 'browserToolFlags', 'screenshotDir', 'engineCallTimeoutMs', 'leaseRetryBaseMs']);
+
 // A saved value this version does not offer (chosen in another version, or
 // edited by hand) must not keep the plugin from loading: DSH refuses the whole
 // entry when one value fails, and every tool then disappears with no visible
@@ -64,13 +67,12 @@ const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'cursorI
 SETTING_CHOICES.progressOverlayPosition = ['top-right','top-left','bottom-right','bottom-left','custom'];
 SETTING_CHOICES.progressOverlayMode = ['source','summary'];
 SETTING_CHOICES.browserTools = ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'];
-SETTING_CHOICES.browserToolFlags = ['strip', 'lean', 'off'];
-SETTING_CHOICES.toolPreset = ['lite', 'lazy'];
 export function repairStaleSettings(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { value: input, repaired: [] };
   const value = { ...input }, repaired = [];
   const read = key => typeof value[key]?.get === 'function' ? value[key].get() : value[key];
   const reset = key => { repaired.push(`${key}: ${JSON.stringify(read(key))}`); delete value[key]; };
+  for (const key of LEGACY_SETTINGS_KEYS) if (read(key) != null) reset(key);
   for (const [key, allowed] of Object.entries(SETTING_CHOICES)) if (read(key) != null && !allowed.includes(read(key))) reset(key);
   for (const key of SETTING_SWITCHES) if (read(key) != null && typeof read(key) !== 'boolean') reset(key);
   return { value, repaired };
@@ -98,9 +100,7 @@ export function normalizeSettings(input = {}) {
   }
   if (!SETTING_CHOICES.progressOverlayPosition.includes(value.progressOverlayPosition)) throw new Error('Invalid progressOverlayPosition');
   if (!SETTING_CHOICES.progressOverlayMode.includes(value.progressOverlayMode)) throw new Error('Invalid progressOverlayMode');
-  if (!SETTING_CHOICES.toolPreset.includes(value.toolPreset)) throw new Error('toolPreset must be one of ' + SETTING_CHOICES.toolPreset.join(', '));
   if (!SETTING_CHOICES.browserTools.includes(value.browserTools)) throw new Error('browserTools must be one of ' + SETTING_CHOICES.browserTools.join(', '));
-  if (!SETTING_CHOICES.browserToolFlags.includes(value.browserToolFlags)) throw new Error('browserToolFlags must be one of ' + SETTING_CHOICES.browserToolFlags.join(', '));
   for (const key of ['browserProfile', 'browserSession', 'browserStateFile', 'browserCdp', 'browserExecutablePath']) {
     if (typeof value[key] !== 'string') throw new Error(`${key} must be a string`);
     if (/[\r\n\x00-\x1f]/.test(value[key])) throw new Error(`${key} must be one line`);
@@ -110,11 +110,10 @@ export function normalizeSettings(input = {}) {
   if (value.browserCdp && !/^(?:\d{1,5}|https?:\/\/\S+|wss?:\/\/\S+)$/.test(value.browserCdp)) throw new Error('browserCdp must be a port, an http(s):// URL or a ws:// URL');
   if (value.browserStateFile && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.browserStateFile)) throw new Error('browserStateFile must be an absolute path');
   if (value.browserExecutablePath && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.browserExecutablePath)) throw new Error('browserExecutablePath must be an absolute path');
-  if (value.screenshotDir && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.screenshotDir)) throw new Error('screenshotDir must be an absolute path, or empty for the plugin folder');
   if (value.browserCaCert && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.browserCaCert)) throw new Error('browserCaCert must be an absolute path to a PEM file');
   // agent-browser takes these as a comma-joined list / a single value; keep them
   // one-line and shape-checked so a bad value fails at save, not at daemon start.
-  for (const key of ['browserAllowedDomains', 'browserIdleTimeout', 'browserNamespace', 'browserCaCert', 'browserConfirmActions', 'screenshotDir']) {
+  for (const key of ['browserAllowedDomains', 'browserIdleTimeout', 'browserNamespace', 'browserCaCert', 'browserConfirmActions']) {
     if (typeof value[key] !== 'string') throw new Error(`${key} must be a string`);
     if (/[\r\n\x00-\x1f]/.test(value[key])) throw new Error(`${key} must be one line`);
     value[key] = value[key].trim();
@@ -129,9 +128,6 @@ export function normalizeSettings(input = {}) {
   }
   if (!Number.isInteger(value.browserDefaultTimeoutMs) || value.browserDefaultTimeoutMs < 0 || value.browserDefaultTimeoutMs > 600000) throw new Error('browserDefaultTimeoutMs must be 0 (engine default) or 1000–600000');
   if (value.browserDefaultTimeoutMs > 0 && value.browserDefaultTimeoutMs < 1000) throw new Error('browserDefaultTimeoutMs must be 0 (engine default) or at least 1000');
-  if (!Number.isInteger(value.engineCallTimeoutMs) || value.engineCallTimeoutMs < 10000 || value.engineCallTimeoutMs > 300000) throw new Error('engineCallTimeoutMs must be 10000–300000');
-  if (!Number.isInteger(value.leaseRetryBaseMs) || value.leaseRetryBaseMs < 0 || value.leaseRetryBaseMs > 10000) throw new Error('leaseRetryBaseMs must be 0 (no retry) or 100–10000');
-  if (value.leaseRetryBaseMs > 0 && value.leaseRetryBaseMs < 100) throw new Error('leaseRetryBaseMs must be 0 (no retry) or at least 100');
   for (const key of ['resumeToken', 'previewToken', 'progressPreviewToken']) {
     if (!Number.isSafeInteger(value[key]) || value[key] < 0) throw new Error(`${key} must be a nonnegative integer`);
   }

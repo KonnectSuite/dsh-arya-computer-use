@@ -6,7 +6,8 @@
 import { atomicJson } from './takeover.mjs';
 
 export function isDesktopTool(name = '') {
-  return /^mcp__arya_desktop__(?!tools$)[a-z_]+$/.test(name);
+  // The lanes are Vercel's own MCP servers: desktop tools are named desktop_*.
+  return /^mcp__arya_desktop__desktop_[a-z_]+$/.test(name);
 }
 
 export const ACTIVITY_IDLE_MS = 30000;
@@ -28,22 +29,43 @@ const tail = (text, limit) => text.length > limit ? '…' + text.slice(-(limit -
 // Plain-language names for what a call does. They come from the tool name and
 // the shape of the call, never from values: no typed text, URLs, selectors or
 // coordinates.
+// Vercel agent-desktop MCP tool names (desktop_*): the tool's own command.
 const LABELS = {
-  snapshot: 'read window content', find: 'find elements', get: 'read element', is: 'check element state',
-  click: 'click element', set_value: 'set value', type: 'type text', press: 'press keys', scroll: 'scroll',
-  list_windows: 'list windows', launch: 'launch app', wait: 'wait', screenshot: 'take screenshot',
-  ocr: 'read screen text',
+  desktop_snapshot: 'read window content', desktop_find: 'find elements', desktop_get: 'read element', desktop_is: 'check element state',
+  desktop_click: 'click element', desktop_double_click: 'double-click element', desktop_right_click: 'right-click element', desktop_triple_click: 'triple-click element',
+  desktop_focus: 'focus element', desktop_set_value: 'set value', desktop_clear: 'clear field', desktop_type: 'type text', desktop_press: 'press keys',
+  desktop_scroll: 'scroll', desktop_scroll_to: 'scroll to element', desktop_select: 'select option', desktop_check: 'check element', desktop_uncheck: 'uncheck element',
+  desktop_toggle: 'toggle element', desktop_expand: 'expand element', desktop_collapse: 'collapse element',
+  desktop_hover: 'hover element', desktop_drag: 'drag', desktop_mouse_move: 'move pointer', desktop_mouse_click: 'click pointer', desktop_mouse_wheel: 'scroll wheel',
+  desktop_key_down: 'hold key', desktop_key_up: 'release key',
+  desktop_list_windows: 'list windows', desktop_list_apps: 'list apps', desktop_list_surfaces: 'list surfaces', desktop_list_displays: 'list displays',
+  desktop_launch: 'launch app', desktop_close_app: 'close app', desktop_focus_window: 'focus window', desktop_resize_window: 'resize window', desktop_move_window: 'move window',
+  desktop_minimize: 'minimize window', desktop_maximize: 'maximize window', desktop_restore: 'restore window', desktop_open_system_surface: 'open system surface',
+  desktop_wait: 'wait', desktop_screenshot: 'take screenshot', desktop_status: 'read engine status',
+  desktop_clipboard_get: 'read clipboard', desktop_clipboard_set: 'set clipboard', desktop_clipboard_clear: 'clear clipboard',
+  desktop_batch: 'run a batch', desktop_session_start: 'start session', desktop_session_end: 'end session', desktop_skills_get: 'read guide',
+  desktop_mouse_down: 'press pointer button', desktop_mouse_up: 'release pointer button',
+  desktop_list_notifications: 'list notifications', desktop_dismiss_notification: 'dismiss notification', desktop_dismiss_all_notifications: 'dismiss all notifications', desktop_notification_action: 'act on a notification',
+  desktop_permissions: 'read permissions', desktop_version: 'read engine version',
+  desktop_skills_list: 'list engine guides', desktop_skills_path: 'locate engine guides',
+  desktop_session_list: 'list sessions', desktop_session_gc: 'clean up sessions',
+  desktop_cursor_overlay_enable: 'enable engine overlay', desktop_cursor_overlay_disable: 'disable engine overlay',
+  desktop_trace_show: 'show engine trace', desktop_trace_export: 'export engine trace',
+  desktop_sandbox_install: 'install sandbox', desktop_sandbox_create: 'create sandbox', desktop_sandbox_start: 'start sandbox', desktop_sandbox_stop: 'stop sandbox', desktop_sandbox_status: 'read sandbox status', desktop_sandbox_list: 'list sandboxes', desktop_sandbox_rm: 'remove sandbox', desktop_sandbox_exec: 'run in the sandbox',
   // DSH's own tools that often run inside a computer-use turn.
   read_image: 'view screenshot', web_search: 'search web', web_fetch: 'read web page',
 };
 export function actionLabel(name = '', args = {}) {
   const tool = shortName(name);
-  if (tool === 'batch') {
-    const steps = Array.isArray(args.steps) ? args.steps : [];
-    const kinds = [...new Set(steps.map(step => actionLabel(`mcp__arya_desktop__${step?.action}`, callArguments(step?.arguments))).filter(Boolean))];
+  if (tool === 'desktop_batch' || tool === 'batch') {
+    const steps = Array.isArray(args.steps) ? args.steps : (Array.isArray(args.commands) ? args.commands : []);
+    const kinds = [...new Set(steps.map(step => {
+      const raw = String(Array.isArray(step) ? step[0] : step?.action ?? step?.command ?? '');
+      return actionLabel('mcp__arya_desktop__' + (raw.startsWith('desktop_') ? raw : 'desktop_' + raw), callArguments(step?.arguments ?? step?.args));
+    }).filter(Boolean))];
     return `run ${steps.length} actions${kinds.length ? ': ' + kinds.slice(0, 2).join(', ') + (kinds.length > 2 ? '…' : '') : ''}`;
   }
-  return LABELS[tool] ?? '';
+  return LABELS[tool] ?? LABELS['desktop_' + tool] ?? '';
 }
 
 // DSH's stop button aborts a call with a plain object ({kind:'user'}), and its

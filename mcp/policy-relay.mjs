@@ -1,0 +1,608 @@
+// Policy relay for the two Vercel MCP servers this plugin is built on.
+//
+//   node mcp/policy-relay.mjs desktop   ->  agent-desktop mcp [--headed]
+//   node mcp/policy-relay.mjs browser   ->  agent-browser mcp --tools <profile> ...
+//
+// The Vercel MCP server is the source of truth for the tools: this process
+// spawns it unchanged and relays MCP JSON-RPC verbatim, with four additions
+// that are the plugin's own policy and nothing else:
+//
+//  - Pixel tools deny-list (D1). `pixelTools` is off by default, so while it is
+//    off `desktop_screenshot` (desktop lane) and `agent_browser_screenshot`
+//    (browser lane) are dropped from every tools/list page and a tools/call
+//    for them is refused here with a fixed isError result. When the setting is
+//    on, neither name is denied and both are Vercel's own tools. The settings
+//    file is re-read for every tools/list and tools/call, so a toggle applies
+//    to the next call; a change is also announced to the host with
+//    notifications/tools/list_changed so the harness re-lists.
+//  - Password vault tools (browser lane only): `vault_list` and `vault_fill`
+//    are appended once to the final tools/list page and answered in-process
+//    while driving the same agent-browser session (mcp/vault-relay.mjs).
+//  - Overlay target (desktop lane only, observation): a successful desktop
+//    tool result that names a window rectangle updates control/target.json,
+//    the file the takeover overlay already reads. No tool or argument changes.
+//  - Facts: control/info-desktop.json / control/info-browser.json describe what
+//    this relay actually started and how many tools were listed.
+
+import { spawn } from 'node:child_process';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, platform, arch } from 'node:os';
+import { dirname, join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import { readJsonFile } from './settings.mjs';
+import { VAULT_TOOLS, isVaultTool, callVaultTool } from './vault-relay.mjs';
+
+const require = createRequire(import.meta.url);
+
+export const LANES = ['desktop', 'browser'];
+
+/* ------------------------------------------------------------ pixel policy */
+
+// The two Vercel tools that turn the screen into pixels, one per lane.
+export const PIXEL_TOOL_NAMES = Object.freeze({
+  desktop: ['desktop_screenshot'],
+  browser: ['agent_browser_screenshot'],
+});
+
+// Names denied on a lane for these settings. Nothing else is ever denied.
+export function deniedTools(lane, settings = {}) {
+  if (settings?.pixelTools === true) return [];
+  return [...(PIXEL_TOOL_NAMES[lane] ?? [])];
+}
+
+// Fixed refusal for a denied tools/call. Nothing is sent to the engine.
+export function pixelRefusal(lane, name) {
+  const message = lane === 'desktop'
+    ? `${name} captures the screen as pixels and pixel tools are off: the desktop lane is UIA-only. Turn on Pixel tools in Settings -> Plugins -> Computer Use to allow screenshots. Nothing ran.`
+    : `${name} captures the page as pixels and pixel tools are off. Turn on Pixel tools in Settings -> Plugins -> Computer Use to allow screenshots. Nothing ran.`;
+  const payload = { ok: false, error: 'TOOL_DISABLED', tool: name, lane, message };
+  return { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, isError: true };
+}
+
+// Drop the denied names from one tools/list result. Returns how many were
+// removed. The tools that stay are Vercel's own objects, untouched.
+export function filterTools(tools, denied) {
+  const drop = new Set(denied);
+  if (!Array.isArray(tools) || drop.size === 0) return 0;
+  let removed = 0;
+  for (let i = tools.length - 1; i >= 0; i--) {
+    if (drop.has(tools[i]?.name)) { tools.splice(i, 1); removed++; }
+  }
+  return removed;
+}
+
+/* ----------------------------------------------- browser engine resolution */
+
+// Lazy on purpose: index.js imports nativeBin() to report engine readiness, and
+// importing this module on a machine without agent-browser must not throw.
+const shimPath = () => require.resolve('agent-browser/bin/agent-browser.js');
+const browserPackageRoot = () => dirname(require.resolve('agent-browser/package.json'));
+
+function hostLibc() {
+  if (platform() !== 'linux') return undefined;
+  try {
+    const header = process.report?.getReport?.()?.header;
+    if (header?.glibcVersionRuntime) return 'glibc';
+    const shared = Array.isArray(header?.sharedObjects) ? header.sharedObjects : [];
+    if (shared.some((p) => /(?:^|\/)ld-musl-|libc\.musl-/.test(String(p)))) return 'musl';
+  } catch { /* no report on this runtime */ }
+  const so = arch() === 'arm64' ? 'aarch64' : 'x86_64';
+  return existsSync(`/lib/ld-musl-${so}.so.1`) ? 'musl' : 'glibc';
+}
+
+function legacyNativeBin() {
+  const dir = dirname(shimPath());
+  const os = platform();
+  const osKey = os === 'linux'
+    ? (hostLibc() === 'musl' ? 'linux-musl' : 'linux')
+    : (os === 'darwin' || os === 'win32') ? os : null;
+  let archKey = { x64: 'x64', x86_64: 'x64', arm64: 'arm64', aarch64: 'arm64' }[arch()];
+  if (!osKey || !archKey) return null;
+  if (osKey === 'win32' && archKey === 'arm64' && !existsSync(join(dir, 'agent-browser-win32-arm64.exe'))) {
+    archKey = 'x64';
+  }
+  const bin = join(dir, `agent-browser-${osKey}-${archKey}${osKey === 'win32' ? '.exe' : ''}`);
+  return existsSync(bin) ? bin : null;
+}
+
+function anchoredPlatformBin() {
+  const libc = hostLibc();
+  const archKey = arch() === 'arm64' ? 'arm64' : 'x64';
+  let packageName;
+  let file;
+  if (platform() === 'win32') {
+    packageName = '@agent-browser/cli-win32-x64-msvc';
+    file = 'agent-browser.exe';
+  } else if (platform() === 'darwin') {
+    packageName = `@agent-browser/cli-darwin-${archKey}`;
+    file = 'agent-browser';
+  } else if (platform() === 'linux') {
+    packageName = `@agent-browser/cli-linux-${archKey}-${libc === 'musl' ? 'musl' : 'gnu'}`;
+    file = 'agent-browser';
+  } else {
+    return null;
+  }
+  try {
+    const engineRequire = createRequire(join(browserPackageRoot(), 'package.json'));
+    const pkg = engineRequire.resolve(`${packageName}/package.json`);
+    const bin = join(dirname(pkg), 'bin', file);
+    return existsSync(bin) ? bin : null;
+  } catch {
+    return null;
+  }
+}
+
+// Resolve the agent-browser platform native and say HOW it was found (the
+// status panel shows this). Exported so the resolution is testable.
+export async function nativeBin() {
+  try {
+    const root = browserPackageRoot();
+    const upstream = await import('agent-browser/scripts/native.js');
+    const target = upstream.nativeTarget(platform(), arch(), upstream.hostLibc ? upstream.hostLibc() : undefined);
+    const found = upstream.findNativeBinary(root, target);
+    if (found && existsSync(found)) {
+      return { bin: found, mode: dirname(found) === dirname(shimPath()) ? 'package-bin' : 'platform-package' };
+    }
+  } catch { /* <=0.42 engine, or an exports field: fall through to the ladder */ }
+  const legacy = (() => { try { return legacyNativeBin(); } catch { return null; } })();
+  if (legacy) return { bin: legacy, mode: 'package-bin' };
+  const anchored = anchoredPlatformBin();
+  if (anchored) return { bin: anchored, mode: 'platform-package' };
+  return null;
+}
+
+// agent-desktop ships its natives inside its own bin/ folder (one per
+// platform-arch). Returns the one for this machine, or null.
+export function desktopNativeBin() {
+  const root = dirname(require.resolve('agent-desktop/package.json'));
+  const archKey = arch() === 'arm64' ? 'arm64' : 'x64';
+  const osKey = platform();
+  const exe = osKey === 'win32' ? '.exe' : '';
+  const candidates = [join(root, 'bin', `agent-desktop-${osKey}-${archKey}${exe}`)];
+  if (osKey === 'win32' && archKey === 'arm64') candidates.push(join(root, 'bin', 'agent-desktop-win32-x64.exe'));
+  for (const bin of candidates) if (existsSync(bin)) return { bin, mode: 'package-bin' };
+  return null;
+}
+
+function ensureExecutable(bin) {
+  if (platform() === 'win32') return;
+  try {
+    accessSync(bin, constants.X_OK);
+  } catch {
+    try {
+      chmodSync(bin, 0o755);
+    } catch (error) {
+      process.stderr.write(`arya policy relay: cannot make ${bin} executable: ${error.message}\n`);
+    }
+  }
+}
+
+/* ----------------------------------------------------------- lane settings */
+
+export function controlDir() {
+  const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
+  return join(local, 'dsh-plugin-arya-desktop', 'control');
+}
+
+function readSettings() {
+  const file = join(controlDir(), 'settings.json');
+  if (!existsSync(file)) return {};
+  try {
+    const parsed = readJsonFile(file);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
+// Comma/space separated list -> trimmed entries, no empties.
+export function domainList(value) {
+  const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,\s]+/) : [];
+  return raw.map((item) => String(item).trim()).filter(Boolean);
+}
+
+// The agent-browser MCP server command line (flags after `mcp`). The tool
+// profile (--tools) is chosen once at server start. Flag spellings and value
+// shapes are the pinned engine's own (verified against agent-browser 0.45.x
+// references and a live probe). There is no flag for a default call timeout in
+// mcp mode and the --allowed-domains flag does not enforce, so both go through
+// browserEnv() instead.
+export function browserArgs(settings = {}) {
+  const args = [shimPath(), 'mcp'];
+  const tools = text(settings.browserTools);
+  if (tools) args.push('--tools', tools);
+  const cdp = text(settings.browserCdp);
+  const profile = text(settings.browserProfile);
+  const session = text(settings.browserSession);
+  const state = text(settings.browserStateFile);
+  const executablePath = text(settings.browserExecutablePath);
+  if (cdp) args.push('--cdp', cdp);
+  if (profile) args.push('--profile', profile);
+  if (session) args.push('--session', session);
+  if (state) args.push('--state', state);
+  // In `mcp` server mode the daemon ignores --executable-path and honours
+  // AGENT_BROWSER_EXECUTABLE_PATH (browserEnv sets it); the flag stays as the
+  // CLI-mode marker.
+  if (executablePath) args.push('--executable-path', executablePath);
+  const idle = text(settings.browserIdleTimeout);
+  if (idle) args.push('--idle-timeout', idle);
+  const namespace = text(settings.browserNamespace);
+  if (namespace) args.push('--namespace', namespace);
+  const caCert = text(settings.browserCaCert);
+  if (caCert) args.push('--ca-cert', caCert);
+  if (settings.browserUseSystemCa === true) args.push('--use-system-ca');
+  const confirm = domainList(settings.browserConfirmActions);
+  for (const action of confirm) args.push('--confirm-actions', action);
+  if (settings.browserHeaded === true) args.push('--headed');
+  return args;
+}
+
+// Environment for the daemon (see browserArgs for why these go through env).
+export function browserEnv(settings = {}, base = process.env) {
+  const env = { ...base };
+  const executablePath = text(settings.browserExecutablePath);
+  if (executablePath) env.AGENT_BROWSER_EXECUTABLE_PATH = executablePath;
+  const domains = domainList(settings.browserAllowedDomains);
+  if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
+  const timeout = Number(settings.browserDefaultTimeoutMs);
+  if (Number.isFinite(timeout) && timeout >= 1000) env.AGENT_BROWSER_DEFAULT_TIMEOUT = String(Math.round(timeout));
+  return env;
+}
+
+/* --------------------------------------------------------- overlay target */
+
+const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : null));
+
+// A rectangle from a window record. Vercel's list-windows records look like
+// { id: 'w-123', bounds: { x, y, width, height }, is_focused, app_name, ... };
+// other payloads may carry left/top or w/h instead.
+export function rectOf(record) {
+  if (!record || typeof record !== 'object') return null;
+  const box = record.bounds && typeof record.bounds === 'object' ? record.bounds : record;
+  const left = num(box.left ?? box.x);
+  const top = num(box.top ?? box.y);
+  const width = num(box.width ?? box.w);
+  const height = num(box.height ?? box.h);
+  if (left === null || top === null || width === null || height === null || width <= 0 || height <= 0) return null;
+  return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
+}
+
+function pointOf(record) {
+  if (!record || typeof record !== 'object') return null;
+  const x = num(record.x), y = num(record.y);
+  return x === null || y === null ? null : { x: Math.round(x), y: Math.round(y) };
+}
+
+function envelopeOf(result) {
+  if (!result || typeof result !== 'object') return null;
+  const sc = result.structuredContent;
+  if (sc && typeof sc === 'object' && ('ok' in sc || 'command' in sc)) return sc;
+  const block = Array.isArray(result.content) ? result.content.find((b) => b && b.type === 'text' && typeof b.text === 'string') : null;
+  if (block) { try { return JSON.parse(block.text); } catch { /* plain text answer */ } }
+  return null;
+}
+
+// What one successful desktop tool result says about the window being driven
+// and where the action landed. Observation only: nothing here changes the call
+// or its result.
+export function targetFromResult(name, args, result) {
+  if (!result || result.isError === true) return null;
+  const env = envelopeOf(result);
+  if (!env || env.ok !== true) return null;
+  const data = env.data;
+  let window = null;
+  let pointer = null;
+  if (name === 'desktop_list_windows' && Array.isArray(data)) {
+    const wanted = args?.window_id;
+    const pick = (wanted && data.find((w) => w && w.id === wanted)) || data.find((w) => w && w.is_focused === true) || null;
+    window = rectOf(pick);
+  } else if (data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const key of ['window', 'focused_window', 'window_rect', 'target_window']) {
+      const candidate = data[key];
+      if (!candidate) continue;
+      const rect = rectOf(candidate);
+      if (rect) { window = rect; break; }
+    }
+    if (!window && name === 'desktop_focus_window') window = rectOf(data);
+    pointer = pointOf(data.pointer ?? data.point ?? data.cursor) ?? null;
+    if (!pointer) {
+      for (const key of ['element', 'match', 'target', 'clicked', 'control']) {
+        const candidate = data[key];
+        if (!candidate || typeof candidate !== 'object') continue;
+        const direct = pointOf(candidate.pointer ?? candidate.center);
+        if (direct) { pointer = direct; break; }
+        const rect = rectOf(candidate.bounds) ?? rectOf(candidate);
+        if (rect) { pointer = { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }; break; }
+      }
+    }
+  }
+  if (!window && !pointer) return null;
+  return { window, pointer };
+}
+
+/* ------------------------------------------------------------- the relay */
+
+// The core relay, in-process so tests can drive it with a fake child.
+//   lane     'desktop' | 'browser'
+//   child    { stdin: { write(line) }, ... }  the Vercel MCP server process
+//   denied   string[] names to drop/refuse (default: none)
+//   getDenied  optional () => string[] re-evaluated per tools/list & tools/call
+//   vault    true on the browser lane: append and answer vault_list/vault_fill
+//   observe  { file, enabled? } desktop only: write the overlay target file
+//   onFacts  optional (facts) => void after a tools/list response
+//   write    where host-bound lines go (default process.stdout)
+export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null } = {}) {
+  const pendingVault = new Map();
+  const pendingList = new Set();
+  const pendingCalls = new Map();
+  const outDecoder = new StringDecoder('utf8');
+  const inDecoder = new StringDecoder('utf8');
+  let outBuf = '';
+  let inBuf = '';
+  let seq = 0;
+  let listingTotal = 0;
+  let listingKept = 0;
+  const state = { window: null, pointer: null, lastTarget: null };
+  const facts = { toolCount: null, toolsTotal: null, toolsDenied: null, vaultTools: null };
+  const deniedNow = () => new Set(typeof getDenied === 'function' ? (getDenied() ?? []) : denied);
+
+  function callChildTool(name, args) {
+    return new Promise((resolve) => {
+      const id = `arya-vault-${++seq}`;
+      pendingVault.set(id, resolve);
+      try {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+      } catch (error) {
+        pendingVault.delete(id);
+        resolve({ isError: true, content: [{ type: 'text', text: String(error?.message ?? error) }] });
+      }
+    });
+  }
+
+  function writeTarget(window, pointer) {
+    if (!observe?.file) return;
+    if (typeof observe.enabled === 'function' && !observe.enabled()) return;
+    try {
+      const payload = JSON.stringify({ window: window ?? null, pointer: pointer ?? null, at: Date.now() });
+      if (payload === state.lastTarget) return;
+      state.lastTarget = payload;
+      mkdirSync(dirname(observe.file), { recursive: true });
+      const temp = `${observe.file}.${process.pid}.tmp`;
+      writeFileSync(temp, payload);
+      renameSync(temp, observe.file);
+    } catch { /* the overlay is optional */ }
+  }
+
+  function observeResult(name, args, msg) {
+    if (lane !== 'desktop') return;
+    try {
+      const seen = targetFromResult(name, args, msg.result);
+      if (!seen) return;
+      if (seen.window) state.window = seen.window;
+      if (seen.pointer) state.pointer = seen.pointer;
+      else if (seen.window) state.pointer = { x: Math.round(seen.window.left + seen.window.width / 2), y: Math.round(seen.window.top + seen.window.height / 2) };
+      if (state.window) writeTarget(state.window, state.pointer);
+    } catch { /* observation must never break a call */ }
+  }
+
+  function handleChildLine(line) {
+    let msg = null;
+    try { msg = JSON.parse(line); } catch { /* not JSON: forward as-is */ }
+    if (!msg) { write(line); return; }
+    if (msg.id !== undefined && pendingVault.has(msg.id)) {
+      const resolve = pendingVault.get(msg.id);
+      pendingVault.delete(msg.id);
+      if (msg.error) resolve({ isError: true, content: [{ type: 'text', text: `browser lane error ${msg.error.code ?? ''}: ${msg.error.message ?? ''}`.trim() }] });
+      else resolve(msg.result);
+      return;
+    }
+    if (msg.id !== undefined && pendingList.has(msg.id)) {
+      pendingList.delete(msg.id);
+      const result = msg.result;
+      if (result && Array.isArray(result.tools)) {
+        const engineOffered = result.tools.length;
+        const deniedNames = [...deniedNow()];
+        filterTools(result.tools, deniedNames);
+        // Paginated discovery: the client collects every page; our vault tools
+        // are appended only to the final page so they appear exactly once.
+        let added = 0;
+        if (vault && !result.nextCursor) {
+          for (const tool of VAULT_TOOLS) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; }
+        }
+        listingTotal += engineOffered;
+        listingKept += result.tools.length - added;
+        if (!result.nextCursor) {
+          facts.toolsTotal = listingTotal;
+          facts.toolCount = listingKept;
+          facts.toolsDenied = deniedNames;
+          facts.vaultTools = vault ? added : 0;
+          listingTotal = 0;
+          listingKept = 0;
+          if (typeof onFacts === 'function') { try { onFacts({ ...facts }); } catch { /* facts are best effort */ } }
+        }
+        write(JSON.stringify(msg));
+        return;
+      }
+    }
+    if (msg.id !== undefined && pendingCalls.has(msg.id)) {
+      const call = pendingCalls.get(msg.id);
+      pendingCalls.delete(msg.id);
+      observeResult(call.name, call.args, msg);
+    }
+    write(line);
+  }
+
+  function handleHostLine(line) {
+    let msg = null;
+    try { msg = JSON.parse(line); } catch { /* not JSON */ }
+    if (!msg) { child.stdin.write(line + '\n'); return; }
+    if (msg.method === 'tools/call' && msg.id !== undefined) {
+      const name = msg.params?.name;
+      const args = msg.params?.arguments ?? {};
+      if (vault && isVaultTool(name)) {
+        const id = msg.id;
+        Promise.resolve()
+          .then(() => callVaultTool(name, args, { call: callChildTool, ...vaultOptions }))
+          .then((result) => write(JSON.stringify({ jsonrpc: '2.0', id, result })))
+          .catch((error) => write(JSON.stringify({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'vault_error', message: String(error?.message ?? error).slice(0, 300) }) }] } })));
+        return;
+      }
+      if (deniedNow().has(name)) {
+        write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: pixelRefusal(lane, name) }));
+        return;
+      }
+      pendingCalls.set(msg.id, { name, args });
+      if (pendingCalls.size > 256) pendingCalls.delete(pendingCalls.keys().next().value);
+    }
+    if (msg.method === 'tools/list' && msg.id !== undefined) {
+      pendingList.add(msg.id);
+      if (!msg.params?.cursor) { listingTotal = 0; listingKept = 0; }
+    }
+    child.stdin.write(line + '\n');
+  }
+
+  function onChildData(chunk) {
+    outBuf += typeof chunk === 'string' ? chunk : outDecoder.write(chunk);
+    let cut;
+    while ((cut = outBuf.indexOf('\n')) >= 0) {
+      const line = outBuf.slice(0, cut);
+      outBuf = outBuf.slice(cut + 1);
+      if (line.length) handleChildLine(line);
+    }
+  }
+  function endChild() {
+    outBuf += outDecoder.end();
+    if (outBuf) { handleChildLine(outBuf); outBuf = ''; }
+  }
+  function onHostData(chunk) {
+    inBuf += typeof chunk === 'string' ? chunk : inDecoder.write(chunk);
+    let cut;
+    while ((cut = inBuf.indexOf('\n')) >= 0) {
+      const line = inBuf.slice(0, cut);
+      inBuf = inBuf.slice(cut + 1);
+      if (line.length) handleHostLine(line);
+    }
+  }
+  function endHost() {
+    inBuf += inDecoder.end();
+    if (inBuf) { handleHostLine(inBuf); inBuf = ''; }
+  }
+  return { onChildData, endChild, onHostData, endHost, pendingVault, pendingList, facts: () => ({ ...facts }), state: () => ({ ...state }) };
+}
+
+/* ------------------------------------------------------------------- main */
+
+function publishFacts(file, facts) {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ ...facts, at: new Date().toISOString() }, null, 2));
+  } catch (error) {
+    process.stderr.write(`arya policy relay: could not publish status facts: ${error.message}\n`);
+  }
+}
+
+async function main() {
+  const laneArg = (process.argv[2] || process.env.ARYA_RELAY_LANE || 'desktop').toLowerCase();
+  const lane = laneArg === 'browser' ? 'browser' : 'desktop';
+  const settings = readSettings();
+  const control = controlDir();
+  const factsFile = join(control, lane === 'desktop' ? 'info-desktop.json' : 'info-browser.json');
+
+  let child;
+  let native = null;
+  let nativeMode = 'shim';
+  let env = process.env;
+  let base;
+
+  if (lane === 'desktop') {
+    const found = desktopNativeBin();
+    native = found?.bin ?? null;
+    nativeMode = found?.mode ?? 'missing';
+    if (!native) {
+      process.stderr.write(`arya desktop lane: no native agent-desktop binary for ${platform()}-${arch()}\n`);
+      publishFacts(factsFile, { lane, server: 'agent-desktop mcp', native: null, nativeMode, error: 'native_missing' });
+      process.exit(1);
+    }
+    // D3: the headed switch is a server-start flag; every call shares it.
+    const flags = ['mcp', ...(settings.headedDefault === true ? ['--headed'] : [])];
+    env = { ...process.env };
+    child = spawn(native, flags, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
+    base = {
+      lane, server: 'agent-desktop mcp', native, nativeMode,
+      headed: settings.headedDefault === true, flags: flags.slice(1),
+      pixelTools: settings.pixelTools === true,
+    };
+  } else {
+    const args = browserArgs(settings);
+    const found = await nativeBin();
+    native = found?.bin ?? null;
+    nativeMode = found?.mode ?? 'shim';
+    if (!native) {
+      process.stderr.write(`arya browser lane: no native agent-browser binary for ${platform()}-${arch()}; using the npm shim\n`);
+    } else {
+      ensureExecutable(native);
+    }
+    env = browserEnv(settings);
+    child = native
+      ? spawn(native, args.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env })
+      : spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
+    base = {
+      lane, server: 'agent-browser mcp', native, nativeMode,
+      toolsProfile: text(settings.browserTools) || 'core',
+      flags: args.slice(args.indexOf('mcp') + 1),
+      env: Object.keys(env).filter((k) => k.startsWith('AGENT_BROWSER_')),
+      executablePath: text(settings.browserExecutablePath) || null,
+      pixelTools: settings.pixelTools === true,
+    };
+  }
+
+  child.on('error', (error) => {
+    process.stderr.write(`arya policy relay (${lane}): could not start the engine: ${error.message}\n`);
+    process.exit(1);
+  });
+  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+
+  const relay = createPolicyRelay({
+    lane,
+    child,
+    getDenied: () => deniedTools(lane, readSettings()),
+    vault: lane === 'browser',
+    observe: lane === 'desktop' ? { file: join(control, 'target.json'), enabled: () => readSettings().overlayDefault !== false } : null,
+    onFacts: (facts) => publishFacts(factsFile, { ...base, ...facts, denied: deniedTools(lane, readSettings()) }),
+  });
+  publishFacts(factsFile, { ...base, denied: deniedTools(lane, settings), toolCount: null, toolsTotal: null, toolsDenied: null });
+
+  process.stdin.on('data', (chunk) => relay.onHostData(chunk));
+  process.stdin.on('end', () => { relay.endHost(); try { child.stdin.end(); } catch { /* child gone */ } });
+  child.stdout.on('data', (chunk) => relay.onChildData(chunk));
+  child.stdout.on('end', () => relay.endChild());
+  child.stderr.pipe(process.stderr);
+  child.stdin.on('error', () => { /* child gone mid-write; the exit handler ends us */ });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => { try { child.kill(signal); } catch { /* already gone */ } });
+  }
+
+  // A pixelTools toggle re-lists on the next request anyway; also tell the
+  // host so its cached tool list refreshes now (the harness re-syncs on
+  // notifications/tools/list_changed).
+  let lastDenied = JSON.stringify(deniedTools(lane, settings));
+  const timer = setInterval(() => {
+    const now = JSON.stringify(deniedTools(lane, readSettings()));
+    if (now === lastDenied) return;
+    lastDenied = now;
+    try { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n'); } catch { /* host gone */ }
+  }, 1000);
+  timer.unref?.();
+}
+
+// Self-invocation guard: this module is imported by index.js (engine readiness)
+// as well as run as the lane's entry point, so main() must not fire on import.
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {
+  main().catch((error) => {
+    process.stderr.write(`arya policy relay: ${error?.stack || error}\n`);
+    process.exit(1);
+  });
+}

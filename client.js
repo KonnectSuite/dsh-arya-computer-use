@@ -34,10 +34,9 @@ window.__ModuleLoader__.load({
       remoteIndicatorVisible: true, indicatorText: 'Arya is controlling your computer', pointerLabel: 'Arya', indicatorPosition: 'top',
       indicatorIdleMs: 800, stopShortcut: '', resumeToken: 0, previewToken: 0,
       headedDefault: false, overlayDefault: true, driverLockEnabled: true,
-      toolPreset: 'lite', pixelTools: false,
-      browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserExecutablePath: '', browserHeaded: false, browserToolFlags: 'strip',
+      pixelTools: false,
+      browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserExecutablePath: '', browserHeaded: false,
       browserAllowedDomains: '', browserIdleTimeout: '', browserNamespace: '', browserCaCert: '', browserUseSystemCa: false, browserDefaultTimeoutMs: 0, browserConfirmActions: '',
-      engineCallTimeoutMs: 150000, leaseRetryBaseMs: 800, screenshotDir: '',
     };
     const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
     const dictionaries = {
@@ -60,16 +59,12 @@ window.__ModuleLoader__.load({
         progressOpacity: '背景不透明度（%）', progressWidth: '宽度（像素）', progressHeight: '高度（像素）',
         progressPosition: '浮窗位置', progress_topRight: '右上', progress_topLeft: '左上', progress_bottomRight: '右下', progress_bottomLeft: '左下', progress_custom: '自定义',
         progressX: 'X 坐标', progressY: 'Y 坐标', progressShortcut: '浮窗解锁快捷键', progressShortcutHint: '按下后临时解锁浮窗以便拖动。留空表示不设置。',
-        toolSurfaceTitle: '工具范围', toolPreset: '工具预设', toolPresetHint: 'lite 直接列出全部已启用的工具（开启像素工具时 30 个，关闭时 28 个）；lazy 只暴露 tools / snapshot / find / list_surfaces / click，其余按需加载。修改后需重启 MCP 生效。', toolPresetLite: 'lite · 全部已启用', toolPresetLazy: 'lazy · 按需加载', pixelTools: '像素工具（截图、OCR）', pixelToolsHint: '默认关闭：桌面通道只通过 UI 自动化无障碍引用读取和操作应用，不截屏、不保存截图、不运行 OCR。开启后会把 screenshot 和 ocr 两个工具重新加入工具列表（它们会把窗口或屏幕保存为图像，可能包含桌面上的任何可见内容）。下次调用即生效，工具列表会自动刷新。', pixelToolsOffTag: '关闭 · 像素工具已禁用', pixelToolsFactOff: '仅 UIA',
-        behaviorTitle: '操作方式', headedDefault: '真实鼠标和键盘', headedDefaultHint: '默认关闭：点击通过辅助功能接口或后台发送的消息完成，文本走值模式或以 WM_CHAR 后台投递，指针和前台窗口仍归你。开启后本对话内允许真实键盘鼠标输入（focus、focus_window，以及安静层级未成功的点击或输入），会移动指针并短暂聚焦目标窗口。单次调用写 physical: true 是更窄的选择。',
+        toolSurfaceTitle: '工具范围', pixelTools: '像素工具（截图）', pixelToolsHint: '默认关闭：不截屏。桌面通道通过 UI 自动化无障碍引用读取和操作应用（UIA），浏览器通道也不暴露截图工具。开启后，Vercel 引擎自带的截图工具会重新出现在工具列表中：桌面的 desktop_screenshot 与浏览器的 agent_browser_screenshot（它们会把窗口、屏幕或页面保存为图像，可能包含屏幕上的任何可见内容）。下次调用即生效，工具列表会自动刷新。', pixelToolsOffTag: '关闭 · 不截屏', pixelToolsFactOff: '仅 UIA',
+        behaviorTitle: '操作方式', headedDefault: '真实鼠标和键盘（--headed）', headedDefaultHint: '默认关闭：桌面 MCP 服务以无头方式运行，Vercel 引擎只通过无障碍模式在后台操作，不移动指针、不抢前台。开启后，桌面服务启动时带 --headed，每次调用都允许引擎使用真实键盘和鼠标输入（会移动指针并聚焦窗口）。这是服务级设置，在桌面通道重新连接后生效（切换时插件会自动重启桌面通道）。',
         overlayDefault: '引擎会话叠加层', overlayDefaultHint: '启动桌面会话时启用引擎自带的光标叠加层。Arya 的虚拟光标不依赖它；除非你也想要引擎的标记，否则保持关闭。',
         driverLock: '单会话驱动', driverLockHint: '同一时间只允许一个对话操作桌面；其他对话调用桌面工具会收到 BUSY 提示。关闭后最近使用的对话自动接管。',
-        engineCallTimeout: '单次调用上限（毫秒）', engineCallTimeoutHint: '一次引擎调用超过这个时间就返回超时信封。10000–300000；默认 150000。',
-        leaseRetryBase: '争用重试基数（毫秒）', leaseRetryBaseHint: '桌面锁被占用时的重试间隔基数，每次翻倍（默认 800 → 1600 → 3200）。0 表示不重试、立即回答。100–10000。',
-        screenshotDir: '截图目录', screenshotDirHint: 'screenshot 与 ocr 保存 PNG 的绝对路径目录；仅在开启像素工具时使用。留空则用插件目录下的 screenshots。',
         browserTitle: '网页通道', webToolsGroup: '暴露哪些工具', webBrowserGroup: '使用哪个浏览器', webNetworkGroup: '网络与信任',
-        browserTools: '工具范围', browserToolsHint: 'agent-browser 向 MCP 暴露的工具集（0.45.0 实测）：core 33 个、network 9、state 27、debug 40、tabs 14、react 8、mobile 15、webmcp 4、all 161。修改后需重启 MCP 生效。',
-        browserFlags: '精简工具定义', browserFlagsHint: '插件启动网页通道时会把 host-wide 参数设好（域名走 AGENT_BROWSER_ALLOWED_DOMAINS，空闲超时、命名空间、证书、确认动作走命令行参数），因此每个工具里重复的这些参数可以删掉：strip 在 core 上删除 52 处参数（schema 27,996 B → 20,382 B，约省 1.9k token），lean 只保留会话与状态恢复相关项，off 保持 agent-browser 原样。修改后需重启 MCP 生效。', browserFlagsStrip: 'strip · 全部删除', browserFlagsLean: 'lean · 保留会话项', browserFlagsOff: 'off · 保持原样',
+        browserTools: '工具范围', browserToolsHint: 'agent-browser 0.45.1 MCP 实测：core 36 个（默认）；其他档位 network / state / debug / tabs / react / mobile / webmcp / all 也可选。修改后需重启 MCP 生效。',
         browserProfile: 'Chrome 配置', browserProfileHint: '配置名称（如 Default）或目录路径，让网页通道复用你的登录状态。',
         browserSession: '会话名', browserSessionHint: '隔离的会话键；不同会话名的 Cookie 与标签页彼此独立。',
         browserCdp: '连接我的浏览器', browserCdpHint: 'CDP 地址，例如 http://127.0.0.1:9222。用 --remote-debugging-port=9222 启动 Chrome 即可共享已登录的窗口。',
@@ -115,13 +110,16 @@ window.__ModuleLoader__.load({
         statusMode: { packagebin: '随包二进制', platformpackage: '平台包', shim: 'JS 兜底', downloaded: '已下载' },
         see: '查看了屏幕', read: '读取了界面控件', windows: '查看了打开的窗口', findControl: '查找了界面控件',
         clickAction: '点击了目标', valueAction: '填写了控件内容', typeAction: '输入了文本', keyAction: '发送了按键',
-        scrollAction: '滚动了页面', waitAction: '等待了界面响应', ocrAction: '识别了屏幕文字',
+        scrollAction: '滚动了页面', waitAction: '等待了界面响应',
         launchAction: '请求启动应用', toolsAction: '查看了工具配置', working: '正在操作…', completed: '已完成',
         failedAction: '未完成', stoppedAction: '已停止', seriesTitle: '本轮桌面操作', sentOnly: '操作已发送，效果待确认',
         showDetails: '查看步骤和截图', seriesCount: '步操作', stepError: '操作失败', and: '，并',
         toggleControl: '切换了控件', expandControl: '展开了控件分组', scrollTo: '滚动到了目标', chooseOption: '选择了选项',
         focusTarget: '聚焦了目标', clearField: '清空了控件',
         dialogSurfaces: '查看了对话框与菜单', restoreWin: '还原了最小化窗口',
+        hoverAction: '悬停在控件上', dragAction: '拖动了控件', pointerAction: '操作了指针', closeApp: '关闭了应用', windowAction: '移动或调整了窗口',
+        notificationsAction: '查看了通知', clipboardAction: '操作了剪贴板', statusAction: '查看了引擎状态', guideAction: '查看了引擎指南',
+        sessionAction: '管理了引擎会话', overlayAction: '更改了引擎覆盖层', traceAction: '使用了引擎跟踪', sandboxAction: '使用了引擎沙箱', dialogPage: '处理了浏览器对话框',
         openPage: '打开了网页', readPage: '读取了网页', lookPage: '查看了网页', clickPage: '点击了网页元素', typePage: '在网页中输入',
         keyPage: '发送了按键', shotPage: '截取了网页', evalPage: '执行了页面脚本', tabsPage: '管理了标签页', closePage: '关闭了浏览器',
         waitPage: '等待网页响应', infoPage: '读取了页面信息', scrollPage: '滚动了网页', navPage: '导航到新地址', selectPage: '选择了选项',
@@ -152,16 +150,12 @@ window.__ModuleLoader__.load({
         progressOpacity: 'Background opacity (%)', progressWidth: 'Width (px)', progressHeight: 'Height (px)',
         progressPosition: 'Overlay position', progress_topRight: 'Top right', progress_topLeft: 'Top left', progress_bottomRight: 'Bottom right', progress_bottomLeft: 'Bottom left', progress_custom: 'Custom',
         progressX: 'X coordinate', progressY: 'Y coordinate', progressShortcut: 'Overlay unlock shortcut', progressShortcutHint: 'Press to temporarily unlock the overlay so you can drag it. Empty means none.',
-        toolSurfaceTitle: 'Tool surface', toolPreset: 'Tool preset', toolPresetHint: 'lite lists every enabled tool up front (30 with pixel tools on, 28 with them off); lazy exposes tools / snapshot / find / list_surfaces / click and loads the rest on demand. Changes apply after the next MCP restart.', toolPresetLite: 'lite · all enabled', toolPresetLazy: 'lazy · load on demand', pixelTools: 'Pixel tools (screenshot, OCR)', pixelToolsHint: 'Off by default: the desktop lane reads and drives apps through UI Automation accessibility refs only — it does not capture the screen, save screenshots or run OCR. Turn on to add the screenshot and ocr tools back to the surface; they save a window or screen PNG, which can include anything visible on the desktop. Applies to the next call; the tool list refreshes by itself.', pixelToolsOffTag: 'Off · pixel tools disabled', pixelToolsFactOff: 'UIA only',
-        behaviorTitle: 'Control style', headedDefault: 'Real mouse and keyboard', headedDefaultHint: 'Off by default: clicks go through accessibility patterns or a background posted click, and text goes through the value pattern or a posted WM_CHAR, so the pointer and the foreground stay yours. Turn on to allow real keyboard and mouse input for the rest of the conversation (focus, focus_window, and a click or type whose quiet rungs did not land), which moves the pointer and briefly focuses the target window. physical: true on one call is the narrower choice.',
+        toolSurfaceTitle: 'Tool surface', pixelTools: 'Pixel tools (screenshots)', pixelToolsHint: 'Off by default: nothing is captured. The desktop lane reads and drives apps through UI Automation accessibility refs only, and the browser lane does not expose a screenshot tool either. Turn on to bring back the screenshots Vercel\'s engines ship: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (they save a window, screen or page image, which can include anything visible on screen). Applies to the next call; the tool list refreshes by itself.', pixelToolsOffTag: 'Off · no screenshots', pixelToolsFactOff: 'UIA only',
+        behaviorTitle: 'Control style', headedDefault: 'Real mouse and keyboard (--headed)', headedDefaultHint: 'Off by default: the desktop MCP server runs headless and Vercel\'s engine acts through accessibility patterns in the background, without moving the pointer or taking the foreground. Turn on and the desktop server starts with --headed, so every call may use real keyboard and mouse input (moves the pointer, focuses the target window). This is a server-start flag: it applies when the desktop lane reconnects (the plugin restarts that lane for you when the manager path is in use).',
         overlayDefault: 'Engine session overlay', overlayDefaultHint: "Starts the desktop session with the engine's own cursor overlay. Arya's ghost cursor does not depend on it; leave it off unless you want the engine marker too.",
         driverLock: 'One conversation drives at a time', driverLockHint: 'While one conversation is driving, desktop calls from other conversations receive a BUSY notice. Turn off to let the most recent conversation take over automatically.',
-        engineCallTimeout: 'Per-call ceiling (ms)', engineCallTimeoutHint: 'An engine call longer than this returns a timeout envelope. 10000–300000; default 150000.',
-        leaseRetryBase: 'Contention retry base (ms)', leaseRetryBaseHint: 'Base gap before retrying a held desktop lease; each retry doubles it (default 800 → 1600 → 3200). 0 answers contention immediately. 100–10000.',
-        screenshotDir: 'Screenshot folder', screenshotDirHint: "Absolute folder where screenshot and ocr write PNG files. Used only while pixel tools are on. Empty uses the plugin's own screenshots folder.",
         browserTitle: 'Web lane', webToolsGroup: 'Which tools', webBrowserGroup: 'Which browser', webNetworkGroup: 'Network and trust',
-        browserTools: 'Tool surface', browserToolsHint: 'Which agent-browser tool profiles the MCP server exposes (measured on 0.45.0): core 33, network 9, state 27, debug 40, tabs 14, react 8, mobile 15, webmcp 4, all 161. Changing this applies on the next MCP restart.',
-        browserFlags: 'Trim tool schemas', browserFlagsHint: 'The plugin sets the host-wide flags when it starts the web lane — domains through AGENT_BROWSER_ALLOWED_DOMAINS, idle timeout, namespace, certificates and confirmation actions as server flags — so the copies repeated inside every tool can go: strip removes 52 argument slots on core (schemas 27,996 B → 20,382 B, about 1.9k tokens), lean keeps the session and state-restore ones, off leaves the agent-browser schemas untouched. Changes apply after the next MCP restart.', browserFlagsStrip: 'strip · remove all', browserFlagsLean: 'lean · keep session flags', browserFlagsOff: 'off · keep as shipped',
+        browserTools: 'Tool surface', browserToolsHint: 'Which agent-browser MCP tool profiles the browser lane serves (measured on 0.45.1): core 36 (the default); network / state / debug / tabs / react / mobile / webmcp / all are also selectable. Changing this applies on the next MCP restart.',
         browserProfile: 'Chrome profile', browserProfileHint: 'A profile name such as Default, or a directory path, so the web lane reuses your sign-ins.',
         browserSession: 'Session', browserSessionHint: 'An isolated session key; cookies and tabs stay separate per name.',
         browserCdp: 'Connect to my browser', browserCdpHint: 'A CDP endpoint such as http://127.0.0.1:9222. Start Chrome with --remote-debugging-port=9222 to share a signed-in window.',
@@ -207,13 +201,16 @@ window.__ModuleLoader__.load({
         statusMode: { packagebin: 'shipped binary', platformpackage: 'platform package', shim: 'JS fallback', downloaded: 'downloaded' },
         see: 'Viewed the screen', read: 'Read interface controls', windows: 'Listed open windows', findControl: 'Looked for controls',
         clickAction: 'Clicked the target', valueAction: 'Filled in a control', typeAction: 'Entered text', keyAction: 'Sent a key press',
-        scrollAction: 'Scrolled the page', waitAction: 'Waited for the interface', ocrAction: 'Read screen text',
+        scrollAction: 'Scrolled the page', waitAction: 'Waited for the interface',
         launchAction: 'Requested app launch', toolsAction: 'Viewed tool settings', working: 'Working…', completed: 'Completed',
         failedAction: 'Incomplete', stoppedAction: 'Stopped', seriesTitle: 'Desktop activity', sentOnly: 'Input sent; effect unconfirmed',
         showDetails: 'Steps and screenshots', seriesCount: 'steps', stepError: 'Action failed', and: ', then ',
         toggleControl: 'Toggled a control', expandControl: 'Expanded a control group', scrollTo: 'Scrolled to the target', chooseOption: 'Chose an option',
         focusTarget: 'Focused the target', clearField: 'Cleared a control',
         dialogSurfaces: 'Looked for dialogs and menus', restoreWin: 'Restored a minimized window',
+        hoverAction: 'Hovered over a control', dragAction: 'Dragged a control', pointerAction: 'Used the pointer', closeApp: 'Closed an app', windowAction: 'Moved or resized a window',
+        notificationsAction: 'Checked notifications', clipboardAction: 'Used the clipboard', statusAction: 'Read engine status', guideAction: 'Read the engine guide',
+        sessionAction: 'Managed an engine session', overlayAction: 'Changed the engine overlay', traceAction: 'Used the engine trace', sandboxAction: 'Used the engine sandbox', dialogPage: 'Handled a browser dialog',
         openPage: 'Opened a page', readPage: 'Read the page', lookPage: 'Looked at the page', clickPage: 'Clicked in the page', typePage: 'Typed in the page',
         keyPage: 'Sent a key press', shotPage: 'Captured the page', evalPage: 'Evaluated on the page', tabsPage: 'Managed tabs', closePage: 'Closed the browser',
         waitPage: 'Waited for the page', infoPage: 'Read page information', scrollPage: 'Scrolled the page', navPage: 'Navigated', selectPage: 'Selected an option',
@@ -272,15 +269,11 @@ window.__ModuleLoader__.load({
       boolField('progressOverlayEnabled'), boolField('progressOverlayLocked'),
       boolField('browserHeaded'), boolField('browserUseSystemCa'),
       choiceField('progressOverlayMode', ['summary', 'source']),
-      choiceField('toolPreset', ['lite', 'lazy']),
-      choiceField('browserToolFlags', ['strip', 'lean', 'off']),
       choiceField('indicatorPosition', ['top', 'bottom']),
       choiceField('browserTools', ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all']),
       choiceField('progressOverlayPosition', ['top-right', 'top-left', 'bottom-right', 'bottom-left', 'custom']),
       intField('indicatorIdleMs', 200, 3000),
       intField('browserDefaultTimeoutMs', 1000, 600000, true),
-      intField('engineCallTimeoutMs', 10000, 300000),
-      intField('leaseRetryBaseMs', 100, 10000, true),
       intField('progressOverlayOpacity', 20, 100),
       intField('progressOverlayWidth', 240, 1600),
       intField('progressOverlayHeight', 160, 1600),
@@ -298,7 +291,6 @@ window.__ModuleLoader__.load({
       textField('browserStateFile', (s) => rxPath.test(s)),
       textField('browserCaCert', (s) => rxPath.test(s)),
       textField('browserExecutablePath', (s) => rxPath.test(s)),
-      textField('screenshotDir', (s) => rxPath.test(s)),
       textField('stopShortcut', (s) => rxChord.test(s)),
       textField('progressLockShortcut', (s) => rxChord.test(s)),
     ];
@@ -306,8 +298,6 @@ window.__ModuleLoader__.load({
     // and numeric input hints. The host model throws on undeclared fields, so the
     // spec list above and the fields rendered below must stay in lockstep.
     const meta = {
-      engineCallTimeoutMs: { label: 'engineCallTimeout', hint: 'engineCallTimeoutHint', numeric: true },
-      leaseRetryBaseMs: { label: 'leaseRetryBase', hint: 'leaseRetryBaseHint', numeric: true },
       indicatorIdleMs: { label: 'delay', hint: 'delayHint', numeric: true },
       indicatorText: { label: 'text' },
       pointerLabel: { label: 'cursorLabel', hint: 'cursorLabelHint' },
@@ -330,9 +320,9 @@ window.__ModuleLoader__.load({
     const invalidKeys = {
       indicatorText: 'invalidText', pointerLabel: 'invalidLabel', indicatorIdleMs: 'invalidDelay',
       browserSession: 'invalidName', browserNamespace: 'invalidName', browserCdp: 'invalidCdp',
-      browserStateFile: 'invalidPath', browserExecutablePath: 'invalidPath', browserCaCert: 'invalidPath', screenshotDir: 'invalidPath',
+      browserStateFile: 'invalidPath', browserExecutablePath: 'invalidPath', browserCaCert: 'invalidPath',
       browserIdleTimeout: 'invalidDuration', browserAllowedDomains: 'invalidDomains', browserConfirmActions: 'invalidActions',
-      browserDefaultTimeoutMs: 'invalidTimeout', engineCallTimeoutMs: 'invalidCallTimeout', leaseRetryBaseMs: 'invalidLeaseBase',
+      browserDefaultTimeoutMs: 'invalidTimeout',
       progressOverlayOpacity: 'invalidRange', progressOverlayWidth: 'invalidRange', progressOverlayHeight: 'invalidRange',
       progressOverlayX: 'invalidRange', progressOverlayY: 'invalidRange',
       stopShortcut: 'invalidChord', progressLockShortcut: 'invalidChord',
@@ -582,14 +572,12 @@ window.__ModuleLoader__.load({
           : h(React.Fragment, null,
             statCard('lane-browser', browser && browser.native ? 'done' : 'warning', 'statusLaneBrowser', [
               fact('f-engine', 'factEngine', 'agent-browser ' + (versions['agent-browser'] || '?')),
-              browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + ' · ' + (browser.stripMode || '?')) : null,
+              browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + browser.toolCount + ' ' + tr('toolsUnit') : '')) : null,
               browser ? fact('f-native', 'factNative', modeName(browser.nativeMode)) : null,
             ]),
             statCard('lane-desktop', desktop && desktop.nativeMode !== 'shim' ? 'done' : 'warning', 'statusLaneDesktop', [
               fact('f-engine', 'factEngine', 'agent-desktop ' + (versions['agent-desktop'] || '?')),
-              desktop ? fact('f-tools', 'factTools', desktop.toolsExposed + ' / ' + desktop.toolsTotal + ' · ' + desktop.toolPreset + (desktop.pixelTools === false ? ' · ' + tr('pixelToolsFactOff') : '')) : null,
-              desktop ? fact('f-ceiling', 'factCeiling', desktop.engineCallTimeoutMs + ' ' + tr('ms')) : null,
-              desktop ? fact('f-retry', 'factRetry', desktop.leaseRetryBaseMs + ' ' + tr('ms')) : null,
+              desktop ? fact('f-tools', 'factTools', (desktop.toolCount != null ? desktop.toolCount + ' / ' + (desktop.toolsTotal != null ? desktop.toolsTotal : '?') : '?') + (desktop.via ? ' · ' + desktop.via : '') + (desktop.pixelTools === false ? ' · ' + tr('pixelToolsFactOff') : '')) : null,
             ], [engines.elevated === true ? chip('success', tr('elevatedYes')) : engines.elevated === false ? chip('danger', tr('elevatedNo')) : chip('quiet', tr('elevatedUnknown')),
               engines.lease ? (engines.lease.present ? chip('quiet', tr('leaseYes')) : chip('danger', tr('leaseNo'))) : null].filter(Boolean)),
             statCard('lane-session', takeover.running ? 'ongoing' : takeover.paused ? 'warning' : 'idle', 'statusLaneSession', [
@@ -816,16 +804,8 @@ window.__ModuleLoader__.load({
               switchRow('driverLockEnabled', 'driverLock', 'driverLockHint', { art: arts.shield(model.field('driverLockEnabled').text === 'true') }),
             ], null, P.IconSettingsOutlineRegular),
             card('tool-surface', 'toolSurfaceTitle', [
-              segRow('toolPreset', 'toolPreset', [{ value: 'lite', label: tr('toolPresetLite') }, { value: 'lazy', label: tr('toolPresetLazy') }]),
               switchRow('pixelTools', 'pixelTools', 'pixelToolsHint', {}),
             ], null, P.IconSettingsOutlineRegular),
-            card('call-limits', 'cardCallLimits', [
-              numRow('engineCallTimeoutMs'),
-              numRow('leaseRetryBaseMs'),
-              model.field('pixelTools').text === 'true'
-                ? h(FolderField, { name: 'screenshotDir', model, shell, picker, idp: idPrefix })
-                : row('screenshotDir-off', { titleKey: 'screenshotDir', hintKey: 'screenshotDirHint', control: h(P.Tag, { tone: 'quiet' }, tr('pixelToolsOffTag')) }),
-            ], null, P.IconGaugeOutlineRegular),
             // The stop contract: Esc is always live; the custom chord is recorded,
             // never typed. Resume lives in the session card of Status.
             card('stop-resume', 'cardStopResume', [
@@ -883,9 +863,8 @@ window.__ModuleLoader__.load({
             ], null, P.IconShieldOutlineRegular),
             card('tool-surface', 'cardToolSurface', [
               h(MenuField, { name: 'browserTools', model, shell, titleKey: 'browserTools', hintKey: 'browserToolsHint', items: [
-                ['core', 33], ['network', 9], ['state', 27], ['debug', 40], ['tabs', 14], ['react', 8], ['mobile', 15], ['webmcp', 4], ['all', 161],
+                ['core', 36], ['network', 9], ['state', 27], ['debug', 40], ['tabs', 14], ['react', 8], ['mobile', 15], ['webmcp', 4], ['all', 161],
               ].map(([id, count]) => ({ id, short: id + ' · ' + count, label: id + ' · ' + count + ' ' + tr('toolsUnit') })) }),
-              segRow('browserToolFlags', 'browserFlags', [{ value: 'strip', label: tr('browserFlagsStrip') }, { value: 'lean', label: tr('browserFlagsLean') }, { value: 'off', label: tr('browserFlagsOff') }], 'browserFlagsHint'),
             ], null, P.IconChecklistOutlineRegular)) : null,
           tab === 'vault' ? h('div', { role: 'tabpanel', 'data-arya-vault-tab': true }, h(VaultSection)) : null,
           tab === 'status' ? h('div', { role: 'tabpanel', 'data-arya-status-tab': true },
@@ -928,15 +907,15 @@ window.__ModuleLoader__.load({
       if (!P || !props.model) return h(LegacyCard, props);
       return h(SettingsPage, props);
     }
-    // Chat rows, keyed by wire tool name per lane (AGENTS.md rule 9). The desktop
-    // table used to cover 16 of the 28 exposed tools and the web table 29 names;
-    // both now cover every tool the lanes can expose (30 + 34 = 64 keys), so no
-    // call falls back to the generic card.
-    const actionKeys = { snapshot: 'see', screenshot: 'see', list_windows: 'windows', find: 'findControl', get: 'read', is: 'read', click: 'clickAction', set_value: 'valueAction', type: 'typeAction', press: 'keyAction', scroll: 'scrollAction', wait: 'waitAction', ocr: 'ocrAction', launch: 'launchAction', batch: 'seriesTitle', tools: 'toolsAction', check: 'toggleControl', uncheck: 'toggleControl', toggle: 'toggleControl', expand: 'expandControl', collapse: 'expandControl', scroll_to: 'scrollTo', select: 'chooseOption', focus: 'focusTarget', focus_window: 'focusTarget', double_click: 'clickAction', right_click: 'clickAction', clear: 'clearField', list_surfaces: 'dialogSurfaces', restore_window: 'restoreWin' };
-    const browserActionKeys = { open: 'openPage', read: 'readPage', snapshot: 'lookPage', click: 'clickPage', dblclick: 'clickPage', fill: 'typePage', type: 'typePage', press: 'keyPage', screenshot: 'shotPage', eval: 'evalPage', tab_new: 'tabsPage', tab_list: 'tabsPage', tab_switch: 'tabsPage', tab_close: 'tabsPage', close: 'closePage', wait_ms: 'waitPage', wait_for_selector: 'waitPage', wait_for_text: 'waitPage', wait_for_load: 'waitPage', get_text: 'readPage', get_url: 'infoPage', get_title: 'infoPage', scroll: 'scrollPage', back: 'navPage', forward: 'navPage', reload: 'navPage', select: 'selectPage', check: 'togglePage', uncheck: 'togglePage', flow_run: 'flowRun', flow_save: 'flowSave', flow_list: 'flowInspect', flow_steps: 'flowInspect', tools_profiles: 'toolsAction' };
+    // Chat rows, keyed by wire tool name per lane (AGENTS.md rule 9). The lanes are
+    // Vercel's MCP servers, so the desktop table names all 75 desktop_* tools and the
+    // browser table all 36 agent_browser_* tools (0.45.1 core, incl. the dialog
+    // tools): no call falls back to the generic card.
+    const actionKeys = { desktop_snapshot: 'see', desktop_find: 'findControl', desktop_screenshot: 'see', desktop_get: 'read', desktop_is: 'read', desktop_click: 'clickAction', desktop_double_click: 'clickAction', desktop_triple_click: 'clickAction', desktop_right_click: 'clickAction', desktop_type: 'typeAction', desktop_set_value: 'valueAction', desktop_clear: 'clearField', desktop_focus: 'focusTarget', desktop_select: 'chooseOption', desktop_toggle: 'toggleControl', desktop_check: 'toggleControl', desktop_uncheck: 'toggleControl', desktop_expand: 'expandControl', desktop_collapse: 'expandControl', desktop_scroll: 'scrollAction', desktop_scroll_to: 'scrollTo', desktop_press: 'keyAction', desktop_key_down: 'keyAction', desktop_key_up: 'keyAction', desktop_hover: 'hoverAction', desktop_drag: 'dragAction', desktop_mouse_move: 'pointerAction', desktop_mouse_click: 'clickAction', desktop_mouse_down: 'pointerAction', desktop_mouse_up: 'pointerAction', desktop_mouse_wheel: 'scrollAction', desktop_launch: 'launchAction', desktop_close_app: 'closeApp', desktop_list_windows: 'windows', desktop_list_displays: 'windows', desktop_list_apps: 'windows', desktop_focus_window: 'focusTarget', desktop_resize_window: 'windowAction', desktop_move_window: 'windowAction', desktop_minimize: 'windowAction', desktop_maximize: 'windowAction', desktop_restore: 'restoreWin', desktop_list_surfaces: 'dialogSurfaces', desktop_open_system_surface: 'dialogSurfaces', desktop_list_notifications: 'notificationsAction', desktop_dismiss_notification: 'notificationsAction', desktop_dismiss_all_notifications: 'notificationsAction', desktop_notification_action: 'notificationsAction', desktop_clipboard_get: 'clipboardAction', desktop_clipboard_set: 'clipboardAction', desktop_clipboard_clear: 'clipboardAction', desktop_wait: 'waitAction', desktop_status: 'statusAction', desktop_permissions: 'statusAction', desktop_version: 'statusAction', desktop_batch: 'seriesTitle', desktop_skills_list: 'guideAction', desktop_skills_get: 'guideAction', desktop_skills_path: 'guideAction', desktop_session_start: 'sessionAction', desktop_session_end: 'sessionAction', desktop_session_list: 'sessionAction', desktop_session_gc: 'sessionAction', desktop_cursor_overlay_enable: 'overlayAction', desktop_cursor_overlay_disable: 'overlayAction', desktop_trace_show: 'traceAction', desktop_trace_export: 'traceAction', desktop_sandbox_install: 'sandboxAction', desktop_sandbox_create: 'sandboxAction', desktop_sandbox_start: 'sandboxAction', desktop_sandbox_stop: 'sandboxAction', desktop_sandbox_status: 'sandboxAction', desktop_sandbox_list: 'sandboxAction', desktop_sandbox_rm: 'sandboxAction', desktop_sandbox_exec: 'sandboxAction' };
+    const browserActionKeys = { open: 'openPage', read: 'readPage', snapshot: 'lookPage', click: 'clickPage', dblclick: 'clickPage', fill: 'typePage', type: 'typePage', press: 'keyPage', screenshot: 'shotPage', eval: 'evalPage', tab_new: 'tabsPage', tab_list: 'tabsPage', tab_switch: 'tabsPage', tab_close: 'tabsPage', close: 'closePage', wait_ms: 'waitPage', wait_for_selector: 'waitPage', wait_for_text: 'waitPage', wait_for_load: 'waitPage', get_text: 'readPage', get_url: 'infoPage', get_title: 'infoPage', scroll: 'scrollPage', back: 'navPage', forward: 'navPage', reload: 'navPage', select: 'selectPage', check: 'togglePage', uncheck: 'togglePage', flow_run: 'flowRun', flow_save: 'flowSave', flow_list: 'flowInspect', flow_steps: 'flowInspect', tools_profiles: 'toolsAction', dialog_status: 'dialogPage', dialog_accept: 'dialogPage', dialog_dismiss: 'dialogPage' };
     const isBrowserTool = (name) => /^mcp__arya_browser__/.test(name || '');
     const shortTool = (name) => String(name || '').replace(/^mcp__arya_desktop__/, '').replace(/^mcp__arya_browser__agent_browser_/, '');
-    const desktopTool = (name) => /^mcp__arya_desktop__(?!tools$)[a-z_]+$/.test(name || '') || (/^mcp__arya_browser__agent_browser_[a-z_]+$/.test(name || '') && name !== 'mcp__arya_browser__agent_browser_close');
+    const desktopTool = (name) => /^mcp__arya_desktop__desktop_[a-z_]+$/.test(name || '') || (/^mcp__arya_browser__agent_browser_[a-z_]+$/.test(name || '') && name !== 'mcp__arya_browser__agent_browser_close');
     const objectArgs = (value) => { if (typeof value === 'string') try { return JSON.parse(value); } catch { return {}; } return value && typeof value === 'object' ? value : {}; };
     function receipt(message) {
       for (const part of message?.content || []) if (part.type === 'text' && typeof part.text === 'string') try { return JSON.parse(part.text); } catch {}
@@ -948,8 +927,8 @@ window.__ModuleLoader__.load({
     function actionText(call, t) {
       const args = objectArgs(call.args), action = shortTool(call.name);
       let label = t((isBrowserTool(call.name) ? browserActionKeys[action] : actionKeys[action]) || 'seriesTitle');
-      if (action === 'find') { const query = args.name || args.text || args.value; if (query) label += '「' + String(query).slice(0, 60) + '」'; }
-      if (action === 'launch' && args.app) label += '「' + String(args.app).slice(0, 60) + '」';
+      if (action === 'desktop_find' || action === 'find') { const query = args.name || args.text || args.value; if (query) label += '「' + String(query).slice(0, 60) + '」'; }
+      if ((action === 'desktop_launch' || action === 'launch') && args.app) label += '「' + String(args.app).slice(0, 60) + '」';
       return label;
     }
     function seriesText(calls, t) {

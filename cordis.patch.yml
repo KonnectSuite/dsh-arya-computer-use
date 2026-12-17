@@ -1,15 +1,20 @@
 # Arya Computer Use bundle patch.
 #
 # One row: the Host plugin. It registers the skill, the settings page, the chat
-# rows, the driver lock, the takeover helper and the status endpoint — and it
-# mounts both MCP lanes in-process through the harness's own mcp-client plugin.
+# rows, the driver lock, the takeover helper, the status and vault routes — and
+# it registers both MCP lanes (arya_desktop, arya_browser) with the harness MCP
+# manager (ctx.mcpManager.register), mounting them in-process through the
+# harness's own mcp-client plugin only when no manager is present.
 #
-# Mounting in-process is what makes this bundle installable from a registry:
-# no row names an absolute path, and `npx` is never used as an MCP stdio child
-# (on Windows that is a .cmd shim, which the client cannot spawn). The lanes are
-#   arya_desktop   node <package>/mcp/adapter-server.mjs
-#   arya_browser   node <package>/mcp/browser-launcher.mjs
-# with both paths derived from the installed package at runtime.
+# Each lane runs mcp/policy-relay.mjs <lane>, which spawns Vercel's own MCP
+# server unchanged:
+#   arya_desktop   node <package>/mcp/policy-relay.mjs desktop -> agent-desktop mcp [--headed]
+#   arya_browser   node <package>/mcp/policy-relay.mjs browser -> agent-browser mcp --tools <profile> ...
+# The relay applies only the pixel-tools deny-list, adds vault_list / vault_fill
+# to the browser lane and feeds the takeover overlay its target. Both paths are
+# derived from the installed package at runtime: no row names an absolute path,
+# and `npx` is never used as an MCP stdio child (on Windows that is a .cmd shim,
+# which the client cannot spawn).
 - insert:
     - id: arya-computer-use
       name: '@aryacode/dsh-plugin-arya-computer-use'

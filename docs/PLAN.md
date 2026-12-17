@@ -1,3 +1,5 @@
+> **Historical plan (1.0.x).** Since 2.0.0 this plugin is a thin bridge around Vercel's own MCP servers (`agent-desktop mcp`, `agent-browser mcp`) with only a policy relay of its own; the bespoke adapter, OCR and posted-input ladder described below are gone. See `CHANGELOG.md` and `README.md` for what ships.
+
 # Arya Desktop — computer-use plugin plan (v1)
 
 Status: complete plan for review. Engine = `dsh-arya-agent-desktop` (mirror of vercel-labs/agent-desktop v1.2.0, Apache-2.0). Replaces `dsh-computer-use-win` (wincu) completely.

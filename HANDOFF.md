@@ -1,5 +1,38 @@
 # Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
 
+## 2.0.0 — thin bridge around the Vercel MCP servers (2026-12-16, staged on branch `update/1.1.0-vault`)
+
+Not released: a local commit on `update/1.1.0-vault` on top of the three 1.1.0 commits (vault,
+index, pixelTools). Nothing pushed, tagged or published; the desktop profile is untouched.
+
+- Desktop lane = `agent-desktop mcp` (native `agent-desktop-win32-x64.exe mcp [--headed]`,
+  75 `desktop_*` tools), browser lane = `agent-browser mcp` (native, 36 `agent_browser_*` tools
+  in `core`), both spawned by the new `mcp/policy-relay.mjs <lane>`. Registered through
+  `ctx.mcpManager.register` when the host exposes the MCP manager, else the old
+  `ctx.plugin(dsh-mcp-client, …)` rows. `toolLoading`: on-demand (desktop) / eager (browser).
+- Policy relay: pixelTools deny-list (`desktop_screenshot`, `agent_browser_screenshot`; off by
+  default, refused with `TOOL_DISABLED`, `tools/list_changed` on toggle), vault tools on the
+  browser lane, overlay target observation from desktop results, facts files.
+- Deleted: `mcp/adapter-server.mjs`, `mcp/quiet-input.mjs`, `scripts/quiet-input.ps1`,
+  `scripts/ocr.ps1` (OCR dropped), `mcp/browser-launcher.mjs`; `bin` entry removed.
+- Settings: dropped `toolPreset`, `browserToolFlags`, `screenshotDir`, `engineCallTimeoutMs`,
+  `leaseRetryBaseMs` (repaired away if a saved config still has them); kept `pixelTools`
+  ("Pixel tools (screenshots)"), `headedDefault` = `--headed` at desktop-server start (restart
+  the lane through the manager on change), `overlayDefault`, `driverLockEnabled`, browser flags.
+- Docs: SKILL.md rewritten short; README/CHANGELOG updated; `package.json` 2.0.0, files list
+  gains `mcp/policy-relay.mjs` and the previously missing `mcp/vault-http.mjs`; `index.json`
+  drops 1.1.0 and lists 2.0.0 (git, the code commit).
+- Chat rows follow the wire names: `client.js` `actionKeys` names all 75 Vercel `desktop_*`
+  tools and `browserActionKeys` all 36 `agent_browser_*` tools (incl. `dialog_status` /
+  `dialog_accept` / `dialog_dismiss`), so the toolview keys are `mcp__arya_desktop__desktop_*`
+  and `mcp__arya_browser__agent_browser_*`; `mcp/activity.mjs` `LABELS` cover all 75 desktop
+  tools; `ocrAction` and the dead label keys went. `README.zh.md` and `AGENTS.md` rewritten for
+  2.0.0; stale comments in `index.js`, `cordis.patch.yml`, `mcp/vault-relay.mjs` corrected;
+  `package-lock.json` root bumped to 2.0.0 with the `bin` entry removed; `docs/PLAN.md` marked
+  historical.
+- Not verified here: real UIA drive (needs the elevated app session), Chrome auto-launch from the
+  bot shell, the settings page render.
+
 ## 1.1.0 — password vault + dependency pins (2026-12-16, staged on branch `update/1.1.0-vault`)
 
 Not released: prepared locally on branch `update/1.1.0-vault` from `40cb92d` (main at 1.0.21).
