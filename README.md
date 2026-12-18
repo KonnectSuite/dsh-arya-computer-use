@@ -47,6 +47,13 @@ action, and a global **Esc** stops it.
   --restore`), and since 2.4.0 the relay added `restore: true` to every open while Remember
   browser sessions was on — the default. Remember is now off while **Allowed domains** is
   set, so the lane opens normally; with no allowlist nothing changes.
+- **Browser-lane settings reach the engine (2.4.3).** agent-browser 0.45.1's `mcp` server
+  starts a fresh CLI child for every tool call and hands it only the server's environment:
+  the `--profile`, `--state`, `--headed`, `--idle-timeout`, `--confirm-actions`,
+  `--namespace`, `--ca-cert`, `--use-system-ca`, `--cdp` and `--executable-path` flags on
+  `agent-browser mcp` are ignored (measured). The relay passes only `--tools` and
+  `--session` there and carries every other browser setting as its `AGENT_BROWSER_*`
+  variable (one comma-joined `AGENT_BROWSER_CONFIRM_ACTIONS`, not one flag per action).
 - **Password vault dialog saves again (2.4.2).** In 2.4.0 and 2.4.1 the dialog's submit
   handler read `laneBad` before the line that declares it, so **Save changes** (edit) and
   **Save sign-in** (add) did nothing at all. The lane check now runs after its values are read;
@@ -56,7 +63,7 @@ action, and a global **Esc** stops it.
   reconnects; there is no per-call flag.
 - **Tool loading.** The 75 desktop tools are loaded on demand through the harness (`toolLoading:
   'on-demand'`, the `mcp__arya_desktop__load_tools` loader and catalogue); the browser-lane tools
-  (35 agent-browser tools listed by default plus the 4 vault tools = 39) are listed eagerly.
+  (36 agent-browser tools listed by default plus the 4 vault tools = 40) are listed eagerly.
 - **Takeover UI.** While a desktop call is in flight the target window is framed and the
   progress panel shows the step. All of it ends when the call
   returns, fails or times out, on `desktop_session_end`, when the framed window is closed or
@@ -240,10 +247,10 @@ required for the normal path; the engine state roots stay at the engines' defaul
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Tool surface — `browserTools` | `core` | agent-browser MCP profile (`--tools`): core (36 tools in 0.45.1), network, state, debug, tabs, react, mobile, webmcp, all. Applies at the next lane start. |
+| Tool surface — `browserTools` | `core` | agent-browser MCP tool profiles (`--tools`): core (36 tools in 0.45.1), network, state, debug, tabs, react, mobile, webmcp, all — or several joined with commas, e.g. `core,debug` (64 tools: adds `agent_browser_batch`, console, confirm/deny, upload, pdf). Applies at the next lane start. |
 | Remember browser sessions — `browserRememberSessions` | on | Keeps you signed in between sessions: each browser lane saves its cookies and local storage on this PC and restores them by its own session name (`restore: true` on `agent_browser_open` / `agent_browser_tab_new`; no server-wide restore key). **Clear browser data** on the same page closes every lane and deletes the state of every lane (each saved sign-in's lane, the default session, orphaned `login-v-…` lanes); the vault is not touched. Not used when `browserCdp` attaches to your own browser, or while **Allowed domains** is set (the engine refuses restore with an allowlist). |
-| Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--state`, `AGENT_BROWSER_EXECUTABLE_PATH`; `browserSession` here is the default session for browsing that is not a saved sign-in (each saved sign-in has its own lane); `browserCdp` (a port or URL of a browser already running with remote debugging) also goes to the MCP server as `AGENT_BROWSER_CDP`, the variable `agent-browser mcp` reads. |
-| Allowed domains, namespace, idle timeout, CA cert, system CA, default timeout, confirm actions, headed | empty / off | Host-wide agent-browser flags and `AGENT_BROWSER_*` variables applied by the relay at start. While **Allowed domains** is set, Remember browser sessions is off (the engine refuses a restore replay with an allowlist). |
+| Chrome profile / session / CDP / executable / state file | empty | `browserSession` is the default session (`--session`, the one flag `agent-browser mcp` itself acts on) for browsing that is not a saved sign-in (each saved sign-in has its own lane). Since 2.4.3 the other four go to the engine as environment variables — `AGENT_BROWSER_PROFILE`, `AGENT_BROWSER_STATE`, `AGENT_BROWSER_CDP` (a port or URL of a browser already running with remote debugging) and `AGENT_BROWSER_EXECUTABLE_PATH` — because the MCP server ignores its own flags for the CLI child it starts per call. |
+| Allowed domains, namespace, idle timeout, CA cert, system CA, default timeout, confirm actions, headed | empty / off | Host-wide agent-browser settings the relay passes as `AGENT_BROWSER_*` variables at start (2.4.3; the MCP server ignores its own flags): `AGENT_BROWSER_ALLOWED_DOMAINS`, `_NAMESPACE`, `_IDLE_TIMEOUT_MS` (the duration in ms), `_CA_CERT`, `_USE_SYSTEM_CA`, `_DEFAULT_TIMEOUT`, `_CONFIRM_ACTIONS` (one comma-joined list) and `_HEADED`. Confirmation actions need a tool surface that includes `debug` (`agent_browser_confirm`). While **Allowed domains** is set, Remember browser sessions is off (the engine refuses a restore replay with an allowlist). |
 
 ## Development
 
@@ -257,7 +264,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 2.4.3 suite has 105 cases: the 2.4.3 cases in `test/restore-allowed-domains.test.mjs` (the Remember gate: off while Allowed domains is set, and still off when Remember is off or a browser is attached; no `restore: true` on open or tab_new while an allowlist is set; the wiring), the 2.4.2 cases in `test/vault-dialog-save.test.mjs` (the Password vault dialog's own submit handler taken from the shipped client.js: an edit posts the update and closes the dialog, the Browser lane field travels, a bad lane name is refused before anything is sent, an add posts the password and only sends browserSession when one was chosen), the 2.4.1 cases in `test/browser-launch.test.mjs` (the launch argument the relay adds to `AGENT_BROWSER_ARGS` on Windows, and the real agent-browser 0.45.1 started with that environment: open, snapshot, screenshot, click, snapshot again), the 2.4.0 cases in `test/browser-lanes.test.mjs` (the fake two-account SSO host, per-lane restore isolation, the lane-name rules, the lane field on the page and the skill) plus the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
+The 2.4.3 suite has 110 cases: the 2.4.3 cases in `test/browser-env-settings.test.mjs` (every host-wide browser setting maps to its `AGENT_BROWSER_*` variable and the defaults set none; one comma-joined confirm-actions list and no per-action flag; `browserArgs` passes only `--tools` and `--session`; `idleTimeoutMs` units; comma-combined tool profiles), and the 2.4.3 cases in `test/restore-allowed-domains.test.mjs` (the Remember gate: off while Allowed domains is set, and still off when Remember is off or a browser is attached; no `restore: true` on open or tab_new while an allowlist is set; the wiring), the 2.4.2 cases in `test/vault-dialog-save.test.mjs` (the Password vault dialog's own submit handler taken from the shipped client.js: an edit posts the update and closes the dialog, the Browser lane field travels, a bad lane name is refused before anything is sent, an add posts the password and only sends browserSession when one was chosen), the 2.4.1 cases in `test/browser-launch.test.mjs` (the launch argument the relay adds to `AGENT_BROWSER_ARGS` on Windows, and the real agent-browser 0.45.1 started with that environment: open, snapshot, screenshot, click, snapshot again), the 2.4.0 cases in `test/browser-lanes.test.mjs` (the fake two-account SSO host, per-lane restore isolation, the lane-name rules, the lane field on the page and the skill) plus the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
 
 ## Changelog
 

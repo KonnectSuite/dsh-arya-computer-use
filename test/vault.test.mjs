@@ -913,8 +913,10 @@ test('2.1.0 browser lane: the browserCdp setting reaches the mcp server as AGENT
   const env = browserEnv({ browserCdp: '9351' }, {});
   assert.equal(env.AGENT_BROWSER_CDP, '9351');
   assert.equal(browserEnv({}, {}).AGENT_BROWSER_CDP, undefined);
-  // the CLI-style flag is still passed for CLI-mode shims and left out when unset
-  assert.ok(browserArgs({ browserCdp: '9351' }).includes('--cdp'));
+  // 2.4.3: no CLI-style flag any more. agent-browser 0.45.1's mcp server does not
+  // forward its own flags to the CLI child it starts per call (measured), so the
+  // environment variable is the only route the CDP endpoint has to the engine.
+  assert.ok(!browserArgs({ browserCdp: '9351' }).includes('--cdp'));
   assert.ok(!browserArgs({}).includes('--cdp'));
 });
 

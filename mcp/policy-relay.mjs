@@ -233,45 +233,60 @@ export function rememberRestoreEnabled(settings = {}) {
   return true;
 }
 
-// The agent-browser MCP server command line (flags after `mcp`). The tool
-// profile (--tools) is chosen once at server start. Flag spellings and value
-// shapes are the pinned engine's own (verified against agent-browser 0.45.x
-// references and a live probe). There is no flag for a default call timeout in
-// mcp mode and the --allowed-domains flag does not enforce, so both go through
-// browserEnv() instead.
+// The agent-browser MCP server command line (flags after `mcp`). Only --tools
+// (the tool profile, chosen once at server start) and --session (the default
+// session name) are passed here: those are the only two the 0.45.1 MCP server
+// acts on. Its manual says host-wide options go "in the MCP server's
+// environment or selected config", and 2.4.3 measured that --profile, --state,
+// --headed, --idle-timeout, --confirm-actions, --cdp and --executable-path on
+// `mcp` are dropped for the CLI child it starts per tool call. Every such
+// setting goes through browserEnv() instead.
 export function browserArgs(settings = {}) {
   const args = [shimPath(), 'mcp'];
   const tools = text(settings.browserTools);
   if (tools) args.push('--tools', tools);
-  const cdp = text(settings.browserCdp);
-  const profile = text(settings.browserProfile);
+  // 2.4.3: only the two flags the agent-browser 0.45.1 MCP server itself acts
+  // on go on this command line: --tools (the tools it serves) and --session
+  // (a server started with its own session names it on every tool call; docs,
+  // MCP Server). Every other browser setting is a host-wide launch option, and
+  // the manual says to set those "in the MCP server's environment or selected
+  // config": each tool call is a fresh CLI child that inherits the server's
+  // environment, and the 0.45.1 MCP server does NOT forward its own --profile,
+  // --state, --headed, --idle-timeout, --confirm-actions, --cdp or
+  // --executable-path flags to that child. Measured on this PC (0.45.1):
+  // `mcp --headed` still launched headless Chrome (--headless in its command
+  // line); `--profile <dir>` was ignored (a temp agent-browser-chrome dir);
+  // `--idle-timeout 8000` was ignored (daemon and Chrome still alive 12 s
+  // later); `--confirm-actions click` was ignored (the click went through).
+  // The AGENT_BROWSER_* forms of the same settings all took effect (headed
+  // Chrome, the profile dir as --user-data-dir, daemon gone after 8 s idle,
+  // click answered confirmation_required). browserEnv() carries them now.
+  // (One --confirm-actions flag per action was also wrong for a flag parser:
+  // the CLI keeps only the last value. One comma-joined
+  // AGENT_BROWSER_CONFIRM_ACTIONS replaces the loop.)
   const session = text(settings.browserSession);
-  const state = text(settings.browserStateFile);
-  const executablePath = text(settings.browserExecutablePath);
-  if (cdp) args.push('--cdp', cdp);
-  if (profile) args.push('--profile', profile);
   if (session) args.push('--session', session);
-  if (state) args.push('--state', state);
-  // In `mcp` server mode the daemon ignores --executable-path and honours
-  // AGENT_BROWSER_EXECUTABLE_PATH (browserEnv sets it); the flag stays as the
-  // CLI-mode marker.
-  if (executablePath) args.push('--executable-path', executablePath);
-  const idle = text(settings.browserIdleTimeout);
-  if (idle) args.push('--idle-timeout', idle);
-  const namespace = text(settings.browserNamespace);
-  if (namespace) args.push('--namespace', namespace);
-  const caCert = text(settings.browserCaCert);
-  if (caCert) args.push('--ca-cert', caCert);
-  if (settings.browserUseSystemCa === true) args.push('--use-system-ca');
-  const confirm = domainList(settings.browserConfirmActions);
-  for (const action of confirm) args.push('--confirm-actions', action);
-  if (settings.browserHeaded === true) args.push('--headed');
   // 2.4.0 Remember me, per lane: agent-browser's `mcp` server takes only --tools
-  // and --config, so no restore flag is passed here. The relay adds restore: true
-  // to agent_browser_open / agent_browser_tab_new per call instead (the session's
-  // own name is then the restore key), so each lane keeps and restores its own
-  // saved state and never another lane's. Off when Remember is off or attached.
+  // and --session from us, so no restore flag is passed here. The relay adds
+  // restore: true to agent_browser_open / agent_browser_tab_new per call instead
+  // (the session's own name is then the restore key), so each lane keeps and
+  // restores its own saved state and never another lane's. Off when Remember is
+  // off or attached.
   return args;
+}
+
+// 2.4.3: the browserIdleTimeout setting ("45s", "30m", "1h", "0", "500ms",
+// "1.5h") as whole milliseconds for AGENT_BROWSER_IDLE_TIMEOUT_MS. A bare
+// number is milliseconds, as the variable's name says. Empty or unreadable
+// text returns null and no variable is set (the engine keeps its own default).
+export function idleTimeoutMs(value) {
+  const s = text(value);
+  if (!s) return null;
+  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)?$/i.exec(s);
+  if (!m) return null;
+  const factor = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[(m[2] || 'ms').toLowerCase()];
+  const ms = Math.round(Number(m[1]) * factor);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 // Environment for the daemon (see browserArgs for why these go through env).
@@ -307,6 +322,29 @@ export function browserEnv(settings = {}, base = process.env) {
     if (!prior) env.AGENT_BROWSER_ARGS = DE_ELEVATE_ARG;
     else if (!prior.includes(DE_ELEVATE_ARG)) env.AGENT_BROWSER_ARGS = `${prior},${DE_ELEVATE_ARG}`;
   }
+  // 2.4.3: every remaining host-wide browser setting travels in the environment.
+  // The 0.45.1 MCP server keeps none of its own launch flags for the CLI child
+  // it starts per tool call (see browserArgs); that child inherits this env.
+  // Each name below is one agent-browser 0.45.1 reads (its own strings:
+  // AGENT_BROWSER_PROFILE, _STATE, _HEADED, _IDLE_TIMEOUT_MS, _NAMESPACE,
+  // _CA_CERT, _USE_SYSTEM_CA, _CONFIRM_ACTIONS).
+  const profile = text(settings.browserProfile);
+  if (profile) env.AGENT_BROWSER_PROFILE = profile;
+  const state = text(settings.browserStateFile);
+  if (state) env.AGENT_BROWSER_STATE = state;
+  if (settings.browserHeaded === true) env.AGENT_BROWSER_HEADED = '1';
+  const idleMs = idleTimeoutMs(settings.browserIdleTimeout);
+  if (idleMs !== null) env.AGENT_BROWSER_IDLE_TIMEOUT_MS = String(idleMs);
+  const namespace = text(settings.browserNamespace);
+  if (namespace) env.AGENT_BROWSER_NAMESPACE = namespace;
+  const caCert = text(settings.browserCaCert);
+  if (caCert) env.AGENT_BROWSER_CA_CERT = caCert;
+  if (settings.browserUseSystemCa === true) env.AGENT_BROWSER_USE_SYSTEM_CA = '1';
+  // One comma-joined policy list. Measured with 0.45.1: AGENT_BROWSER_CONFIRM_ACTIONS=click,eval
+  // put click under confirmation (the click answered confirmation_required with
+  // an id), so the engine reads the list the way the setting is written.
+  const confirmActions = domainList(settings.browserConfirmActions);
+  if (confirmActions.length) env.AGENT_BROWSER_CONFIRM_ACTIONS = confirmActions.join(',');
   const domains = domainList(settings.browserAllowedDomains);
   if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
   const timeout = Number(settings.browserDefaultTimeoutMs);

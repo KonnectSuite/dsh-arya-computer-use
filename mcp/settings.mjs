@@ -69,7 +69,16 @@ const SETTING_CHOICES = { indicatorPosition: ['top', 'bottom'] };
 const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserRememberSessions', 'browserUseSystemCa'];
 SETTING_CHOICES.progressOverlayPosition = ['top-right','top-left','bottom-right','bottom-left','custom'];
 SETTING_CHOICES.progressOverlayMode = ['source','summary'];
-SETTING_CHOICES.browserTools = ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'];
+// 2.4.3: agent-browser accepts comma-combined tool profiles (`--tools core,debug`).
+// A saved value is a list of these names; normalizeToolProfile() gives its canonical
+// form, and anything else is stale (falls back to the default like a bad choice).
+export const BROWSER_TOOL_PROFILES = Object.freeze(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all']);
+export function normalizeToolProfile(value) {
+  const parts = String(value ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  if (parts.some((part) => !BROWSER_TOOL_PROFILES.includes(part))) return null;
+  return [...new Set(parts)].join(',');
+}
 export function repairStaleSettings(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { value: input, repaired: [] };
   const value = { ...input }, repaired = [];
@@ -77,6 +86,12 @@ export function repairStaleSettings(input) {
   const reset = key => { repaired.push(`${key}: ${JSON.stringify(read(key))}`); delete value[key]; };
   for (const key of LEGACY_SETTINGS_KEYS) if (read(key) != null) reset(key);
   for (const [key, allowed] of Object.entries(SETTING_CHOICES)) if (read(key) != null && !allowed.includes(read(key))) reset(key);
+  const toolsValue = read('browserTools');
+  if (toolsValue != null) {
+    const canonical = typeof toolsValue === 'string' ? normalizeToolProfile(toolsValue) : null;
+    if (canonical === null) reset('browserTools');
+    else if (canonical !== toolsValue) value.browserTools = canonical;
+  }
   for (const key of SETTING_SWITCHES) if (read(key) != null && typeof read(key) !== 'boolean') reset(key);
   return { value, repaired };
 }
@@ -103,7 +118,9 @@ export function normalizeSettings(input = {}) {
   }
   if (!SETTING_CHOICES.progressOverlayPosition.includes(value.progressOverlayPosition)) throw new Error('Invalid progressOverlayPosition');
   if (!SETTING_CHOICES.progressOverlayMode.includes(value.progressOverlayMode)) throw new Error('Invalid progressOverlayMode');
-  if (!SETTING_CHOICES.browserTools.includes(value.browserTools)) throw new Error('browserTools must be one of ' + SETTING_CHOICES.browserTools.join(', '));
+  const toolsProfile = typeof value.browserTools === 'string' ? normalizeToolProfile(value.browserTools) : null;
+  if (!toolsProfile) throw new Error('browserTools must be one of ' + BROWSER_TOOL_PROFILES.join(', ') + ' or several joined with commas (for example core,debug)');
+  value.browserTools = toolsProfile;
   for (const key of ['browserProfile', 'browserSession', 'browserStateFile', 'browserCdp', 'browserExecutablePath']) {
     if (typeof value[key] !== 'string') throw new Error(`${key} must be a string`);
     if (/[\r\n\x00-\x1f]/.test(value[key])) throw new Error(`${key} must be one line`);

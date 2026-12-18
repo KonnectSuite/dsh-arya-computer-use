@@ -331,7 +331,7 @@ const fields = {
   overlayDefault: z.boolean().default(true).description('Follow the driven window: lets the takeover overlay frame and show the window the agent is driving'),
   driverLockEnabled: z.boolean().default(true).description('One conversation drives the desktop at a time'),
   pixelTools: z.boolean().default(true).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (on by default since 2.4.0; turn off for UIA accessibility / DOM only, no screenshots)'),
-  browserTools: z.union(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'].map(value => z.const(value))).default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools)'),
+  browserTools: z.string().default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools): one of core, network, state, debug, tabs, react, mobile, webmcp, all — or several joined with commas, e.g. core,debug (64 tools in 0.45.1: adds batch, console, confirm/deny, upload, pdf)'),
   browserProfile: z.string().default('').description('Chrome profile name or directory the web lane reuses for sign-ins'),
   browserSession: z.string().default('').description('Default browser session: the browser lane for browsing that is not a saved sign-in (every saved sign-in has its own browser lane; an entry set to the shared session uses this one)'),
   browserStateFile: z.string().default('').description('Saved sign-in state file for the web lane'),

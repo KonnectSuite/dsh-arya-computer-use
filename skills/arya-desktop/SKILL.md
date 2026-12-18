@@ -128,6 +128,16 @@ Settings -> Plugins -> Computer Use.
 - **One action, then look.** Act on a ref from a fresh snapshot or page read;
   refs go stale when the UI changes (`STALE_REF` / `AMBIGUOUS_TARGET` means
   re-read, not retry the action). The result tells you what happened — read it.
+- **Browser lane: one call can act and look.** The typed `observe: true` argument
+  on a page-changing `agent_browser_*` call (click, fill, type, press, scroll, a
+  navigation, wait) makes that same reply end with `observation rN full\|delta\|unchanged`
+  — the new page state, refs included — instead of a separate
+  `agent_browser_snapshot` call. Pass `observe: true` when your next step depends
+  on what the page now shows; leave it off for a run of fields whose refs stay
+  valid, because after a navigation or a large change the observation is a whole
+  snapshot. A `delta` reply lists only what changed against the revision it names
+  (`base rN`); if you are unsure what the tree looks like now, call
+  `agent_browser_snapshot` once for a fresh full tree.
 - **Destructive actions** (delete, send, pay, submit, close unsaved work, kill
   processes) need the person's confirmation first.
 - **Elevation / permissions.** `desktop_status` reports the engine's
