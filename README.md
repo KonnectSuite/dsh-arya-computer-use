@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-2.2.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.3.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -9,8 +9,8 @@ Computer use for DeepSeek Harness / AryaCode, built on Vercel's own MCP servers 
 [`agent-desktop mcp`](https://github.com/vercel-labs/agent-desktop) (Windows accessibility tools,
 `desktop_*`) and [`agent-browser mcp`](https://github.com/vercel-labs/agent-browser) (web lane,
 `agent_browser_*`) — registered through the harness MCP manager with a thin policy relay, a
-password vault and a takeover UI: the driven window is framed, every action is marked with a
-ghost cursor, and a global **Esc** stops it.
+password vault and a takeover UI: the driven window is framed, the progress panel shows each
+action, and a global **Esc** stops it.
 
 ## What it does
 
@@ -21,8 +21,8 @@ ghost cursor, and a global **Esc** stops it.
   ship them: **75 desktop tools** (`desktop_snapshot`, `desktop_click`, `desktop_find`,
   `desktop_list_windows`, `desktop_skills_get`, `desktop_batch`, …; 74 listed by default because
   pixel tools are off) and **36 browser tools** in the default `core` profile (`agent_browser_open`,
-  `agent_browser_snapshot`, `agent_browser_fill`, …, 35 listed by default), plus the plugin's three
-  vault tools (`vault_list`, `vault_get`, `vault_fill`).
+  `agent_browser_snapshot`, `agent_browser_fill`, …, 35 listed by default), plus the plugin's four
+  vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`).
 - **Policy relay (`mcp/policy-relay.mjs`).** One small relay in front of each Vercel server. It
   relays MCP JSON-RPC verbatim except: (a) while **Pixel tools** is off — the default — it drops
   `desktop_screenshot` and `agent_browser_screenshot` from every tool list and refuses a call to
@@ -38,13 +38,13 @@ ghost cursor, and a global **Esc** stops it.
   reconnects; there is no per-call flag.
 - **Tool loading.** The 75 desktop tools are loaded on demand through the harness (`toolLoading:
   'on-demand'`, the `mcp__arya_desktop__load_tools` loader and catalogue); the browser-lane tools
-  (35 agent-browser tools listed by default plus the 3 vault tools = 38) are listed eagerly.
-- **Takeover UI.** While a desktop call is in flight the target window is framed and each action is
-  marked with a ghost cursor; the progress panel shows the step. All of it ends when the call
+  (35 agent-browser tools listed by default plus the 4 vault tools = 39) are listed eagerly.
+- **Takeover UI.** While a desktop call is in flight the target window is framed and the
+  progress panel shows the step. All of it ends when the call
   returns, fails or times out, on `desktop_session_end`, when the framed window is closed or
   minimised, on **Esc**, when the session is disposed and after the `indicatorIdleMs` linger. It
   works across monitors: the frame lands on the display that holds the target window (negative
-  virtual-screen coordinates included), the ghost cursor and progress panel follow it, and the
+  virtual-screen coordinates included) and the progress panel follow it, and the
   panel uses that display's per-monitor DPI. Press **Esc** to stop. One conversation drives the
   desktop at a time (driver lock).
 - **Password vault.** Saved sign-ins live in an encrypted, per-Windows-user vault. Each entry can
@@ -98,7 +98,7 @@ A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a l
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v2.2.0` (the newest tagged release).
+   `github:KonnectSuite/dsh-arya-computer-use#v2.3.0` (the newest tagged release).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -114,7 +114,7 @@ into a profile.
 2. Leave **Pixel tools** off unless the job needs a screenshot. Turn on **Real mouse and keyboard**
    only when an app needs physical input; it restarts the desktop lane with `--headed`.
 3. Ask the agent in chat to operate an application or a web page. Vercel's own tools do the work;
-   the driven window is framed, every action shows a ghost cursor, and **Esc** stops the run.
+   the driven window is framed, the progress panel shows each step, and **Esc** stops the run.
 4. To let the agent sign in to a site that needs an account, save the sign-in under
    **Password vault** first (see below) — its **When to use this login** and **How to sign in**
    notes are what the agent reads to pick it and follow your steps; the agent then calls
@@ -157,7 +157,7 @@ stays format 1). On a card the keywords appear as one muted line under the host,
 loading, error and no-search-match states have their own panels. Light and dark follow the host
 theme; below 640 px the dialog stacks to one column.
 
-**How the agent uses it.** The web lane (`arya_browser`) gains three tools next to the
+**How the agent uses it.** The web lane (`arya_browser`) gains four tools next to the
 agent-browser tools:
 
 | Tool | What it does |
@@ -165,6 +165,7 @@ agent-browser tools:
 | `vault_list {query?, session?}` | Lists saved entries as `{id, label, site, username, whenToUse, instructions}` and names the browser session it answered for. `query` keeps the entries where every word appears in the label, site, username, whenToUse or instructions. There is no password or secret field. |
 | `vault_get {id}` | One entry in full, instructions included. The password is never returned and is not decrypted; no host check applies to reading. |
 | `vault_fill {id, session?, submit?}` | Checks the current page URL of that browser session — pass the same `session` you give the `agent_browser_*` tools (default `default`) — against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries the entry's instructions as `ownerGuide` (named as the vault owner's guidance for this sign-in). |
+| `vault_learn {id, whenToUse?, instructions?, rememberMe?, append?}` | The agent proposes new "For your agent" notes for an entry after it learned the site (there is no desktop or dialog step). The host validates them with the dialog’s limits and keeps them as a **pending proposal** — `vault.json` is not written. The person approves or rejects the proposal on the Password vault page (Now vs Proposed); Approve writes the exact proposed text, Reject changes nothing. The password is never read, returned or touched. |
 
 **How the agent knows a sign-in exists.** `vault_list`'s tool description states the rule — call
 `vault_list` before saying you cannot access a site, before asking the person for a login, and
@@ -176,6 +177,8 @@ raises `notifications/tools/list_changed` within a second of a vault edit or a p
 The workflow skill (`skills/arya-desktop/SKILL.md`) teaches the same order: `vault_list` (with
 `query` from the task's own words) → read `whenToUse` → `vault_get` for the steps → `vault_fill` on
 the login page; never ask the user for a password and never type one from chat.
+
+**Remember me, and sharing a guide.** Each entry carries a per-login **Remember me** choice — Not set · Yes — tick Remember me · No — leave it unticked — which the agent reads in `vault_list`/`vault_get` and in a successful `vault_fill` result, and which travels in the guide file. Every card has **Export guide…** (save or copy a login guide that never contains the password), the header has **Import guide…** and **Export all guides…** (one backup file of every login guide, imported back with the same Import guide… control; an imported login starts as **Password not set** until its owner types the password on this PC). `rememberMe` is part of the exported and imported guide; a password, ciphertext or secret-looking field anywhere in a file is refused. Details in [docs/share-login.md](docs/share-login.md).
 
 **Host rule.** `vault_fill` reads the current page URL first and refuses (`host_mismatch`, naming
 the browser session it checked and the page it saw there, e.g. "session 'default' is on
@@ -208,7 +211,7 @@ required for the normal path; the engine state roots stay at the engines' defaul
 | --- | --- | --- |
 | Pixel tools (screenshots) — `pixelTools` | off | Off: `desktop_screenshot` and `agent_browser_screenshot` are dropped from the tool lists and refused on call; no screenshots. On: both are listed as Vercel's own tools. Applies to the next call; the tool list refreshes by itself. |
 | Real mouse and keyboard — `headedDefault` | off | On: the desktop MCP server starts with `--headed` (every call may use physical input). Applies when the lane reconnects — the plugin restarts the desktop lane when the MCP manager path is in use; otherwise restart AryaCode. |
-| Engine session overlay — `overlayDefault` | on | Lets the relay write the overlay target from observed desktop results. |
+| Follow the driven window — `overlayDefault` | on | Lets the takeover overlay frame and show the window the agent is driving (the relay writes the overlay target from observed desktop results). |
 | One conversation drives at a time — `driverLockEnabled` | on | Driver lock. |
 
 **Browser lane**
@@ -216,6 +219,7 @@ required for the normal path; the engine state roots stay at the engines' defaul
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Tool surface — `browserTools` | `core` | agent-browser MCP profile (`--tools`): core (36 tools in 0.45.1), network, state, debug, tabs, react, mobile, webmcp, all. Applies at the next lane start. |
+| Remember browser sessions — `browserRememberSessions` | on | Keeps you signed in between sessions: the agent-browser session state (cookies and local storage) is saved on this PC and restored by the next lane (`AGENT_BROWSER_RESTORE`). **Clear browser data** on the same page signs the agent’s browser out and deletes that saved state; the vault is not touched. Not used when `browserCdp` attaches to your own browser. |
 | Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--state`, `AGENT_BROWSER_EXECUTABLE_PATH`; `browserCdp` (a port or URL of a browser already running with remote debugging) also goes to the MCP server as `AGENT_BROWSER_CDP`, the variable `agent-browser mcp` reads. |
 | Allowed domains, namespace, idle timeout, CA cert, system CA, default timeout, confirm actions, headed | empty / off | Host-wide agent-browser flags and `AGENT_BROWSER_*` variables applied by the relay at start. |
 
@@ -231,12 +235,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 2.2.0 suite has 41 cases: the 2.1.0 ones plus the entry metadata round trip and the notes ->
-whenToUse migration, the limits and the password-in-instructions refusal, the `vault_list` query
-and `vault_get`, the catalogue line and the `list_changed` watcher, `ownerGuide` in `vault_fill`,
-the canary (the password in no tool result, route response or file), a replay of the real session,
-the host gate, the skill frontmatter parsed by the harness’s own yaml parser, the provider’s
-catalogue entry and the 2.2.0 UI wiring.
+The 2.3.0 suite has 88 cases: the 2.2.0 ones plus shareable login guides and the guide file format with its refusals (export built from the public view only, import to a password-less entry, duplicates, canary tests), whole-inventory backup export and import (round trip, partial refusals, re-import skipping everything), the agent’s `vault_learn` proposal and the approval layer (nothing lands before Approve, Reject leaves vault.json byte-identical), Remember me true/false/unset, Clear browser data, the browser persistence wiring (`AGENT_BROWSER_RESTORE`), and the removed ghost cursor.
 
 ## Changelog
 
@@ -249,7 +248,9 @@ card grid with an add/edit dialog, ties the overlay to the desktop call in fligh
 progress panel on the driven window's monitor and teaches the vault tools the browser session.
 Version 2.2.0 lets each vault entry introduce itself — keywords for when to use the login and the
 sign-in steps for the agent — lists the saved sign-ins in `vault_list`'s description, and fixes
-the workflow skill so the harness actually offers it.
+the workflow skill so the harness actually offers it. Version 2.3.0 adds shareable login guides and
+whole-inventory backups (never a password), the agent's own proposed notes with approval, per-login
+Remember me, browser session persistence with Clear browser data, and removes the ghost cursor.
 
 ## License
 
