@@ -19,20 +19,22 @@ action, and a global **Esc** stops it.
   DSH's MCP manager (`ctx.mcpManager.register`, falling back to an in-process MCP client when the
   host lacks that service). The model sees Vercel's tools, schemas and descriptions as the engines
   ship them: **75 desktop tools** (`desktop_snapshot`, `desktop_click`, `desktop_find`,
-  `desktop_list_windows`, `desktop_skills_get`, `desktop_batch`, …; 74 listed by default because
-  pixel tools are off) and **36 browser tools** in the default `core` profile (`agent_browser_open`,
-  `agent_browser_snapshot`, `agent_browser_fill`, …, 35 listed by default), plus the plugin's four
-  vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`).
+  `desktop_list_windows`, `desktop_skills_get`, `desktop_batch`, …) and **36 browser tools** in the
+  default `core` profile (`agent_browser_open`, `agent_browser_snapshot`, `agent_browser_fill`, …),
+  plus the plugin's four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`). All
+  of them are listed by default: Pixel tools is on since 2.4.0 (turn it off to drop the two
+  screenshot tools — 75 → 74 desktop and 36 → 35 browser).
 - **Policy relay (`mcp/policy-relay.mjs`).** One small relay in front of each Vercel server. It
-  relays MCP JSON-RPC verbatim except: (a) while **Pixel tools** is off — the default — it drops
-  `desktop_screenshot` and `agent_browser_screenshot` from every tool list and refuses a call to
-  them with a fixed `TOOL_DISABLED` error; (b) it appends `vault_list`, `vault_get` and `vault_fill` to
+  relays MCP JSON-RPC verbatim except: (a) while **Pixel tools** is off (it is on by default since
+  2.4.0) it drops `desktop_screenshot` and `agent_browser_screenshot` from every tool list and
+  refuses a call to them with a fixed `TOOL_DISABLED` error; (b) it appends `vault_list`, `vault_get` and `vault_fill` to
   the browser lane and answers them in-process — `vault_list`'s description carries a live
   "Saved sign-ins: label — when to use" line built from the vault, and a vault edit raises
   `notifications/tools/list_changed`; (c) it observes successful desktop results to feed the takeover
   overlay's target file. No tool schema or result is rewritten.
-- **UIA-only desktop by default.** With pixel tools off the desktop lane captures nothing: the
-  engine drives apps through UI Automation accessibility refs only.
+- **Pixel tools on by default (2.4.0).** `desktop_screenshot` and `agent_browser_screenshot` are
+  listed and work like Vercel's other tools. Turn **Pixel tools** off and the desktop lane captures
+  nothing: the engine drives apps through UI Automation accessibility refs only.
 - **Headed is a server switch.** **Real mouse and keyboard** (off by default) starts the desktop
   MCP server with `--headed`, so every call may use physical input. It applies when the lane
   reconnects; there is no per-call flag.
@@ -111,8 +113,10 @@ into a profile.
 
 1. After install, open **Settings -> Plugins -> Computer Use -> Status** and confirm the two lane
    cards read healthy (the desktop card shows the tool count, e.g. `74 / 75 · UIA only`).
-2. Leave **Pixel tools** off unless the job needs a screenshot. Turn on **Real mouse and keyboard**
-   only when an app needs physical input; it restarts the desktop lane with `--headed`.
+2. **Pixel tools** is on: the agent can use `agent_browser_screenshot` or `desktop_screenshot` when
+   it needs to see the page or window (turn it off to make both lanes UIA / DOM only). Turn on
+   **Real mouse and keyboard** only when an app needs physical input; it restarts the desktop lane
+   with `--headed`.
 3. Ask the agent in chat to operate an application or a web page. Vercel's own tools do the work;
    the driven window is framed, the progress panel shows each step, and **Esc** stops the run.
 4. To let the agent sign in to a site that needs an account, save the sign-in under
@@ -211,7 +215,7 @@ required for the normal path; the engine state roots stay at the engines' defaul
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Pixel tools (screenshots) — `pixelTools` | off | Off: `desktop_screenshot` and `agent_browser_screenshot` are dropped from the tool lists and refused on call; no screenshots. On: both are listed as Vercel's own tools. Applies to the next call; the tool list refreshes by itself. |
+| Pixel tools (screenshots) — `pixelTools` | on | On (since 2.4.0): `desktop_screenshot` and `agent_browser_screenshot` are listed as Vercel's own tools and work. Off: both are dropped from the tool lists and refused on call; no screenshots. Applies to the next call; the tool list refreshes by itself. |
 | Real mouse and keyboard — `headedDefault` | off | On: the desktop MCP server starts with `--headed` (every call may use physical input). Applies when the lane reconnects — the plugin restarts the desktop lane when the MCP manager path is in use; otherwise restart AryaCode. |
 | Follow the driven window — `overlayDefault` | on | Lets the takeover overlay frame and show the window the agent is driving (the relay writes the overlay target from observed desktop results). |
 | One conversation drives at a time — `driverLockEnabled` | on | Driver lock. |

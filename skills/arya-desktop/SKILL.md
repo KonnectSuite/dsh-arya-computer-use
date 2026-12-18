@@ -107,14 +107,21 @@ The person controls input style in **Settings -> Plugins -> Computer Use**:
   and keyboard** in Settings -> Plugins -> Computer Use. The engine's
   "--headed" flag is not something you or the person can pass.
 
-## Pixel tools (screenshots) are off by default
+## Pixel tools (screenshots) — on by default
 
-With **Pixel tools** off (the default), `desktop_screenshot` and
-`agent_browser_screenshot` are not listed and are refused: no screenshot is
-taken. Do not look for another way to capture the screen or the page. When the
-person has turned pixel tools on, both are Vercel's own tools and listed —
-still prefer the accessibility tree / DOM reads first, and remember a
-screenshot can contain anything visible on the desktop.
+**Pixel tools** is on (since 2.4.0): `desktop_screenshot` and
+`agent_browser_screenshot` are Vercel's own tools and listed. Use
+`agent_browser_screenshot` when you need to see the page you are driving, and
+`desktop_screenshot` for a Windows app — still prefer the accessibility tree /
+DOM reads first, and remember a screenshot can contain anything visible on the
+desktop.
+
+If the person has turned **Pixel tools** off, both are not listed and are
+refused: no screenshot is taken. Do not look for another way to capture the
+screen or the page — never launch Chrome, Edge or another browser from
+PowerShell to take a screenshot: the sandbox blocks it and every try asks the
+person for approval. Tell the person to turn on **Pixel tools** in
+Settings -> Plugins -> Computer Use.
 
 ## Everyday rules
 

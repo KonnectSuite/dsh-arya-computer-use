@@ -7,14 +7,15 @@
 // spawns it unchanged and relays MCP JSON-RPC verbatim, with four additions
 // that are the plugin's own policy and nothing else:
 //
-//  - Pixel tools deny-list (D1). `pixelTools` is off by default, so while it is
-//    off `desktop_screenshot` (desktop lane) and `agent_browser_screenshot`
-//    (browser lane) are dropped from every tools/list page and a tools/call
-//    for them is refused here with a fixed isError result. When the setting is
-//    on, neither name is denied and both are Vercel's own tools. The settings
-//    file is re-read for every tools/list and tools/call, so a toggle applies
-//    to the next call; a change is also announced to the host with
-//    notifications/tools/list_changed so the harness re-lists.
+//  - Pixel tools deny-list (D1). `pixelTools` is ON by default since 2.4.0:
+//    the two Vercel screenshot tools are listed and work like any other tool.
+//    When the person turns it off, `desktop_screenshot` (desktop lane) and
+//    `agent_browser_screenshot` (browser lane) are dropped from every
+//    tools/list page and a tools/call for them is refused here with a fixed
+//    isError result. The settings file is re-read for every tools/list and
+//    tools/call, so a toggle applies to the next call; a change is also
+//    announced to the host with notifications/tools/list_changed so the
+//    harness re-lists.
 //  - Password vault tools (browser lane only): `vault_list`, `vault_get` and
 //    `vault_fill` are appended once to the final tools/list page and answered
 //    in-process while driving the same agent-browser session
@@ -33,7 +34,7 @@ import { createRequire } from 'node:module';
 import { homedir, platform, arch } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { readJsonFile } from './settings.mjs';
+import { DEFAULT_SETTINGS, readJsonFile } from './settings.mjs';
 import { isVaultTool, callVaultTool, vaultToolsFor } from './vault-relay.mjs';
 import { listEntries, vaultFilePath } from './vault.mjs';
 
@@ -191,12 +192,15 @@ export function controlDir() {
 
 function readSettings() {
   const file = join(controlDir(), 'settings.json');
-  if (!existsSync(file)) return {};
+  // 2.4.0: merge over the current defaults, so a settings file that omits a key
+  // (a fresh install, a hand edit) or an older host config takes today's default
+  // (pixelTools is ON by default now) rather than reading "absent" as "off".
+  if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
   try {
     const parsed = readJsonFile(file);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return { ...DEFAULT_SETTINGS, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
   } catch {
-    return {};
+    return { ...DEFAULT_SETTINGS };
   }
 }
 

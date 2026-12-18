@@ -25,9 +25,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   indicatorPosition: 'top', indicatorIdleMs: 800, stopShortcut: '',
   resumeToken: 0, previewToken: 0,
   // Desktop lane: headedDefault becomes --headed on the agent-desktop MCP
-  // server (server-wide, set at start); pixelTools keeps the two Vercel screen
-  // capture tools off unless the person turns them on.
-  headedDefault: false, overlayDefault: true, driverLockEnabled: true, pixelTools: false,
+  // server (server-wide, set at start); pixelTools exposes the two Vercel
+  // screen capture tools (on since 2.4.0; turning it off is the person's opt-out).
+  headedDefault: false, overlayDefault: true, driverLockEnabled: true, pixelTools: true,
   // Browser lane: agent-browser MCP server flags (mcp/policy-relay.mjs).
   browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false, browserRememberSessions: true,
   browserExecutablePath: '',

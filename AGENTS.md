@@ -35,10 +35,12 @@ Removed in 2.0.0 and not to be brought back: `mcp/adapter-server.mjs` (the bespo
    results reach the model unchanged. Do not re-implement a Vercel tool in this repo, do not rewrite a
    tool schema, and keep the relay's own logic to: the pixel-tools deny-list, the two vault tools on
    the browser lane, the overlay target observation, and the facts files for the status page.
-2. **Pixel tools are off by default.** With `pixelTools: false` the relay drops `desktop_screenshot`
-   and `agent_browser_screenshot` from every `tools/list` page and refuses a `tools/call` for either
-   with a fixed `TOOL_DISABLED` isError without reaching the engine. Never add another screen-capture
-   path while the setting is off. A change is announced with `notifications/tools/list_changed`.
+2. **Pixel tools are on by default (2.4.0).** `pixelTools` lists `desktop_screenshot` and
+   `agent_browser_screenshot` as Vercel's own tools. With `pixelTools: false` the relay drops
+   `desktop_screenshot` and `agent_browser_screenshot` from every `tools/list` page and refuses a
+   `tools/call` for either with a fixed `TOOL_DISABLED` isError without reaching the engine. Never
+   add another screen-capture path while the setting is off. A change is announced with
+   `notifications/tools/list_changed`.
 3. **Headed is a server switch, not a per-call flag.** `headedDefault` (default `false`) starts the
    desktop MCP server with `--headed`, so every call shares it; the plugin restarts the desktop lane
    through the MCP manager when the setting changes. There is no `physical: true` argument.

@@ -640,6 +640,9 @@ test('relay: desktop lane drops desktop_screenshot by default and refuses its ca
   assert.deepEqual(deniedTools('browser', {}), ['agent_browser_screenshot']);
   assert.deepEqual(deniedTools('desktop', { pixelTools: true }), []);
   assert.deepEqual(PIXEL_TOOL_NAMES.browser, ['agent_browser_screenshot']);
+  // 2.4.0: Pixel tools is on by default — the default settings deny nothing on either lane
+  assert.deepEqual(deniedTools('desktop', DEFAULT_SETTINGS), []);
+  assert.deepEqual(deniedTools('browser', DEFAULT_SETTINGS), []);
 
   // default list: Vercel's tools minus desktop_screenshot
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
@@ -739,8 +742,8 @@ test('relay: overlay target is written from observed desktop results, never on a
   }
 });
 
-test('settings 2.0.0: pixelTools defaults off; legacy adapter fields are repaired away; retired switches are gone', () => {
-  assert.equal(DEFAULT_SETTINGS.pixelTools, false);
+test('settings 2.0.0 / 2.4.0: pixelTools defaults on; legacy adapter fields are repaired away; retired switches are gone', () => {
+  assert.equal(DEFAULT_SETTINGS.pixelTools, true);
   assert.equal(DEFAULT_SETTINGS.headedDefault, false);
   for (const key of ['toolPreset', 'browserToolFlags', 'screenshotDir', 'engineCallTimeoutMs', 'leaseRetryBaseMs']) assert.ok(!(key in DEFAULT_SETTINGS), key + ' must be gone');
   const stale = { toolPreset: 'lazy', browserToolFlags: 'lean', screenshotDir: 'C:\\shots', engineCallTimeoutMs: 150000, leaseRetryBaseMs: 800, pixelTools: true, browserTools: 'core' };
@@ -751,7 +754,7 @@ test('settings 2.0.0: pixelTools defaults off; legacy adapter fields are repaire
   const normalized = normalizeSettings(repair.value);
   assert.equal(normalized.pixelTools, true);
   assert.ok(!('toolPreset' in normalized));
-  assert.equal(normalizeSettings({}).pixelTools, false);
+  assert.equal(normalizeSettings({}).pixelTools, true);
 });
 
 test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, registered through the MCP manager, and the old adapter is gone', () => {
@@ -788,7 +791,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(!index.includes('adapter-server'));
 
   // settings + client: pixelTools kept (labelled as screenshots), retired fields gone
-  assert.ok(settings.includes("pixelTools: false"));
+  assert.ok(settings.includes("pixelTools: true"));
   assert.ok(settings.includes('LEGACY_SETTINGS_KEYS'));
   assert.ok(!settings.includes('toolPreset:'));
   assert.ok(!settings.includes('browserToolFlags:'));
@@ -799,7 +802,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(!client.includes('toolPreset'));
   assert.ok(!client.includes('screenshotDir'));
   assert.ok(!client.includes("'ocr'"));
-  assert.ok(index.includes("pixelTools: z.boolean().default(false)"));
+  assert.ok(index.includes("pixelTools: z.boolean().default(true)"));
   assert.ok(index.includes('desktop_screenshot'));
   assert.ok(!/ocr/i.test(index.split("/* ------------------------------------------------------------------ schema */")[1].split('export const SettingsConfig')[0]));
 

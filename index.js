@@ -330,7 +330,7 @@ const fields = {
   headedDefault: z.boolean().default(false).description('Start the agent-desktop MCP server with --headed so Vercel\'s engine may use real keyboard and mouse input for every call (off: headless, background accessibility actions only). Applies when the desktop lane reconnects.'),
   overlayDefault: z.boolean().default(true).description('Follow the driven window: lets the takeover overlay frame and show the window the agent is driving'),
   driverLockEnabled: z.boolean().default(true).description('One conversation drives the desktop at a time'),
-  pixelTools: z.boolean().default(false).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (off by default: UIA accessibility only, no screenshots)'),
+  pixelTools: z.boolean().default(true).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (on by default since 2.4.0; turn off for UIA accessibility / DOM only, no screenshots)'),
   browserTools: z.union(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'].map(value => z.const(value))).default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools)'),
   browserProfile: z.string().default('').description('Chrome profile name or directory the web lane reuses for sign-ins'),
   browserSession: z.string().default('').description('Default browser session: the browser lane for browsing that is not a saved sign-in (every saved sign-in has its own browser lane; an entry set to the shared session uses this one)'),
