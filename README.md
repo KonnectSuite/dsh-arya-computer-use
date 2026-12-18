@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-2.4.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.1-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -35,6 +35,13 @@ action, and a global **Esc** stops it.
 - **Pixel tools on by default (2.4.0).** `desktop_screenshot` and `agent_browser_screenshot` are
   listed and work like Vercel's other tools. Turn **Pixel tools** off and the desktop lane captures
   nothing: the engine drives apps through UI Automation accessibility refs only.
+- **Browser lane launches on Windows (2.4.1).** The relay adds `--do-not-de-elevate` to
+  `AGENT_BROWSER_ARGS` so the browser lane starts on a plain app launch. Without it Chrome 158
+  (headless, a fresh temp profile) hands over to a new browser process and the process
+  agent-browser started exits 0 after ~70 ms — before a DevTools endpoint appears — and every
+  `agent_browser_open` fails with "Chrome exited early (exit code: 0) without a DevTools
+  endpoint". Merged with any `AGENT_BROWSER_ARGS` the machine already sets (never twice); other
+  platforms unchanged; no new setting.
 - **Headed is a server switch.** **Real mouse and keyboard** (off by default) starts the desktop
   MCP server with `--headed`, so every call may use physical input. It applies when the lane
   reconnects; there is no per-call flag.
@@ -100,7 +107,7 @@ A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a l
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v2.4.0` (the newest tagged release).
+   `github:KonnectSuite/dsh-arya-computer-use#v2.4.1` (the newest tagged release).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -241,7 +248,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 2.4.0 suite has 96 cases: the 2.4.0 cases in `test/browser-lanes.test.mjs` (the fake two-account SSO host, per-lane restore isolation, the lane-name rules, the lane field on the page and the skill) plus the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
+The 2.4.1 suite has 98 cases: the 2.4.1 cases in `test/browser-launch.test.mjs` (the launch argument the relay adds to `AGENT_BROWSER_ARGS` on Windows, and the real agent-browser 0.45.1 started with that environment: open, snapshot, screenshot, click, snapshot again), the 2.4.0 cases in `test/browser-lanes.test.mjs` (the fake two-account SSO host, per-lane restore isolation, the lane-name rules, the lane field on the page and the skill) plus the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
 
 ## Changelog
 
@@ -259,7 +266,7 @@ whole-inventory backups (never a password), the agent's own proposed notes with 
 Remember me, browser session persistence with Clear browser data, and removes the ghost cursor.
 Version 2.3.1 fixes the blank settings page when the Web lane tab was opened: the Remember browser
 sessions switch had no field spec in the client’s host-model table, which throws on an undeclared field.
-Version 2.4.0 gives every saved sign-in its own browser lane — `browserSession` (automatic `login-v-<id>`, a custom name, or the shared session), `vault_fill` in the entry's own lane and refusing another (`wrong_lane`), the skill's lane block, per-lane Remember persistence (`restore: true` per open instead of one server-wide restore key) and Clear browser data across every lane — so two sign-ins on one sign-in site no longer share cookies.
+Version 2.4.0 gives every saved sign-in its own browser lane — `browserSession` (automatic `login-v-<id>`, a custom name, or the shared session), `vault_fill` in the entry's own lane and refusing another (`wrong_lane`), the skill's lane block, per-lane Remember persistence (`restore: true` per open instead of one server-wide restore key) and Clear browser data across every lane — so two sign-ins on one sign-in site no longer share cookies. Version 2.4.1 fixes the Windows browser-lane launch (the relay adds `--do-not-de-elevate` to `AGENT_BROWSER_ARGS`, so Chrome keeps the browser process it starts instead of exiting 0 and being reported as “Chrome exited early … without a DevTools endpoint”).
 
 ## License
 

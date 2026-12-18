@@ -3,6 +3,20 @@
 All published versions of [Arya Computer Use](https://github.com/KonnectSuite/dsh-arya-computer-use), newest first.
 Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates before 1.0.19 are the npm publish times, later ones the tag date.
 
+## 2.4.1 — 2026-12-18
+
+**Fixed: on Windows the browser lane did not start on an ordinary app launch — every `agent_browser_open` failed with "Chrome exited early (exit code: 0) without a DevTools endpoint".** The error came from the engine: `driver_failed_to_start: Auto-launch failed: Chrome exited early (exit code: 0) without a DevTools endpoint (no stderr output from Chrome)`. Everything after it failed too (`vault_fill` reported `page_unavailable`), and agents that wanted a page looked for another browser — PowerShell-launched headless Chrome, which the sandbox blocks, so the host asked for an approval on every attempt. In 2.4.0 the lane only worked with an executable-path workaround set by hand.
+
+**Cause (measured on this PC: agent-browser 0.45.1, Chrome 158.0.8127.108).** agent-browser starts Chrome headless (`--headless=new`) on a fresh temp profile. On Windows the Chrome process it starts hands over to a new browser process: the direct child exits 0 after about 70 ms while the new `chrome.exe` main process is up and writes `DevToolsActivePort` about 245 ms in. agent-browser watches only the process it started, sees it exit before a DevTools endpoint appears, and reports the early exit as a failed launch. A plain Node spawn of `chrome.exe` with the same arguments does the same; adding `--do-not-de-elevate` stops the hand-over — the child stays as the browser process ("DevTools listening" on stderr at ~190 ms) and the lane starts normally.
+
+**Fix.** `browserEnv()` in `mcp/policy-relay.mjs` adds `--do-not-de-elevate` to `AGENT_BROWSER_ARGS` on win32, merged with any value the machine already sets and never added twice. `agent-browser mcp` does not accept `--args` or `--executable-path` per call (its own help says to configure them in the MCP server's environment or config), so the environment is where the launch argument travels. No new setting or tool; `--restore` stays gone, the per-call `restore: true` of 2.4.0 is unchanged, and other platforms are untouched.
+
+**Tests.** `npm test` grows from 96 to 98 cases. New `test/browser-launch.test.mjs`: the env wiring (adds the switch on win32 only, keeps a machine value, never twice, leaves the caller's env alone, still no server-wide restore key), and a real-engine default-launch test — the shell's own `AGENT_BROWSER_*` variables are dropped first, the env `browserEnv()` builds starts the real agent-browser 0.45.1, and open → snapshot (heading and button refs) → screenshot (a PNG on disk) → click → snapshot (the button's `StaticText "clicked"`) must all work.
+
+**Verification.** With the env `browserEnv()` builds and a fresh session: open in 795 ms (title "R241", browserLaunched true), snapshot 160 ms, screenshot 208 ms (4,969-byte PNG), click 174 ms, snapshot shows "clicked", close 277 ms. Before the fix the same CLI call returned the "Chrome exited early" error.
+
+**Limits.** Verified on Windows 11 with Chrome 158; the Chrome hand-over is Chrome's own behaviour and not documented by Google for this switch, so the evidence is this host's measurement. Not run inside the running AryaCode desktop app (install 2.4.1 and reopen the app to load it). `README.zh.md` is unchanged.
+
 ## 2.4.0 — 2026-12-18
 
 **One login, one browser lane — two saved sign-ins on the same sign-in site no longer collide.** Microsoft Outlook and Infor CSD both sign in on `login.microsoftonline.com`. The browser lane was one browser with one cookie jar, so once one Microsoft account was signed in, the other sign-in met that identity (account picker, "You're signed in as …", or a silent single sign-on to the wrong account). Every saved sign-in now has its own browser lane — its own agent-browser session with its own cookies.
