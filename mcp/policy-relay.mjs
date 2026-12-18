@@ -50,6 +50,10 @@ export const PIXEL_TOOL_NAMES = Object.freeze({
   browser: ['agent_browser_screenshot'],
 });
 
+// 2.4.1 (Windows): the one extra Chrome launch argument the browser lane adds
+// through AGENT_BROWSER_ARGS. See browserEnv() for why.
+export const DE_ELEVATE_ARG = '--do-not-de-elevate';
+
 // Names denied on a lane for these settings. Nothing else is ever denied.
 export function deniedTools(lane, settings = {}) {
   if (settings?.pixelTools === true) return [];
@@ -271,6 +275,21 @@ export function browserEnv(settings = {}, base = process.env) {
   // each lane saves to and restores from ~/.agent-browser/sessions/v2@.<lane>.*.json.
   // A stray environment value is removed so it cannot re-impose one key.
   delete env.AGENT_BROWSER_RESTORE;
+  // 2.4.1: keep the Windows browser process that Chrome itself starts. With no
+  // extra launch argument, Chrome 158 launched headless from a fresh temp
+  // profile hands over to a new browser process and the first chrome.exe exits
+  // 0 about 70 ms in (measured on this PC); agent-browser 0.45.1 watches only
+  // that direct child and fails the open with "Chrome exited early (exit code:
+  // 0) without a DevTools endpoint" although the DevTools port is written a
+  // moment later. --do-not-de-elevate stops the hand-over, so the child stays
+  // the browser process and the lane starts normally. MCP callers may not pass
+  // --args (agent-browser excludes it), so the launch argument travels in
+  // AGENT_BROWSER_ARGS, merged with any value the machine already sets.
+  if (platform() === 'win32') {
+    const prior = text(env.AGENT_BROWSER_ARGS);
+    if (!prior) env.AGENT_BROWSER_ARGS = DE_ELEVATE_ARG;
+    else if (!prior.includes(DE_ELEVATE_ARG)) env.AGENT_BROWSER_ARGS = `${prior},${DE_ELEVATE_ARG}`;
+  }
   const domains = domainList(settings.browserAllowedDomains);
   if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
   const timeout = Number(settings.browserDefaultTimeoutMs);
