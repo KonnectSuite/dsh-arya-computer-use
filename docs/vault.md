@@ -191,6 +191,33 @@ With nothing saved the page shows an empty state.
 ![The empty Password vault: "No saved sign-ins yet" with an "Add your first sign-in" button](vault/vault-12-empty.png)
 *The empty state: "No saved sign-ins yet" and an **Add your first sign-in** button.*
 
+## Two sign-ins on one sign-in site: one login, one browser lane
+
+Two saved sign-ins can share a sign-in site — Microsoft Outlook and Infor CSD both sign in on
+`login.microsoftonline.com`. A browser keeps one cookie jar, so in earlier versions signing in to the
+second account met the first account's session: an account picker, "You're signed in as …", or a
+silent sign-in to the wrong account.
+
+Each saved sign-in now has its own **browser lane** — its own agent-browser session with its own
+cookies. The dialog's "For your agent" column has a **Browser lane** field:
+
+- **Empty** (the default): the sign-in gets its own lane, named `login-v-<id>` (the placeholder shows it).
+- **A name**: a custom lane. Type the same name on two entries to share one lane on purpose.
+- **Use the shared browser session**: no lane of its own; it uses the host default session, as before.
+
+Each card shows its lane (a shared-session entry reads "Shared session (…)"); the **Default browser
+session** setting on the Web lane tab is only for browsing that is not a saved sign-in. The agent reads
+the lane from `vault_list` / `vault_get` as `browserSession` and opens the login page in it
+(`agent_browser_open {url, session: "<lane>"}`); `vault_fill {id}` fills in the entry's own lane and
+refuses a different one (`wrong_lane`). With **Remember browser sessions** on, each lane keeps its own
+sign-in between sessions; **Clear browser data** closes every lane and deletes every lane's saved state
+(the vault itself is not touched).
+
+After updating, sign each account in once in its own lane: the cookies of the old shared lane are not
+carried over. If your browser lane is attached to your own browser (`browserCdp`), its sessions share
+that browser's cookies and lanes cannot separate accounts there. `docs/vault/` screenshots are from
+the demo vault (`*.example` hosts, example.com people) only.
+
 ## Related
 
 - [README](../README.md) — the whole plugin, installation and settings.

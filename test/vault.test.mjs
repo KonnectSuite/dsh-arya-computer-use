@@ -47,7 +47,7 @@ test('vault store round-trip: list adds, add/edit/delete; the file never holds t
   try {
     const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file);
     assert.match(added.id, /^v-[0-9a-f]{12}$/);
-    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'browserSession', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     assert.ok(!JSON.stringify(added).includes(DUMMY));
 
     const raw = readFileSync(file, 'utf8');
@@ -257,7 +257,7 @@ test('vault_list tool result carries no password or secret field', { skip: !WIN 
     assert.equal(payload.ok, true);
     assert.equal(payload.entries.length, 1);
     assert.equal(payload.entries[0].id, added.id);
-    assert.deepEqual(Object.keys(payload.entries[0]).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(payload.entries[0]).sort(), ['agentGuide', 'browserSession', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     assert.ok(!JSON.stringify(result).includes(DUMMY));
     assert.ok(!JSON.stringify(result).includes('secret'));
     assert.ok(!JSON.stringify(result).includes('password'));
@@ -503,7 +503,7 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
     assert.equal(r.json.entries[0].id, id);
     assert.ok(!r.text.includes(DUMMY));
     assert.ok(!r.text.includes('secret'), 'list entries carry no secret field');
-    assert.deepEqual(Object.keys(r.json.entries[0]).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(r.json.entries[0]).sort(), ['agentGuide', 'browserSession', 'browserSessionSetting', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
 
     // update without a password keeps the saved one
     r = await call(port, 'POST', VAULT_PATH, { body: { action: 'update', id, username: 'ada2.test@example.com' } });
@@ -602,7 +602,7 @@ test('settings page and host entry wire the Password vault tab to the vault rout
   const index = readFileSync(join(root, 'index.js'), 'utf8');
   // host entry: imports the handler and registers the route next to the status route
   assert.match(index, /import \{ createVaultHandler, VAULT_PATH \} from '\.\/mcp\/vault-http\.mjs';/);
-  assert.match(index, /const vaultHandler = createVaultHandler\(\);/);
+  assert.match(index, /const vaultHandler = createVaultHandler\(\{ getSettings: \(\) => desired \}\);/);
   assert.match(index, /path: VAULT_PATH, handler: vaultHandler/);
   // client: route constant, tab, component, password input and the three verbs
   assert.ok(client.includes("const VAULT_PATH = '/plugins/arya/vault';"));
@@ -769,7 +769,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
     assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
   }
-  assert.equal(pkg.version, '2.3.1');
+  assert.equal(pkg.version, '2.4.0');
   assert.equal(pkg.bin, undefined);
   assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
   assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
@@ -826,7 +826,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(skill.includes('no per-call'));
   assert.ok(readme.includes('agent-desktop mcp') && readme.includes('agent-browser mcp'));
   assert.ok(readme.includes('75 desktop tools'));
-  assert.ok(readme.includes('version-2.3.1'));
+  assert.ok(readme.includes('version-2.4.0'));
   assert.ok(!readme.includes('agent-browser 0.45.0'));
 });
 
@@ -988,11 +988,12 @@ test('relay: the overlay target is cleared on session_end and when the framed wi
 
 /* ------------------------------------------- 2.1.0: session, two-step, ref, headed */
 
-test('vault_fill takes the browser session: passed to every agent-browser call and named in a refusal', async () => {
+test('2.4.0 one login, one lane: vault_fill fills the entry\'s own lane, refuses a different session before any call, and a shared-session entry keeps the 2.3.1 behaviour', async () => {
   const dir = tempDir();
   const file = join(dir, 'vault.json');
   try {
     const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file).id;
+    const LANE = 'login-' + added;
     const calls = [];
     const call = async (name, args) => {
       calls.push({ name, args });
@@ -1004,38 +1005,63 @@ test('vault_fill takes the browser session: passed to every agent-browser call a
       if (name === 'agent_browser_fill' || name === 'agent_browser_press' || name === 'agent_browser_click') return toolsOk({ ok: true });
       return toolsErr('unexpected ' + name);
     };
-    // a named session rides on every agent-browser call the vault makes
-    const r = await callVaultTool('vault_fill', { id: added, session: 'rockwell' }, { file, call, decrypt: () => DUMMY });
-    assert.notEqual(r.isError, true);
+    // omitted session -> the entry's own lane, on every agent-browser call the vault makes
+    const r = await callVaultTool('vault_fill', { id: added }, { file, call, decrypt: () => DUMMY });
+    assert.notEqual(r.isError, true, r.content[0].text);
     const payload = JSON.parse(r.content[0].text);
-    assert.equal(payload.session, 'rockwell');
+    assert.equal(payload.session, LANE);
+    assert.equal(payload.browserSession, LANE);
+    assert.equal(payload.laneGuide.browserSession, LANE);
+    assert.ok(payload.laneGuide.text.includes("session: '" + LANE + "'"));
     assert.ok(calls.length >= 5);
-    assert.ok(calls.every((c) => c.args.session === 'rockwell'), 'every agent-browser call must carry the session');
-    // the default session is left to agent-browser's own default, and named in the answer
+    assert.ok(calls.every((c) => c.args.session === LANE), 'every agent-browser call must carry the entry\'s lane');
+    // the same lane named explicitly -> fine
     calls.length = 0;
-    const d = await callVaultTool('vault_fill', { id: added }, { file, call, decrypt: () => DUMMY });
-    assert.equal(JSON.parse(d.content[0].text).session, 'default');
-    assert.ok(calls.every((c) => c.args.session === undefined));
-    // vault_list names the session it answers for and never returns a password
+    const same = await callVaultTool('vault_fill', { id: added, session: LANE }, { file, call, decrypt: () => DUMMY });
+    assert.notEqual(same.isError, true);
+    assert.equal(JSON.parse(same.content[0].text).session, LANE);
+    // a DIFFERENT session is refused before any browser call or decrypt (wrong_lane)
+    calls.length = 0;
+    let decrypted = 0;
+    const wrong = await callVaultTool('vault_fill', { id: added, session: 'somebody-else' }, { file, call, decrypt: () => { decrypted += 1; return DUMMY; } });
+    assert.equal(wrong.isError, true);
+    const wp = JSON.parse(wrong.content[0].text);
+    assert.equal(wp.error, 'wrong_lane');
+    assert.equal(wp.browserSession, LANE);
+    assert.equal(wp.session, 'somebody-else');
+    assert.ok(wp.message.includes("browser lane '" + LANE + "'"), wp.message);
+    assert.ok(wp.message.includes("session '" + LANE + "'"), wp.message);
+    assert.equal(calls.length, 0, 'no browser call on a wrong-lane refusal');
+    assert.equal(decrypted, 0, 'nothing decrypted on a wrong-lane refusal');
+    // vault_list names the session it answers for, carries the lane, never a password
     const l = await callVaultTool('vault_list', { session: 'rockwell' }, { file, call });
     const lp = JSON.parse(l.content[0].text);
     assert.equal(lp.session, 'rockwell');
+    assert.equal(lp.entries[0].browserSession, LANE);
     assert.ok(!JSON.stringify(l).includes(DUMMY));
-    // the schema offers session on both tools
+    // the schema still offers session on both tools
     for (const tool of VAULT_TOOLS.filter((t) => t.name === 'vault_list' || t.name === 'vault_fill')) assert.equal(tool.inputSchema.properties.session.type, 'string');
 
-    // a mismatch names the session that was checked
+    // a shared-session entry (browserSession: '') keeps the 2.3.1 behaviour: any session, default included
+    const shared = addEntry({ label: 'Shared', site: 'example.com', username: 'ada.test@example.com', password: DUMMY, browserSession: '' }, file).id;
+    calls.length = 0;
+    const sh = await callVaultTool('vault_fill', { id: shared, session: 'rockwell' }, { file, call, decrypt: () => DUMMY });
+    assert.notEqual(sh.isError, true, sh.content[0].text);
+    assert.equal(JSON.parse(sh.content[0].text).session, 'rockwell');
+    assert.ok(calls.every((c) => c.args.session === 'rockwell'));
+    calls.length = 0;
+    const sd = await callVaultTool('vault_fill', { id: shared }, { file, call, decrypt: () => DUMMY });
+    assert.equal(JSON.parse(sd.content[0].text).session, 'default');
+    assert.ok(calls.every((c) => c.args.session === undefined), 'the default session is left to agent-browser\'s own default');
+
+    // a host mismatch on the entry's own lane names the lane it checked
     const other = addEntry({ label: 'Other', site: 'login.example.org', username: 'ada.test@example.com', password: DUMMY }, file).id;
-    const m = await callVaultTool('vault_fill', { id: other, session: 'rockwell' }, { file, call: async (n) => (n === 'agent_browser_get_url' ? toolsOk({ url: 'https://example.com/login' }) : toolsErr('unexpected')), decrypt: () => DUMMY });
+    const m = await callVaultTool('vault_fill', { id: other }, { file, call: async (n) => (n === 'agent_browser_get_url' ? toolsOk({ url: 'https://example.com/login' }) : toolsErr('unexpected')), decrypt: () => DUMMY });
     assert.equal(m.isError, true);
     const mp = JSON.parse(m.content[0].text);
     assert.equal(mp.error, 'host_mismatch');
-    assert.equal(mp.session, 'rockwell');
-    assert.ok(mp.message.includes("browser session 'rockwell'"), mp.message);
-    const m2 = await callVaultTool('vault_fill', { id: other }, { file, call: async () => toolsOk({ url: 'about:blank' }), decrypt: () => DUMMY });
-    const mp2 = JSON.parse(m2.content[0].text);
-    assert.ok(mp2.message.includes("browser session 'default' is on about:blank"), mp2.message);
-    assert.ok(mp2.message.includes('pass the same session'), 'the default-session refusal points at the session argument');
+    assert.equal(mp.session, 'login-' + other);
+    assert.ok(mp.message.includes("browser session 'login-" + other + "'"), mp.message);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

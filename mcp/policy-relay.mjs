@@ -241,11 +241,11 @@ export function browserArgs(settings = {}) {
   const confirm = domainList(settings.browserConfirmActions);
   for (const action of confirm) args.push('--confirm-actions', action);
   if (settings.browserHeaded === true) args.push('--headed');
-  // 2.3.0 Remember me: agent-browser 0.45.1 keeps cookies and storage between
-  // sessions with a bare --restore (the --session name is the restore key; state
-  // lives under ~/.agent-browser/sessions). Off only when the person attached the
-  // lane to a browser of their own over CDP, whose profile already persists.
-  if (settings.browserRememberSessions !== false && !cdp) args.push('--restore');
+  // 2.4.0 Remember me, per lane: agent-browser's `mcp` server takes only --tools
+  // and --config, so no restore flag is passed here. The relay adds restore: true
+  // to agent_browser_open / agent_browser_tab_new per call instead (the session's
+  // own name is then the restore key), so each lane keeps and restores its own
+  // saved state and never another lane's. Off when Remember is off or attached.
   return args;
 }
 
@@ -259,12 +259,14 @@ export function browserEnv(settings = {}, base = process.env) {
   // AGENT_BROWSER_CDP, so the browserCdp setting has to travel in the environment (2.1.0).
   const cdp = text(settings.browserCdp);
   if (cdp) env.AGENT_BROWSER_CDP = cdp;
-  // 2.3.0 Remember browser sessions: in `mcp` server mode the restore key travels
-  // in the environment (AGENT_BROWSER_RESTORE, the key --restore would use on the
-  // command line: the --session name, or "default"); the --restore flag in
-  // browserArgs() is the CLI-mode spelling only. agent-browser 0.45.1 saves the
-  // state to ~/.agent-browser/sessions/v2@.<key>.<session id>.json on close.
-  if (settings.browserRememberSessions !== false && !cdp) env.AGENT_BROWSER_RESTORE = text(settings.browserSession) || 'default';
+  // 2.4.0: never a server-wide restore key. One AGENT_BROWSER_RESTORE made every
+  // session restore the same saved state - a second lane came up signed in as
+  // the first lane's account (measured on 0.45.1). Persistence is per lane now:
+  // the relay passes restore: true on agent_browser_open / agent_browser_tab_new
+  // (see createPolicyRelay) and the session's own name is the restore key, so
+  // each lane saves to and restores from ~/.agent-browser/sessions/v2@.<lane>.*.json.
+  // A stray environment value is removed so it cannot re-impose one key.
+  delete env.AGENT_BROWSER_RESTORE;
   const domains = domainList(settings.browserAllowedDomains);
   if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
   const timeout = Number(settings.browserDefaultTimeoutMs);
@@ -375,7 +377,7 @@ export function annotateHeaded(result) {
 //   observe  { file, enabled? } desktop only: write the overlay target file
 //   onFacts  optional (facts) => void after a tools/list response
 //   write    where host-bound lines go (default process.stdout)
-export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null } = {}) {
+export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, restore = null, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null } = {}) {
   const pendingVault = new Map();
   const pendingList = new Set();
   const pendingCalls = new Map();
@@ -517,6 +519,19 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       }
       const mapped = mapRefArgs(name, args);
       if (mapped) { args = mapped; msg.params.arguments = mapped; rewritten = true; }
+      // 2.4.0 Remember browser sessions, per lane. agent-browser 0.45.1 keeps a
+      // session's cookies and local storage when the call that opens it carries
+      // restore: true (the session's own name is the restore key). One
+      // server-wide key restored the same state into every lane; this injects
+      // the per-call flag on the only two tools that declare it, while Remember
+      // is on and no browser of the person's own is attached. An explicit
+      // restore from the caller is left alone; later calls in the session keep
+      // restoring because the session's daemon keeps the setting.
+      if (restore !== null && args.restore === undefined && (name === 'agent_browser_open' || name === 'agent_browser_tab_new')) {
+        let on = false;
+        try { on = typeof restore === 'function' ? Boolean(restore()) : Boolean(restore); } catch { on = false; }
+        if (on) { args = { ...args, restore: true }; msg.params.arguments = args; rewritten = true; }
+      }
       pendingCalls.set(msg.id, { name, args });
       if (pendingCalls.size > 256) pendingCalls.delete(pendingCalls.keys().next().value);
     }
@@ -663,6 +678,8 @@ async function main() {
     child,
     getDenied: () => deniedTools(lane, readSettings()),
     vault: lane === 'browser',
+    vaultOptions: lane === 'browser' ? { getSettings: readSettings } : {},
+    restore: lane === 'browser' ? () => { const now = readSettings(); return now.browserRememberSessions !== false && !text(now.browserCdp); } : null,
     observe: lane === 'desktop' ? { file: join(control, 'target.json'), enabled: () => readSettings().overlayDefault !== false } : null,
     onFacts: (facts) => publishFacts(factsFile, { ...base, ...facts, denied: deniedTools(lane, readSettings()) }),
   });

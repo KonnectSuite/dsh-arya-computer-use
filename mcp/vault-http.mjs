@@ -3,7 +3,7 @@
 // Mounted by index.js on the harness web server at /plugins/arya/vault, next to
 // the loopback-only status route. Two verbs:
 //
-//   GET  -> { ok: true, entries: [{ id, label, site, username, whenToUse, instructions, hasPassword, agentGuide, guideProposal, createdAt, updatedAt }], pendingGuides: [...] }
+//   GET  -> { ok: true, entries: [{ id, label, site, username, whenToUse, instructions, rememberMe, browserSession, browserSessionSetting, hasPassword, agentGuide, guideProposal, createdAt, updatedAt }], pendingGuides: [...] }
 //   POST -> { action: 'add',    site, username, password, label?, whenToUse?, instructions? }
 //           { action: 'update', id, site?, username?, password? (blank keeps), label?, whenToUse?, instructions? }
 //           { action: 'delete', id }
@@ -31,7 +31,7 @@
 //
 // The store and DPAPI live in mcp/vault.mjs; this file is only the wire.
 
-import { addEntry, deleteEntry, listEntries, updateEntry, vaultFilePath, exportGuide, importGuide, exportInventory, importInventory, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
+import { addEntry, deleteEntry, listPageEntries, updateEntry, vaultFilePath, exportGuide, importGuide, exportInventory, importInventory, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
 import { looksLikeInventory } from './login-inventory.mjs';
 import { livePendingProposals, proposalsFilePath } from './vault-proposals.mjs';
 
@@ -114,11 +114,14 @@ export function readJsonBody(req, limit = MAX_BODY_BYTES) {
 // Field allow-lists: nothing a client sends is passed through wholesale, and a
 // secret only ever travels in the one `password` slot.
 function pickAdd(body) {
-  return { site: body.site, username: body.username, password: body.password, label: body.label, whenToUse: body.whenToUse, instructions: body.instructions, notes: body.notes };
+  return { site: body.site, username: body.username, password: body.password, label: body.label, whenToUse: body.whenToUse, instructions: body.instructions, notes: body.notes,
+    // 2.4.0: the Remember me choice (2.3.0) and the browser lane (2.4.0) travel
+    // through this allow-list like every other field the dialog edits.
+    rememberMe: body.rememberMe, browserSession: body.browserSession };
 }
 function pickUpdate(body) {
   const patch = {};
-  for (const key of ['site', 'username', 'password', 'label', 'whenToUse', 'instructions', 'notes']) {
+  for (const key of ['site', 'username', 'password', 'label', 'whenToUse', 'instructions', 'notes', 'rememberMe', 'browserSession']) {
     if (body[key] !== undefined) patch[key] = body[key];
   }
   return patch;
@@ -137,6 +140,10 @@ const KNOWN_VALIDATION = [
   'whenToUse must be text', 'whenToUse must be at most 300 characters', 'whenToUse must be one line',
   'instructions must be text', 'instructions must be at most 4000 characters', 'instructions must be at most 40 lines',
   'instructions contain characters that are not allowed', 'instructions must not contain the password',
+  'rememberMe must be true, false or null',
+  'browserSession must be text',
+  'browserSession may contain only letters, numbers, hyphens and underscores (at most 64)',
+  'browserSession must not start with omb- or bot- (reserved for OpenMausBot)',
   'the password vault needs Windows DPAPI and is available on Windows only',
 ];
 function safeVaultMessage(error) {
@@ -150,6 +157,9 @@ function safeVaultMessage(error) {
 export function createVaultHandler(options = {}) {
   const file = options.file ?? vaultFilePath();
   const loopback = options.isLoopback ?? isLoopbackAddress;
+  // 2.4.0: the settings let an entry that uses the shared browser session show
+  // the lane it really lands in (the host default session).
+  const settingsNow = () => { try { return typeof options.getSettings === 'function' ? (options.getSettings() || {}) : {}; } catch { return {}; } };
 
   return async function vaultHandler(req, res) {
     try {
@@ -159,7 +169,7 @@ export function createVaultHandler(options = {}) {
       if (method === 'GET' || method === 'HEAD') {
         let entries, pendingGuides = [];
         try {
-          entries = listEntries(file);
+          entries = listPageEntries(file, settingsNow());
           pendingGuides = livePendingProposals(entries, proposalsFilePath(file));
         } catch (error) {
           return sendJson(res, 500, { ok: false, error: 'vault_unreadable', message: safeVaultMessage(error) });

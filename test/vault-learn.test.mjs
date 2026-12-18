@@ -14,7 +14,7 @@ import {
 import { callVaultTool, ownerGuideOf, rememberMeGuidance } from '../mcp/vault-relay.mjs';
 import { readProposals, proposalsFilePath, pendingProposalFor } from '../mcp/vault-proposals.mjs';
 import { createVaultHandler, VAULT_PATH } from '../mcp/vault-http.mjs';
-import { browserArgs, browserEnv } from '../mcp/policy-relay.mjs';
+import { browserArgs, browserEnv, createPolicyRelay } from '../mcp/policy-relay.mjs';
 import { DEFAULT_SETTINGS, normalizeSettings, repairStaleSettings, LEGACY_SETTINGS_KEYS } from '../mcp/settings.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -297,25 +297,46 @@ test('2.3.0 ghost cursor removed: no cursor window in the helper, no pointer in 
   assert.equal(client.includes('cursorIndicatorEnabled'), false, 'no dead switch in the settings page');
 });
 
-test('2.3.0 browser sessions: Remember me persistence is wired the 0.45.1 way (AGENT_BROWSER_RESTORE in mcp mode, --restore for CLI mode), on by default, off when attached over CDP', () => {
+test('2.4.0 browser sessions: Remember me persistence is per lane — no server-wide restore key, the relay adds restore:true to open/tab_new only, on by default, off when attached over CDP', () => {
   assert.equal(normalizeSettings({}).browserRememberSessions, true, 'default on: a ticked Remember me actually keeps the site signed in');
-  assert.ok(browserArgs(normalizeSettings({})).includes('--restore'));
-  assert.ok(browserArgs({}).includes('--restore'), 'bare --restore uses the session name as its key');
-  assert.equal(browserArgs({ browserRememberSessions: false }).includes('--restore'), false);
-  // an attached browser of the person's own already persists its profile: no --restore there
-  const attached = browserArgs({ browserCdp: '9351', browserRememberSessions: true });
-  assert.ok(attached.includes('--cdp'));
-  assert.equal(attached.includes('--restore'), false);
-  // --restore is not doubled or given a value
-  assert.equal(browserArgs({ browserSession: 'arya' }).filter((a) => a === '--restore').length, 1);
-  // agent-browser mcp --help accepts only --tools / --config, so in mcp mode the restore key has to
-  // travel in the environment (AGENT_BROWSER_RESTORE): the session name, or "default" when none is set.
-  assert.equal(browserEnv({ browserSession: 'arya', browserRememberSessions: true }, {}).AGENT_BROWSER_RESTORE, 'arya');
-  assert.equal(browserEnv({}, {}).AGENT_BROWSER_RESTORE, 'default', 'empty session name uses the default restore key');
-  assert.equal(browserEnv({ browserRememberSessions: false }, {}).AGENT_BROWSER_RESTORE, undefined, 'Remember off: no restore key in the environment');
-  assert.equal(browserEnv({ browserCdp: '9351', browserRememberSessions: true }, {}).AGENT_BROWSER_RESTORE, undefined, 'attached browser: no restore key in the environment');
+  // 2.4.0: no server-wide restore key. One AGENT_BROWSER_RESTORE restored the same saved state into every lane.
+  assert.equal('AGENT_BROWSER_RESTORE' in browserEnv({ browserSession: 'arya', browserRememberSessions: true }, {}), false);
+  assert.equal('AGENT_BROWSER_RESTORE' in browserEnv({}, {}), false);
+  assert.equal('AGENT_BROWSER_RESTORE' in browserEnv({}, { AGENT_BROWSER_RESTORE: 'stray' }), false, 'a stray machine env value is removed, not passed on');
+  // no --restore flag either: agent-browser mcp takes only --tools / --config; persistence travels per call
+  assert.equal(browserArgs({}).includes('--restore'), false);
+  assert.equal(browserArgs({ browserSession: 'arya', browserRememberSessions: true }).includes('--restore'), false);
+  assert.equal(browserArgs({ browserCdp: '9351', browserRememberSessions: true }).includes('--restore'), false);
+  // the relay injects restore:true on the two tools that declare it, while Remember is on and no browser is attached
+  const make = (restore) => {
+    const sent = [];
+    const relay = createPolicyRelay({ lane: 'browser', child: { stdin: { write(line) { sent.push(JSON.parse(line)); }, end() {} } }, restore, write: () => {} });
+    const callLine = (id, name, args) => relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+    return { sent, callLine };
+  };
+  const on = make(true);
+  on.callLine(1, 'agent_browser_open', { url: 'https://example.com', session: 'login-v-aaaa00000011' });
+  on.callLine(2, 'agent_browser_tab_new', { session: 'login-v-aaaa00000011' });
+  on.callLine(3, 'agent_browser_snapshot', { session: 'login-v-aaaa00000011' });
+  on.callLine(4, 'agent_browser_open', { url: 'https://example.com', restore: 'explicit-key' });
+  const argsOf = (sent, id) => sent.find((m) => m.id === id).params.arguments;
+  assert.equal(argsOf(on.sent, 1).restore, true, 'open gets restore:true');
+  assert.equal(argsOf(on.sent, 1).session, 'login-v-aaaa00000011', 'the session (the restore key) is untouched');
+  assert.equal(argsOf(on.sent, 2).restore, true, 'tab_new gets restore:true');
+  assert.equal('restore' in argsOf(on.sent, 3), false, 'other tools never get restore');
+  assert.equal(argsOf(on.sent, 4).restore, 'explicit-key', 'an explicit restore is left alone');
+  const off = make(false);
+  off.callLine(1, 'agent_browser_open', { url: 'https://example.com', session: 'login-v-aaaa00000011' });
+  assert.equal('restore' in argsOf(off.sent, 1), false, 'Remember off: no restore is injected');
+  assert.equal(argsOf(off.sent, 1).session, 'login-v-aaaa00000011');
+  // a predicate is asked per call — main passes one reading the live settings (Remember off or browserCdp => false)
+  const fn = make(() => true);
+  fn.callLine(9, 'agent_browser_open', { url: 'https://example.com' });
+  assert.equal(argsOf(fn.sent, 9).restore, true);
   const index = readFileSync(join(ROOT, 'index.js'), 'utf8');
   assert.match(index, /browserRememberSessions: z\.boolean\(\)\.default\(true\)/);
+  const relaySrc = readFileSync(join(ROOT, 'mcp', 'policy-relay.mjs'), 'utf8');
+  assert.ok(relaySrc.includes("restore: lane === 'browser' ? () => { const now = readSettings(); return now.browserRememberSessions !== false && !text(now.browserCdp); } : null"), 'main passes the per-call predicate that reads the live settings');
 });
 
 test('2.3.0 client: Remember me is a three-option radio group in Luigi\'s words; the card carries a quiet marker; no checkbox remains', () => {

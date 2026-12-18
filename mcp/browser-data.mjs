@@ -3,20 +3,27 @@
 // Mounted by index.js on the harness web server at /plugins/arya/browser, loopback only.
 //
 //   GET  -> { ok, session, namespace, attached, remember, profile, stateFile,
-//             live, savedStates, clearable, unavailable, directory }
+//             live, liveSessions, savedStates, clearable, unavailable, directory,
+//             lanes: [{ session, live, savedStates, orphan? }] }
 //   POST { action: 'clear' }
-//        -> { ok, cleared, closed, deleted, session, namespace }
+//        -> { ok, cleared, closed, closedLanes, deleted, session, namespace, lanes }
 //
-// 2.3.0 turned browser session persistence ON by default (browserRememberSessions:
-// the agent-browser MCP server gets a bare --restore, whose restore key is the
-// session name). This route is the off-switch: turning the setting off stops new
-// state being saved, and this clears what was already saved.
+// 2.3.0 turned browser session persistence ON by default. 2.4.0 ("one login, one
+// lane") gives every saved sign-in its own browser lane: an agent-browser session
+// named after the entry (vault entry browserSession: automatic 'login-' + id, a
+// custom name, or '' for the shared default session). Each lane keeps its own
+// saved state under its own restore key (the session's own name; the relay adds
+// restore: true per call). This route is the off-switch: turning Remember browser
+// sessions off stops new state being saved, and clearing wipes what was saved
+// for EVERY lane the vault names (plus orphaned 'login-v-…' lanes whose entry
+// was deleted).
 //
-// What "clear" does, with agent-browser 0.45.1's own commands:
-//   1. `close` ends this lane's session (its daemon and the browser it owns).
-//   2. `state clear <session>` deletes the saved restore-state files for that
-//      restore key only -- cookies and local storage kept by --restore. Other
-//      sessions' files and other restore keys are left alone.
+// What "clear" does, with agent-browser 0.45.1's own commands, per lane:
+//   1. `--session <lane> close` ends that lane's session (its daemon and browser).
+//   2. `--session <lane> state clear <lane>` deletes the saved restore-state files
+//      for that restore key only -- its cookies and local storage. Other restore
+//      keys (the person's own bot-* sessions, anything outside our lane names)
+//      are never touched.
 // It never opens the password vault, and it never deletes a browser profile
 // folder or a state file the person chose themselves (browserProfile,
 // browserStateFile): those are theirs. When the lane is attached to the person's
@@ -37,8 +44,9 @@ const CLI_TIMEOUT_MS = 30000;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
 // What the web lane's agent-browser process is started with (mcp/policy-relay.mjs
-// browserArgs): --session <browserSession|default>, --namespace if set, and a bare
-// --restore unless the person turned Remember sessions off or attached a browser.
+// browserArgs): --session <browserSession|default>, --namespace if set. Remember
+// browser sessions now travels per call (restore: true on open / tab_new), not
+// as a server flag.
 export function browserLane(settings = {}) {
   const session = text(settings.browserSession) || 'default';
   const namespace = text(settings.browserNamespace);
@@ -52,6 +60,32 @@ export function browserLane(settings = {}) {
     stateFile: Boolean(text(settings.browserStateFile)),
   };
 }
+
+// 2.4.0: the lane names this route may act on. The host default session (for
+// browsing that is not a saved sign-in, and for shared-session entries) plus
+// every vault entry's lane, handed in by index.js (getLanes) or a test (lanes).
+export function laneNames(settings = {}, extra = []) {
+  const names = [];
+  const add = (value) => { const name = text(value); if (name && !names.includes(name)) names.push(name); };
+  add(text(settings.browserSession) || 'default');
+  for (const name of Array.isArray(extra) ? extra : []) add(name);
+  return names;
+}
+
+// The restore key a saved state file belongs to. agent-browser 0.45.1 writes
+// v2@.<key>.<session-id>.json (or .json.enc, with .previous backups); older
+// files were <key>.json. Lane names contain no dots, so the key is unambiguous.
+export function stateKeyOf(filename) {
+  const name = typeof filename === 'string' ? filename : '';
+  const v2 = /^v2@\.([^.]+)\./.exec(name);
+  if (v2) return v2[1];
+  const legacy = /^([^.@]+)\.json(?:\.enc)?(?:\.previous)?$/.exec(name);
+  return legacy ? legacy[1] : '';
+}
+
+// Saved state for a lane whose entry was deleted: only the automatic lane shape
+// ('login-v-' + 12 hex) can be recognised as ours without the vault.
+export const ORPHAN_LANE_KEY = /^login-v-[0-9a-f]{12}$/;
 
 function cliShim() {
   try {
@@ -82,9 +116,10 @@ export function runAgentBrowser(args, options = {}) {
 }
 
 const globalFlags = (lane) => ['--session', lane.session, ...(lane.namespace ? ['--namespace', lane.namespace] : [])];
+const laneFlags = (lane, name) => ['--session', name, ...(lane.namespace ? ['--namespace', lane.namespace] : [])];
 
 // A saved restore state file belongs to the restore key (= the session name
-// with a bare --restore). agent-browser 0.45.1 writes v2@.<key>.<session-id>.json
+// with restore: true). agent-browser 0.45.1 writes v2@.<key>.<session-id>.json
 // (or .json.enc), with .previous backups; older files were <key>.json.
 export function stateFilesForKey(files, key) {
   const esc = String(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -93,38 +128,94 @@ export function stateFilesForKey(files, key) {
   return (Array.isArray(files) ? files : []).filter((file) => typeof file?.filename === 'string' && (v2.test(file.filename) || legacy.test(file.filename)));
 }
 
-// Is there anything to clear? Live session (close ends it) or saved state files.
+// Live agent-browser session names from `session list --json`
+// ({ success, data: { sessions: [name, …] } }; objects with a name are accepted too).
+export function liveSessionNames(result) {
+  const raw = result?.json?.data?.sessions;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item) => (typeof item === 'string' ? item : (item && typeof item === 'object' ? text(item.name ?? item.session ?? item.id) : ''))).filter(Boolean);
+}
+
+function stateFilesOf(run, lane) {
+  const list = run([...globalFlags(lane), 'state', 'list', '--json']);
+  if (!list || list.unavailable) return { unavailable: true, files: [], directory: null };
+  const files = Array.isArray(list.json?.data?.files) ? list.json.data.files : [];
+  const directory = typeof list.json?.data?.directory === 'string' ? list.json.data.directory : null;
+  return { unavailable: false, files, directory };
+}
+
+function orphanLaneKeys(files, named) {
+  const keys = [];
+  for (const file of files) {
+    const key = stateKeyOf(file?.filename);
+    if (ORPHAN_LANE_KEY.test(key) && !named.includes(key) && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+// Is there anything to clear? Live lanes (close ends them) or saved state files.
 export function browserDataStatus(settings = {}, options = {}) {
   const lane = browserLane(settings);
   if (lane.attached) {
-    return { ...lane, live: false, savedStates: 0, clearable: false, unavailable: false, directory: null };
+    return { ...lane, live: false, liveSessions: 0, savedStates: 0, clearable: false, unavailable: false, directory: null, lanes: [] };
   }
   const run = options.run || ((args) => runAgentBrowser(args));
-  const info = run([...globalFlags(lane), 'session', 'info', '--json']);
-  if (!info || info.unavailable) {
-    return { ...lane, live: false, savedStates: 0, clearable: false, unavailable: true, directory: null };
+  const list = stateFilesOf(run, lane);
+  if (list.unavailable) {
+    return { ...lane, live: false, liveSessions: 0, savedStates: 0, clearable: false, unavailable: true, directory: null, lanes: [] };
   }
-  const live = Boolean(info.ok && info.json?.data?.active);
-  const list = run([...globalFlags(lane), 'state', 'list', '--json']);
-  const files = stateFilesForKey(list?.json?.data?.files, lane.session);
-  const directory = typeof list?.json?.data?.directory === 'string' ? list.json.data.directory : null;
-  return { ...lane, live, savedStates: files.length, clearable: live || files.length > 0, unavailable: false, directory };
+  const named = laneNames(settings, options.lanes);
+  const orphans = orphanLaneKeys(list.files, named);
+  const liveNames = liveSessionNames(run([...globalFlags(lane), 'session', 'list', '--json']));
+  const lanes = [...named, ...orphans].map((name) => ({
+    session: name,
+    live: liveNames.includes(name),
+    savedStates: stateFilesForKey(list.files, name).length,
+    ...(orphans.includes(name) ? { orphan: true } : {}),
+  }));
+  const liveSessions = lanes.filter((item) => item.live).length;
+  const savedStates = lanes.reduce((sum, item) => sum + item.savedStates, 0);
+  return {
+    ...lane, live: liveSessions > 0, liveSessions, savedStates,
+    clearable: liveSessions > 0 || savedStates > 0, unavailable: false, directory: list.directory, lanes,
+  };
 }
 
-// Close the lane's live session, then remove the saved state for its restore key.
+// Close every lane (closing saves per-lane state first), then clear the saved
+// state for each lane's own restore key — the lanes the vault names and any
+// orphaned automatic lane. Nothing outside those names is touched.
 export function clearBrowserData(settings = {}, options = {}) {
   const lane = browserLane(settings);
-  if (lane.attached) return { ok: true, cleared: false, attached: true, closed: false, deleted: 0, session: lane.session, namespace: lane.namespace };
+  if (lane.attached) {
+    return { ok: true, cleared: false, attached: true, closed: false, closedLanes: 0, deleted: 0, session: lane.session, namespace: lane.namespace, lanes: [] };
+  }
   const run = options.run || ((args) => runAgentBrowser(args));
-  const closeRes = run([...globalFlags(lane), 'close', '--json']);
-  if (!closeRes || closeRes.unavailable) return { ok: false, error: 'unavailable', cleared: false, closed: false, deleted: 0, session: lane.session, namespace: lane.namespace };
-  const closed = Boolean(closeRes.ok && closeRes.json?.data?.closed);
-  const clearRes = run([...globalFlags(lane), 'state', 'clear', lane.session, '--json']);
-  if (!clearRes || clearRes.unavailable) return { ok: false, error: 'unavailable', cleared: closed, closed, deleted: 0, session: lane.session, namespace: lane.namespace };
-  if (!clearRes.ok) return { ok: false, error: 'clear_failed', cleared: closed, closed, deleted: 0, session: lane.session, namespace: lane.namespace };
-  const raw = clearRes.json?.data?.deleted;
-  const deleted = Number.isFinite(raw) ? raw : 0;
-  return { ok: true, cleared: closed || deleted > 0, closed, deleted, session: lane.session, namespace: lane.namespace };
+  const list = stateFilesOf(run, lane);
+  if (list.unavailable) {
+    return { ok: false, error: 'unavailable', cleared: false, closed: false, closedLanes: 0, deleted: 0, session: lane.session, namespace: lane.namespace, lanes: [] };
+  }
+  const named = laneNames(settings, options.lanes);
+  const orphans = orphanLaneKeys(list.files, named);
+  const all = [...named, ...orphans];
+  let closedLanes = 0;
+  let deleted = 0;
+  const touched = [];
+  let failed = false;
+  for (const name of all) {
+    const closeRes = run([...laneFlags(lane, name), 'close', '--json']);
+    if (!closeRes || closeRes.unavailable) { failed = true; continue; }
+    if (closeRes.ok && closeRes.json?.data?.closed) { closedLanes += 1; touched.push(name); }
+    const clearRes = run([...laneFlags(lane, name), 'state', 'clear', name, '--json']);
+    if (!clearRes || clearRes.unavailable) { failed = true; continue; }
+    if (!clearRes.ok) { failed = true; continue; }
+    const raw = clearRes.json?.data?.deleted;
+    const count = Number.isFinite(raw) ? raw : 0;
+    if (count > 0) { deleted += count; if (!touched.includes(name)) touched.push(name); }
+  }
+  if (failed && closedLanes === 0 && deleted === 0) {
+    return { ok: false, error: 'unavailable', cleared: false, closed: false, closedLanes: 0, deleted: 0, session: lane.session, namespace: lane.namespace, lanes: [] };
+  }
+  return { ok: true, cleared: closedLanes > 0 || deleted > 0, closed: closedLanes > 0, closedLanes, deleted, session: lane.session, namespace: lane.namespace, lanes: touched };
 }
 
 function sendJson(res, code, body, extraHeaders = {}) {
@@ -142,7 +233,14 @@ function sendJson(res, code, body, extraHeaders = {}) {
 export function createBrowserDataHandler(options = {}) {
   const getSettings = typeof options.getSettings === 'function' ? options.getSettings : () => ({});
   const loopback = options.isLoopback ?? isLoopbackAddress;
-  const runOptions = options.run ? { run: options.run } : {};
+  // 2.4.0: the vault's lane names (index.js reads the vault; this module never does).
+  const lanesNow = () => {
+    try {
+      if (typeof options.getLanes === 'function') return options.getLanes() || [];
+      return Array.isArray(options.lanes) ? options.lanes : [];
+    } catch { return []; }
+  };
+  const runOptions = options.run ? { run: options.run, get lanes() { return lanesNow(); } } : { get lanes() { return lanesNow(); } };
 
   return async function browserDataHandler(req, res) {
     try {
@@ -151,7 +249,7 @@ export function createBrowserDataHandler(options = {}) {
       const method = String(req.method || '').toUpperCase();
       if (method === 'GET' || method === 'HEAD') {
         let status;
-        try { status = browserDataStatus(getSettings(), runOptions); } catch { status = { live: false, savedStates: 0, clearable: false, unavailable: true }; }
+        try { status = browserDataStatus(getSettings(), runOptions); } catch { status = { live: false, savedStates: 0, clearable: false, unavailable: true, lanes: [] }; }
         return sendJson(res, 200, { ok: true, ...status });
       }
       if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'GET, HEAD, POST' });

@@ -234,6 +234,53 @@ export function rememberMeOf(entry) {
   return entry?.rememberMe === true ? true : entry?.rememberMe === false ? false : null;
 }
 
+// 2.4.0: the browser lane of a saved sign-in ("one login, one lane").
+// Each saved sign-in browses in its own agent-browser session so two logins on
+// one sign-in site (two Microsoft accounts on login.microsoftonline.com, say)
+// never meet in the same cookie jar. The stored field is optional and tri-state:
+//   absent / null   -> automatic: the lane is 'login-' + the entry id
+//   a name          -> a custom lane; the SAME name on two entries is a
+//                      deliberate shared lane (one account, two apps)
+//   '' (empty)      -> the shared lane: the host's default browser session
+// The name follows agent-browser's own session rule (letters, numbers,
+// hyphens, underscores). Nothing secret is ever part of a lane name.
+export const LANE_PREFIX = 'login-';
+export const MAX_BROWSER_SESSION_CHARS = 64;
+
+export function cleanBrowserSession(value) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new Error('browserSession must be text');
+  const text = value.trim();
+  if (text === '') return '';
+  if (text.length > MAX_BROWSER_SESSION_CHARS || !/^[\p{L}\p{N}_-]+$/u.test(text)) {
+    throw new Error('browserSession may contain only letters, numbers, hyphens and underscores (at most 64)');
+  }
+  if (/^(omb|bot)-/i.test(text)) throw new Error('browserSession must not start with omb- or bot- (reserved for OpenMausBot)');
+  return text;
+}
+
+// What the entry stores: null = automatic (no key), '' = shared, else the name.
+export function browserSessionSettingOf(entry) {
+  const raw = entry?.browserSession;
+  if (typeof raw !== 'string') return null;
+  return raw.trim();
+}
+
+// True when the entry has a lane of its own (automatic or custom), false when
+// it uses the shared default session.
+export function isOwnLane(entry) {
+  return browserSessionSettingOf(entry) !== '';
+}
+
+// The browser session (agent-browser lane) this entry uses right now.
+export function resolveBrowserSession(entry, settings = undefined) {
+  const setting = browserSessionSettingOf(entry);
+  if (setting === null) return LANE_PREFIX + String(entry.id ?? '');
+  if (setting !== '') return setting;
+  const fallback = typeof settings?.browserSession === 'string' ? settings.browserSession.trim() : '';
+  return fallback || 'default';
+}
+
 // True when the entry carries a usable DPAPI ciphertext. A guide imported from
 // someone else has none until its owner sets a password on this PC.
 export function hasPassword(entry) {
@@ -244,7 +291,7 @@ export function hasPassword(entry) {
 // 2.3.0 adds: hasPassword (a guide-imported entry has none yet), agentGuide
 // (the text was written by the agent and approved by the person) and
 // guideProposal ('' | 'pending' | 'rejected' - the approval layer's state).
-export function publicEntry(entry, guideProposal = '') {
+export function publicEntry(entry, guideProposal = '', settings = undefined) {
   return {
     id: entry.id,
     label: entry.label ?? '',
@@ -253,6 +300,7 @@ export function publicEntry(entry, guideProposal = '') {
     whenToUse: whenToUseOf(entry),
     instructions: instructionsOf(entry),
     rememberMe: rememberMeOf(entry),
+    browserSession: resolveBrowserSession(entry, settings),
     hasPassword: hasPassword(entry),
     agentGuide: entry.guideBy === 'agent',
     guideProposal: guideProposal || '',
@@ -267,8 +315,8 @@ export function guideStateFor(entryId, file = vaultFilePath()) {
 }
 
 // One entry's page/model view including its proposal state.
-export function entryView(entry, file = vaultFilePath()) {
-  return publicEntry(entry, guideStateFor(entry.id, file));
+export function entryView(entry, file = vaultFilePath(), settings = undefined) {
+  return publicEntry(entry, guideStateFor(entry.id, file), settings);
 }
 
 export function cleanWhenToUse(value) {
@@ -322,13 +370,26 @@ function requirePassword(value) {
   return value;
 }
 
-export function listEntries(file = vaultFilePath()) {
+export function listEntries(file = vaultFilePath(), settings = undefined) {
   const proposals = proposalsFilePath(file);
   let now = Date.now();
   return readStore(file).entries.map((entry) => {
     let state = '';
     try { state = proposalState(entry.id, proposals, now); } catch { state = ''; }
-    return publicEntry(entry, state);
+    return publicEntry(entry, state, settings);
+  });
+}
+
+// The vault page's view of every entry: the model view plus the RAW stored lane
+// setting (null = automatic, '' = shared, a name = custom) so the dialog can
+// show the lane as it was saved. Never sent to the model's vault tools.
+export function listPageEntries(file = vaultFilePath(), settings = undefined) {
+  const proposals = proposalsFilePath(file);
+  const now = Date.now();
+  return readStore(file).entries.map((entry) => {
+    let state = '';
+    try { state = proposalState(entry.id, proposals, now); } catch { state = ''; }
+    return { ...publicEntry(entry, state, settings), browserSessionSetting: browserSessionSettingOf(entry) };
   });
 }
 
@@ -348,6 +409,7 @@ export function addEntry(input = {}, file = vaultFilePath()) {
   const whenToUse = cleanWhenToUse(input.whenToUse !== undefined ? input.whenToUse : input.notes);
   const instructions = cleanInstructions(input.instructions);
   const rememberMe = cleanRememberMe(input.rememberMe);
+  const browserSession = cleanBrowserSession(input.browserSession);
   if (instructions && containsPassword(instructions, password)) throw new Error('instructions must not contain the password');
   const label = optionalLine(input.label, 'label', 80) || (parseSiteSpec(site)?.host ?? 'sign-in');
   const store = readStore(file);
@@ -356,6 +418,7 @@ export function addEntry(input = {}, file = vaultFilePath()) {
     id: `v-${randomBytes(6).toString('hex')}`,
     label, site, username, whenToUse, instructions,
     ...(rememberMe === null ? {} : { rememberMe }),
+    ...(browserSession === undefined ? {} : { browserSession }),
     createdAt: now, updatedAt: now,
     secret: protectSecret(password),
   };
@@ -394,6 +457,12 @@ export function updateEntry(id, patch = {}, file = vaultFilePath()) {
     const next = cleanRememberMe(patch.rememberMe);
     if (next !== rememberMeOf(entry)) guideEdited = true;
     if (next === null) delete entry.rememberMe; else entry.rememberMe = next;
+  }
+  // 2.4.0: the lane is routing, not guide text: changing it never rewrites who
+  // wrote the notes and never supersedes a pending proposal.
+  if (patch.browserSession !== undefined) {
+    const nextLane = cleanBrowserSession(patch.browserSession);
+    if (nextLane === undefined) delete entry.browserSession; else entry.browserSession = nextLane;
   }
   if (guideEdited) entry.guideBy = 'person';
   let newPassword = null;

@@ -36,6 +36,7 @@ import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
 import { createBrowserDataHandler, BROWSER_PATH } from './mcp/browser-data.mjs';
+import { listEntries, vaultFilePath } from './mcp/vault.mjs';
 
 export const name = 'arya-computer-use';
 export const inject = ['tools'];
@@ -332,12 +333,12 @@ const fields = {
   pixelTools: z.boolean().default(false).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (off by default: UIA accessibility only, no screenshots)'),
   browserTools: z.union(['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all'].map(value => z.const(value))).default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools)'),
   browserProfile: z.string().default('').description('Chrome profile name or directory the web lane reuses for sign-ins'),
-  browserSession: z.string().default('').description('Isolated browser session key'),
+  browserSession: z.string().default('').description('Default browser session: the browser lane for browsing that is not a saved sign-in (every saved sign-in has its own browser lane; an entry set to the shared session uses this one)'),
   browserStateFile: z.string().default('').description('Saved sign-in state file for the web lane'),
   browserCdp: z.string().default('').description('CDP endpoint of a browser to attach to instead of launching one'),
   browserExecutablePath: z.string().default('').description('Absolute path to a Chromium-family browser executable (Edge, Chrome, Brave) the web lane launches when it starts its own browser; empty lets agent-browser find system Chrome'),
   browserHeaded: z.boolean().default(false).description('Show the web lane browser window'),
-  browserRememberSessions: z.boolean().default(true).description('Keep web lane sessions signed in: passes --restore to agent-browser so cookies and storage survive between sessions (used with each login\'s Remember me setting); ignored when browserCdp attaches to a browser of your own'),
+  browserRememberSessions: z.boolean().default(true).description('Keep web lane sessions signed in: every browser lane saves and restores its own cookies and local storage between sessions (used with each login\'s Remember me setting and the new browser lane; Clear browser data wipes them); ignored when browserCdp attaches to a browser of your own'),
   // Host-wide agent-browser flags. mcp/policy-relay.mjs applies them when it
   // spawns the agent-browser MCP server: flags on the command line and the rest
   // as AGENT_BROWSER_* environment variables (browserArgs / browserEnv there).
@@ -584,8 +585,14 @@ export async function apply(ctx, config) {
   });
 
   // Loopback-only status endpoint (pattern derived from @axyatech/dsh-plugin-rea).
-  const vaultHandler = createVaultHandler();
-  const browserDataHandler = createBrowserDataHandler({ getSettings: () => desired });
+  // 2.4.0: both routes read the live settings; the browser-data route also asks
+  // the vault which lanes exist (each saved sign-in's browserSession) so Clear
+  // browser data covers every lane, and orphaned login-v-… state too.
+  const vaultHandler = createVaultHandler({ getSettings: () => desired });
+  const browserLaneNames = () => {
+    try { return listEntries(vaultFilePath(), desired).map((entry) => entry.browserSession).filter((name) => typeof name === 'string' && name); } catch { return []; }
+  };
+  const browserDataHandler = createBrowserDataHandler({ getSettings: () => desired, getLanes: browserLaneNames });
   ctx.inject(['webServer'], web => {
     web.effect(() => web.webServer.register({ kind: 'exact', path: STATUS_PATH, handler: statusHandler }), 'arya-computer-use: status route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: VAULT_PATH, handler: vaultHandler }), 'arya-computer-use: vault route');

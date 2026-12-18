@@ -41,13 +41,13 @@ failed the task. Before you do either:
    `instructions`: the person's own sign-in steps (for example "enter username,
    Continue, then password", "pick No on Stay signed in", "Microsoft may ask for
    a number match — I approve it on my phone").
-4. **On the login page call `vault_fill {id, session}`** — pass the SAME browser
-   session you pass to the `agent_browser_*` tools. It fills the username and
-   password itself and, when the entry has instructions, returns them as
-   `ownerGuide` so you can follow the next step. `submit: true` also submits.
-   A two-step sign-in (username or e-mail first, password on the next page) is
-   handled: `vault_fill` fills the username step, keeps the password encrypted,
-   and says to call it again on the password page.
+4. **On the login page call `vault_fill {id}`** — it fills the username and
+   password itself in the entry's own browser lane (its `browserSession`; see
+   "One login, one browser lane" below) and, when the entry has instructions,
+   returns them as `ownerGuide` so you can follow the next step. `submit: true`
+   also submits. A two-step sign-in (username or e-mail first, password on the
+   next page) is handled: `vault_fill` fills the username step, keeps the
+   password encrypted, and says to call it again on the password page.
 
 Rules that never bend:
 
@@ -60,6 +60,33 @@ Rules that never bend:
   stop and tell the person; do not try other entries or another host.
 - Entries, their keywords and their instructions are managed by the person at
   **Settings -> Plugins -> Computer Use -> Password vault**.
+
+## One login, one browser lane
+
+Every saved sign-in has its **own browser lane** — its own agent-browser session
+with its own cookies. `vault_list` and `vault_get` give it as the entry's
+`browserSession` (for example `login-v-cdf26b1d187a`). Two sign-ins on the same
+sign-in site (two Microsoft accounts, two Google accounts) therefore never share
+cookies unless the person gave them one lane on purpose.
+
+- **Use the entry's lane for the whole sign-in.** Open its login page in that
+  lane — `agent_browser_open {url, session: "<the entry's browserSession>"}` —
+  and pass that same `session` on every `agent_browser_*` call while you work
+  on that sign-in.
+- **`vault_fill {id}` uses the entry's own lane by itself.** Do not pass
+  `session: "default"` and never pass another entry's lane. A different
+  `session` is refused with `wrong_lane`, naming the lane to use: that means
+  you are in another browser with other cookies, not that a password is wrong.
+- **Never use one lane for two saved sign-ins on the same sign-in site.** For
+  the other account, open its entry's lane; do not sign the first account out
+  to make a picker behave — that lane belongs to the other login.
+- **"You're signed in as …" or an account picker for the wrong account** means
+  you are in the wrong lane (usually the default one): open the entry's
+  `browserSession` lane and its login page there. Report the mismatch instead
+  of retrying in the other lane or guessing another account.
+- An entry the person set to the **shared session** (its `browserSession` is
+  the default session name, not `login-v-…`) behaves as before: any session
+  the person chooses works for it.
 
 ## The desktop lane is headless by default
 
@@ -107,5 +134,6 @@ screenshot can contain anything visible on the desktop.
   one-conversation driver lock are this plugin's own and stay active. A
   `COMPUTER_USE_BUSY` answer means another conversation is driving the desktop:
   wait or ask the person.
-- **End clean.** When finished, release the browser with `agent_browser_close`
+- **End clean.** When finished, close every browser lane you used with
+  `agent_browser_close {session: "<lane>"}` (closing a lane saves its state),
   and end the desktop session with `desktop_session_end`.

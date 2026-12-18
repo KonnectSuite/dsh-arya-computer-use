@@ -99,7 +99,7 @@ test('2.2.0 metadata round trip: whenToUse + instructions save and read back; a 
 
     // a fresh add with both fields, and a fresh add with neither (both optional -> '')
     const added = addEntry(base({ label: 'Outlook', site: 'outlook.office.com', whenToUse: 'Outlook web mail, Outlook on the web', instructions: 'MFA: number match approved on phone' }), file);
-    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'browserSession', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     assert.equal(added.whenToUse, 'Outlook web mail, Outlook on the web');
     assert.equal(added.instructions, 'MFA: number match approved on phone');
     const plain = addEntry(base({ label: 'Plain', site: 'plain.example.com' }), file);
@@ -381,7 +381,7 @@ test('2.2.0 canary: the password appears in no vault tool result, no route respo
     outputs.push(await callVaultTool('vault_list', {}, { file }));
     outputs.push(await callVaultTool('vault_list', { query: 'canary portal' }, { file }));
     outputs.push(await callVaultTool('vault_get', { id: added.id }, { file }));
-    outputs.push(await callVaultTool('vault_fill', { id: added.id, session: 'cu' }, { file, call }));
+    outputs.push(await callVaultTool('vault_fill', { id: added.id }, { file, call }));
     // a browser lane that echoes the typed secret back inside its error: the relay scrubs it before answering
     const echoing = async (name, args) => {
       if (name === 'agent_browser_get_url') return toolsOk({ url: 'https://canary.example.com/login' });
@@ -432,7 +432,7 @@ test('2.2.0 replay (session bad35ccb, turn 1): "look in rockwell knowledge and h
     assert.equal(found.matched, 1);
     assert.equal(found.entries[0].id, rock.id);
     assert.match(found.entries[0].whenToUse, /knowledge base/);
-    assert.deepEqual(Object.keys(found.entries[0]).sort(), ['agentGuide', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(found.entries[0]).sort(), ['agentGuide', 'browserSession', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
     // 3. vault_get / vault_list hand over the sign-in steps; 4. vault_fill on the username step returns them again as ownerGuide.
     const got = JSON.parse((await callVaultTool('vault_get', { id: rock.id }, { file })).content[0].text);
     assert.match(got.entry.instructions, /Continue, then password/);
@@ -443,11 +443,12 @@ test('2.2.0 replay (session bad35ccb, turn 1): "look in rockwell knowledge and h
       if (name === 'agent_browser_fill' || name === 'agent_browser_click') return toolsOk({ ok: true });
       return toolsErr('unexpected ' + name);
     };
-    const filled = await callVaultTool('vault_fill', { id: rock.id, session: 'rockwell' }, { file, call, decrypt: () => { throw new Error('must not decrypt on the username step'); } });
+    const filled = await callVaultTool('vault_fill', { id: rock.id }, { file, call, decrypt: () => { throw new Error('must not decrypt on the username step'); } });
     assert.notEqual(filled.isError, true);
     const fp = JSON.parse(filled.content[0].text);
     assert.equal(fp.step, 'username');
-    assert.equal(fp.session, 'rockwell');
+    assert.equal(fp.session, 'login-' + rock.id, 'the entry\'s own lane');
+    assert.equal(fp.browserSession, 'login-' + rock.id);
     assert.match(fp.ownerGuide.instructions, /Pick "No" on Stay signed in/);
     assert.match(fp.note, /password page/i);
     // and nothing ever showed the password
@@ -464,7 +465,7 @@ test('2.2.0 host gate: a keyword match never widens it — an entry that says "R
     const rock = addEntry(base(ROCKWELL), file); // site https://login.rockwellautomation.com
     let decrypted = 0;
     for (const page of ['https://support.rockwellautomation.com/app/answers/detail', 'https://rockwell-kb.example.net/login', 'https://example.com/login']) {
-      const r = await callVaultTool('vault_fill', { id: rock.id, session: 'rockwell' }, { file, call: async (n) => (n === 'agent_browser_get_url' ? toolsOk({ url: page }) : toolsErr('unexpected')), decrypt: () => { decrypted++; return DUMMY; } });
+      const r = await callVaultTool('vault_fill', { id: rock.id }, { file, call: async (n) => (n === 'agent_browser_get_url' ? toolsOk({ url: page }) : toolsErr('unexpected')), decrypt: () => { decrypted++; return DUMMY; } });
       assert.equal(r.isError, true, page);
       const p = JSON.parse(r.content[0].text);
       assert.equal(p.error, 'host_mismatch', page);
@@ -479,7 +480,7 @@ test('2.2.0 host gate: a keyword match never widens it — an entry that says "R
       if (name === 'agent_browser_fill') return toolsOk({ ok: true });
       return toolsErr('unexpected ' + name);
     };
-    const ok = await callVaultTool('vault_fill', { id: rock.id, session: 'rockwell' }, { file, call, decrypt: () => { decrypted++; return DUMMY; } });
+    const ok = await callVaultTool('vault_fill', { id: rock.id }, { file, call, decrypt: () => { decrypted++; return DUMMY; } });
     assert.notEqual(ok.isError, true);
     assert.equal(JSON.parse(ok.content[0].text).ownerGuide.instructions, ROCKWELL.instructions);
     assert.equal(decrypted, 0);

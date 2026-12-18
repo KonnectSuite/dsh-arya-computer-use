@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-2.3.1-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -98,7 +98,7 @@ A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a l
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v2.3.1` (the newest tagged release).
+   `github:KonnectSuite/dsh-arya-computer-use#v2.4.0` (the newest tagged release).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -164,7 +164,7 @@ agent-browser tools:
 | --- | --- |
 | `vault_list {query?, session?}` | Lists saved entries as `{id, label, site, username, whenToUse, instructions}` and names the browser session it answered for. `query` keeps the entries where every word appears in the label, site, username, whenToUse or instructions. There is no password or secret field. |
 | `vault_get {id}` | One entry in full, instructions included. The password is never returned and is not decrypted; no host check applies to reading. |
-| `vault_fill {id, session?, submit?}` | Checks the current page URL of that browser session — pass the same `session` you give the `agent_browser_*` tools (default `default`) — against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries the entry's instructions as `ownerGuide` (named as the vault owner's guidance for this sign-in). |
+| `vault_fill {id, session?, submit?}` | Fills the entry's sign-in in the entry's own browser lane: with no `session` (or the entry's lane) it uses the entry's `browserSession`; a different `session` is refused `wrong_lane` (naming the lane) before anything is decrypted or a browser call is made. Checks the current page URL of that lane against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries the entry's instructions as `ownerGuide` (named as the vault owner's guidance for this sign-in). |
 | `vault_learn {id, whenToUse?, instructions?, rememberMe?, append?}` | The agent proposes new "For your agent" notes for an entry after it learned the site (there is no desktop or dialog step). The host validates them with the dialog’s limits and keeps them as a **pending proposal** — `vault.json` is not written. The person approves or rejects the proposal on the Password vault page (Now vs Proposed); Approve writes the exact proposed text, Reject changes nothing. The password is never read, returned or touched. |
 
 **How the agent knows a sign-in exists.** `vault_list`'s tool description states the rule — call
@@ -179,6 +179,8 @@ The workflow skill (`skills/arya-desktop/SKILL.md`) teaches the same order: `vau
 the login page; never ask the user for a password and never type one from chat.
 
 **Remember me, and sharing a guide.** Each entry carries a per-login **Remember me** choice — Not set · Yes — tick Remember me · No — leave it unticked — which the agent reads in `vault_list`/`vault_get` and in a successful `vault_fill` result, and which travels in the guide file. Every card has **Export guide…** (save or copy a login guide that never contains the password), the header has **Import guide…** and **Export all guides…** (one backup file of every login guide, imported back with the same Import guide… control; an imported login starts as **Password not set** until its owner types the password on this PC). `rememberMe` is part of the exported and imported guide; a password, ciphertext or secret-looking field anywhere in a file is refused. Details in [docs/share-login.md](docs/share-login.md).
+
+**One login, one browser lane.** Each entry has an optional `browserSession`. Unset, the entry gets its own lane — `login-v-<id>`; a name makes it a custom lane (the same name on two entries shares one lane on purpose); **Use the shared browser session** (empty) keeps the 2.3.1 behaviour and uses the host default session. `vault_list` / `vault_get` return the lane, the **Browser lane** field in the dialog sets it, and each card shows it. `vault_fill` fills the entry's own lane; another `session` is refused `wrong_lane`. The skill tells the agent to open the login page in the entry's lane (`agent_browser_open {url, session: "<lane>"}`) and pass that `session` on every `agent_browser_*` call, so two Microsoft sign-ins on `login.microsoftonline.com` never share cookies. Remember browser sessions keeps each lane signed in on its own (`restore: true` on `agent_browser_open` / `agent_browser_tab_new`, keyed by the session name), and **Clear browser data** clears every lane. `browserCdp` (your own browser) shares its cookies, so lanes cannot separate accounts there.
 
 **Host rule.** `vault_fill` reads the current page URL first and refuses (`host_mismatch`, naming
 the browser session it checked and the page it saw there, e.g. "session 'default' is on
@@ -219,8 +221,8 @@ required for the normal path; the engine state roots stay at the engines' defaul
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Tool surface — `browserTools` | `core` | agent-browser MCP profile (`--tools`): core (36 tools in 0.45.1), network, state, debug, tabs, react, mobile, webmcp, all. Applies at the next lane start. |
-| Remember browser sessions — `browserRememberSessions` | on | Keeps you signed in between sessions: the agent-browser session state (cookies and local storage) is saved on this PC and restored by the next lane (`AGENT_BROWSER_RESTORE`). **Clear browser data** on the same page signs the agent’s browser out and deletes that saved state; the vault is not touched. Not used when `browserCdp` attaches to your own browser. |
-| Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--state`, `AGENT_BROWSER_EXECUTABLE_PATH`; `browserCdp` (a port or URL of a browser already running with remote debugging) also goes to the MCP server as `AGENT_BROWSER_CDP`, the variable `agent-browser mcp` reads. |
+| Remember browser sessions — `browserRememberSessions` | on | Keeps you signed in between sessions: each browser lane saves its cookies and local storage on this PC and restores them by its own session name (`restore: true` on `agent_browser_open` / `agent_browser_tab_new`; no server-wide restore key). **Clear browser data** on the same page closes every lane and deletes the state of every lane (each saved sign-in's lane, the default session, orphaned `login-v-…` lanes); the vault is not touched. Not used when `browserCdp` attaches to your own browser. |
+| Chrome profile / session / CDP / executable / state file | empty | `--profile`, `--session`, `--state`, `AGENT_BROWSER_EXECUTABLE_PATH`; `browserSession` here is the default session for browsing that is not a saved sign-in (each saved sign-in has its own lane); `browserCdp` (a port or URL of a browser already running with remote debugging) also goes to the MCP server as `AGENT_BROWSER_CDP`, the variable `agent-browser mcp` reads. |
 | Allowed domains, namespace, idle timeout, CA cert, system CA, default timeout, confirm actions, headed | empty / off | Host-wide agent-browser flags and `AGENT_BROWSER_*` variables applied by the relay at start. |
 
 ## Development
@@ -235,7 +237,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 2.3.1 suite has 90 cases: the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
+The 2.4.0 suite has 96 cases: the 2.4.0 cases in `test/browser-lanes.test.mjs` (the fake two-account SSO host, per-lane restore isolation, the lane-name rules, the lane field on the page and the skill) plus the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
 
 ## Changelog
 
@@ -253,6 +255,7 @@ whole-inventory backups (never a password), the agent's own proposed notes with 
 Remember me, browser session persistence with Clear browser data, and removes the ghost cursor.
 Version 2.3.1 fixes the blank settings page when the Web lane tab was opened: the Remember browser
 sessions switch had no field spec in the client’s host-model table, which throws on an undeclared field.
+Version 2.4.0 gives every saved sign-in its own browser lane — `browserSession` (automatic `login-v-<id>`, a custom name, or the shared session), `vault_fill` in the entry's own lane and refusing another (`wrong_lane`), the skill's lane block, per-lane Remember persistence (`restore: true` per open instead of one server-wide restore key) and Clear browser data across every lane — so two sign-ins on one sign-in site no longer share cookies.
 
 ## License
 
