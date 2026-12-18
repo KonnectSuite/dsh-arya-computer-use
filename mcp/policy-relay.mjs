@@ -216,6 +216,23 @@ export function domainList(value) {
   return raw.map((item) => String(item).trim()).filter(Boolean);
 }
 
+// 2.4.3: is the per-call Remember persistence (restore: true on open / tab_new) in
+// force? Remember browser sessions is on by default, but agent-browser 0.45.1
+// refuses to combine an allowlist with a restore replay: with
+// AGENT_BROWSER_ALLOWED_DOMAINS set, a restore:true open fails with "Auto-launch
+// failed: --allowed-domains is not supported with --restore because saved state
+// can replay origins before agent-browser can verify they are in the allowlist"
+// (measured; the same open without restore works). So Remember is off while
+// Allowed domains is set - the relay injects no restore and the lane opens
+// normally - and off as before when Remember is off or a browser of the person's
+// own is attached over CDP.
+export function rememberRestoreEnabled(settings = {}) {
+  if (settings.browserRememberSessions === false) return false;
+  if (text(settings.browserCdp)) return false;
+  if (domainList(settings.browserAllowedDomains).length) return false;
+  return true;
+}
+
 // The agent-browser MCP server command line (flags after `mcp`). The tool
 // profile (--tools) is chosen once at server start. Flag spellings and value
 // shapes are the pinned engine's own (verified against agent-browser 0.45.x
@@ -547,7 +564,8 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       // restore: true (the session's own name is the restore key). One
       // server-wide key restored the same state into every lane; this injects
       // the per-call flag on the only two tools that declare it, while Remember
-      // is on and no browser of the person's own is attached. An explicit
+      // is on, no browser of the person's own is attached and Allowed domains is
+      // not set (2.4.3: the engine refuses restore together with an allowlist). An explicit
       // restore from the caller is left alone; later calls in the session keep
       // restoring because the session's daemon keeps the setting.
       if (restore !== null && args.restore === undefined && (name === 'agent_browser_open' || name === 'agent_browser_tab_new')) {
@@ -702,7 +720,7 @@ async function main() {
     getDenied: () => deniedTools(lane, readSettings()),
     vault: lane === 'browser',
     vaultOptions: lane === 'browser' ? { getSettings: readSettings } : {},
-    restore: lane === 'browser' ? () => { const now = readSettings(); return now.browserRememberSessions !== false && !text(now.browserCdp); } : null,
+    restore: lane === 'browser' ? () => rememberRestoreEnabled(readSettings()) : null,
     observe: lane === 'desktop' ? { file: join(control, 'target.json'), enabled: () => readSettings().overlayDefault !== false } : null,
     onFacts: (facts) => publishFacts(factsFile, { ...base, ...facts, denied: deniedTools(lane, readSettings()) }),
   });

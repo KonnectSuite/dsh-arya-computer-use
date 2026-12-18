@@ -336,7 +336,8 @@ test('2.4.0 browser sessions: Remember me persistence is per lane — no server-
   const index = readFileSync(join(ROOT, 'index.js'), 'utf8');
   assert.match(index, /browserRememberSessions: z\.boolean\(\)\.default\(true\)/);
   const relaySrc = readFileSync(join(ROOT, 'mcp', 'policy-relay.mjs'), 'utf8');
-  assert.ok(relaySrc.includes("restore: lane === 'browser' ? () => { const now = readSettings(); return now.browserRememberSessions !== false && !text(now.browserCdp); } : null"), 'main passes the per-call predicate that reads the live settings');
+  assert.ok(relaySrc.includes("restore: lane === 'browser' ? () => rememberRestoreEnabled(readSettings()) : null"), 'main passes the per-call predicate that reads the live settings (2.4.3: rememberRestoreEnabled, also false while Allowed domains is set)');
+  assert.equal(relaySrc.includes('export function rememberRestoreEnabled(settings = {})'), true, '2.4.3: the gate is exported and tested in test/restore-allowed-domains.test.mjs');
 });
 
 test('2.3.0 client: Remember me is a three-option radio group in Luigi\'s words; the card carries a quiet marker; no checkbox remains', () => {

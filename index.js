@@ -343,7 +343,7 @@ const fields = {
   // spawns the agent-browser MCP server: flags on the command line and the rest
   // as AGENT_BROWSER_* environment variables (browserArgs / browserEnv there).
   // Empty / 0 = the engine's own default.
-  browserAllowedDomains: z.string().default('').description('Domain patterns the web lane may open, comma-separated (e.g. example.com,*.docs.example.com). Needs a fresh browser context: it cannot combine with a reused profile or session'),
+  browserAllowedDomains: z.string().default('').description('Domain patterns the web lane may open, comma-separated (e.g. example.com,*.docs.example.com). Needs a fresh browser context: it cannot combine with a reused profile or session; Remember browser sessions is off while this is set'),
   browserIdleTimeout: z.string().default('').description('Shut the web lane daemon down after this much idle time (45s, 30m, 1h); 0 keeps it alive; empty = agent-browser default of 1h'),
   browserNamespace: z.string().default('').description('Isolate this install\u2019s agent-browser daemon sockets and saved state from other installs'),
   browserCaCert: z.string().default('').description('Absolute path to a PEM CA certificate the web lane trusts for HTTPS (self-signed internal sites)'),
