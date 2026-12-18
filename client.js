@@ -1033,14 +1033,17 @@ window.__ModuleLoader__.load({
         if (!username.trim()) { setDialogError(tr('vaultNeedUsername')); return; }
         if (!isEdit && !password) { setDialogError(tr('vaultNeedPassword')); return; }
         if (whenOver || instrOver) return; // Save is disabled; belt and braces.
+        // 2.4.2: the lane values are read here, before the lane check below. In 2.4.0 and
+        // 2.4.1 `const laneBad` sat after `if (laneBad)`, so every Save threw a ReferenceError
+        // ("Cannot access 'laneBad' before initialization") and did nothing at all.
+        const laneTrim = lane.trim();
+        const laneBad = !laneShared && laneTrim !== '' && (laneTrim.length > 64 || !/^[\p{L}\p{N}_-]+$/u.test(laneTrim) || /^(omb|bot)-/i.test(laneTrim));
+        const lanePayload = laneShared ? '' : (laneTrim === '' ? null : laneTrim);
         if (laneBad) { setDialogError(tr('vaultLaneBad')); return; }
         setBusy(true);
         const hadPending = isEdit && editingOriginal.pending;
         const guideChanged = isEdit && (whenClean !== editingOriginal.when || instrClean !== editingOriginal.instr || rememberMe !== editingOriginal.remember);
         const rememberValue = rememberMe === 'yes' ? true : rememberMe === 'no' ? false : null;
-        const laneTrim = lane.trim();
-        const laneBad = !laneShared && laneTrim !== '' && (laneTrim.length > 64 || !/^[\p{L}\p{N}_-]+$/u.test(laneTrim) || /^(omb|bot)-/i.test(laneTrim));
-        const lanePayload = laneShared ? '' : (laneTrim === '' ? null : laneTrim);
         const needsWas = isEdit && editingNeedsPw;
         const gavePassword = Boolean(password);
         try {
