@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
       indicatorIdleMs: 800, stopShortcut: '', resumeToken: 0, previewToken: 0,
       headedDefault: false, overlayDefault: true, driverLockEnabled: true,
       pixelTools: false,
-      browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserExecutablePath: '', browserHeaded: false,
+      browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserExecutablePath: '', browserHeaded: false, browserRememberSessions: true,
       browserAllowedDomains: '', browserIdleTimeout: '', browserNamespace: '', browserCaCert: '', browserUseSystemCa: false, browserDefaultTimeoutMs: 0, browserConfirmActions: '',
     };
     const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -272,7 +272,7 @@ window.__ModuleLoader__.load({
       boolField('pixelTools'),
       boolField('indicatorEnabled'), boolField('remoteIndicatorVisible'),
       boolField('progressOverlayEnabled'), boolField('progressOverlayLocked'),
-      boolField('browserHeaded'), boolField('browserUseSystemCa'),
+      boolField('browserHeaded'), boolField('browserUseSystemCa'), boolField('browserRememberSessions'),
       choiceField('progressOverlayMode', ['summary', 'source']),
       choiceField('indicatorPosition', ['top', 'bottom']),
       choiceField('browserTools', ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all']),

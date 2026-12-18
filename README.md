@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-2.3.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.3.1-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -98,7 +98,7 @@ A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a l
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v2.3.0` (the newest tagged release).
+   `github:KonnectSuite/dsh-arya-computer-use#v2.3.1` (the newest tagged release).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm
@@ -235,7 +235,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 2.3.0 suite has 88 cases: the 2.2.0 ones plus shareable login guides and the guide file format with its refusals (export built from the public view only, import to a password-less entry, duplicates, canary tests), whole-inventory backup export and import (round trip, partial refusals, re-import skipping everything), the agent’s `vault_learn` proposal and the approval layer (nothing lands before Approve, Reject leaves vault.json byte-identical), Remember me true/false/unset, Clear browser data, the browser persistence wiring (`AGENT_BROWSER_RESTORE`), and the removed ghost cursor.
+The 2.3.1 suite has 90 cases: the 2.3.0 cases (shareable login guides and the guide file format with its refusals, whole-inventory backup export and import, the agent’s `vault_learn` proposal and the approval layer, Remember me true/false/unset, Clear browser data, the browser persistence wiring, the removed ghost cursor) plus two settings-page lockstep checks in `test/settings-fields.test.mjs`: every field the page renders has a spec in the client’s host-model table, and every Config field has a client default (the 2.3.0 blank Web lane tab regression).
 
 ## Changelog
 
@@ -251,6 +251,8 @@ sign-in steps for the agent — lists the saved sign-ins in `vault_list`'s descr
 the workflow skill so the harness actually offers it. Version 2.3.0 adds shareable login guides and
 whole-inventory backups (never a password), the agent's own proposed notes with approval, per-login
 Remember me, browser session persistence with Clear browser data, and removes the ghost cursor.
+Version 2.3.1 fixes the blank settings page when the Web lane tab was opened: the Remember browser
+sessions switch had no field spec in the client’s host-model table, which throws on an undeclared field.
 
 ## License
 
