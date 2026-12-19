@@ -603,6 +603,7 @@ window.__ModuleLoader__.load({
         snapshotsEnabledLabel: '页面截图', snapshotsEnabledHint: '在页面变化的步骤之后、请求帮助之前、审批和提问时显示一张页面截图。关闭后所有截图卡片消失（只留文字）。',
         snapshotAfterStepsLabel: '每一步都截图', snapshotAfterStepsHint: '浏览器每一步改变页面后都截一张图。',
         userHoldTimeoutSecLabel: '无操作后交还（秒）', userHoldTimeoutSecHint: '你接管浏览器时，多少秒没有操作就交还给 Arya（15–1800）。',
+        cardLiveView: '实时视图、截图与接管',
         helpTimeoutSecLabel: '请求帮助的等待时间（秒）', helpTimeoutSecHint: '请求帮助最多等你多久（30–240）。没有回答绝不算同意。',
         indicatorCaption: '关闭后 Arya 仍可操作，只是你看不到位置。',
         uploadPage: '上传了文件到网页',
@@ -1181,6 +1182,7 @@ window.__ModuleLoader__.load({
         snapshotsEnabledLabel: 'Snapshots', snapshotsEnabledHint: 'Show a snapshot of the page after page-changing steps, before a request for help, and with approvals and questions. Off removes every snapshot card (text only).',
         snapshotAfterStepsLabel: 'Snapshot after each step', snapshotAfterStepsHint: 'Take a snapshot after each browser step that changes the page.',
         userHoldTimeoutSecLabel: 'Hand back after (seconds)', userHoldTimeoutSecHint: 'While you are in control, hand the browser back to Arya after this many seconds without input (15–1800).',
+        cardLiveView: 'Live view, snapshots & takeover',
         helpTimeoutSecLabel: 'Help request time limit (seconds)', helpTimeoutSecHint: 'How long a request for help waits for you (30–240). Silence is never treated as a yes.',
         indicatorCaption: 'Off: Arya can still act — you just will not see where.',
         uploadPage: 'Uploaded a file to the page',
@@ -2832,6 +2834,13 @@ window.__ModuleLoader__.load({
               h(FolderField, { name: 'browserDownloadPath', model, shell, picker, idp: idPrefix, caption: tr('browserDownloadPathCaption') }),
               h(BrowserDataControl),
             ], null, P.IconGlobeOutlineRegular),
+            card('live-view', 'cardLiveView', [
+              switchRow('liveViewEnabled', 'liveViewEnabledLabel', 'liveViewEnabledHint', {}),
+              switchRow('snapshotsEnabled', 'snapshotsEnabledLabel', 'snapshotsEnabledHint', {}),
+              switchRow('snapshotAfterSteps', 'snapshotAfterStepsLabel', 'snapshotAfterStepsHint', {}),
+              numRow('userHoldTimeoutSec'),
+              numRow('helpTimeoutSec'),
+            ], null, P.IconFullscreenOutlineRegular),
             card('browser-tools', 'cardBrowserTools', [
               h(MenuField, { name: 'browserTools', model, shell, titleKey: 'browserTools', hintKey: 'browserToolsHint', items: profilePresets }),
               h('p', { key: 'tools-note', className: 'arya-span', style: { ...descStyle, margin: 0 } }, tr('browserToolsSummary') + ' ' + tr('toolsCostNote') + ' ' + tr('toolsNowLine').replace('{p}', profileNow).replace('{c}', toolWords(toolCountOf(profileNow), statusVaultTools))),
@@ -2968,6 +2977,7 @@ window.__ModuleLoader__.load({
       const stateKey = status === 'failed' ? 'failedAction' : status === 'stopped' ? 'stoppedAction' : status;
       return h('details', { className: 'arya-activity', 'data-arya-action': true },
         h('style', null, activityCss),
+        isBrowserTool(toolName) && phase !== 'result' && h('iframe', { title: 'Live browser view', src: '/plugins/arya/live/panel', 'data-arya-live-view': 'true', allow: 'clipboard-read; clipboard-write', style: { width: '100%', maxWidth: '680px', aspectRatio: '16 / 10', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } }),
         h('summary', null,
           mouseIcon(),
           h('span', { className: 'arya-activity-label' }, status === 'working' ? t('working') : actionText(call, t)),

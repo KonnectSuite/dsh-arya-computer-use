@@ -75,7 +75,7 @@
 <script>
 (function () {
   const q = new URLSearchParams(location.search);
-  const session = q.get('session') || '';
+  let session = q.get('session') || '';
   const $ = (id) => document.getElementById(id);
   const REASONS = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approve this change', choice: 'Arya has a question', other: 'Needs you' };
   let state = null, lease = null, seq = 0, lastFrameAt = 0, promptId = null, promptEndsAt = 0, controlled = false;
@@ -86,6 +86,7 @@
   function hhmmss(ts) { const d = new Date(ts || Date.now()); return d.toLocaleTimeString([], { hour12: false }); }
 
   function render() {
+    if (!session && state && state.prompt && state.prompt.sessionId) session = state.prompt.sessionId;
     const live = state?.live || {};
     const connected = Boolean(live.connected);
     const st = lease && lease.mode === 'user';
