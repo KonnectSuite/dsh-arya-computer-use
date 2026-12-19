@@ -835,7 +835,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(skill.includes('no per-call'));
   assert.ok(readme.includes('agent-desktop mcp') && readme.includes('agent-browser mcp'));
   assert.ok(readme.includes('75 desktop tools'));
-  assert.ok(readme.includes('version-2.4.3'));
+  assert.ok(readme.includes('version-3.0.0'));
   assert.ok(!readme.includes('agent-browser 0.45.0'));
 });
 
