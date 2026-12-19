@@ -275,7 +275,7 @@ test('a fresh frame is snapshotted as jpeg, served by id, and indexed locally on
   assert.equal(rec.caption, 'Example — https://x.test/a');
   const pub = hub.publicState('s1').snapshot;
   assert.equal(pub.id, rec.id);
-  assert.equal(pub.url, `${LIVE_PREFIX}/snap/${rec.id}`);
+  assert.equal(pub.url, `${LIVE_PREFIX}/snap/${rec.id}?token=${hub.capabilityToken()}`);
   assert.equal(JSON.stringify(pub).includes('secret=1'), false);
   assert.ok(existsSync(join(dir, 'live', 'index.json')));
   assert.equal(readFileSync(join(dir, 'live', 'index.json'), 'utf8').includes(rec.id), true, 'the index records the snapshot');
@@ -307,23 +307,25 @@ test('routes: state, control, input, prompt-answer and snapshot over loopback HT
   hub._test.setFrame({ seq: 3, data: pngish, meta: { deviceWidth: 100, deviceHeight: 80 }, at: Date.now() });
   await withServer(hub, async (port) => {
     const base = `http://127.0.0.1:${port}${LIVE_PREFIX}`;
-    let r = await fetch(base + '/state?session=s1');
+    const cap = (await (await fetch(base + '/capability')).json()).token;
+    assert.ok(cap && cap.length >= 32, 'the same-origin renderer reads the app-session capability token');
+    let r = await fetch(base + '/state?session=s1&token=' + cap);
     let j = await r.json();
     assert.equal(j.ok, true);
     assert.equal(j.lease.mode, 'view');
 
-    r = await fetch(base + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'take', session: 's1' }) });
+    r = await fetch(base + '/control?token=' + cap, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'take', session: 's1' }) });
     j = await r.json();
     assert.equal(j.ok, true);
     const token = j.lease.token;
     assert.equal(j.lease.mode, 'user');
 
-    r = await fetch(base + '/input', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 's1', token, event: { type: 'input_mouse', eventType: 'mouseMoved', x: 5, y: 5 } }) });
+    r = await fetch(base + '/input?token=' + cap, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 's1', token, event: { type: 'input_mouse', eventType: 'mouseMoved', x: 5, y: 5 } }) });
     assert.deepEqual(await r.json(), { ok: true });
-    r = await fetch(base + '/input', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 's1', token: 'nope', event: { type: 'input_mouse', eventType: 'mouseMoved', x: 5, y: 5 } }) });
+    r = await fetch(base + '/input?token=' + cap, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 's1', token: 'nope', event: { type: 'input_mouse', eventType: 'mouseMoved', x: 5, y: 5 } }) });
     assert.equal((await r.json()).error, 'bad_token');
 
-    r = await fetch(base + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 's1' }) });
+    r = await fetch(base + '/snapshot?token=' + cap, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: 's1' }) });
     j = await r.json();
     assert.equal(j.ok, true);
     const snapUrl = j.snapshot.url;
@@ -334,12 +336,12 @@ test('routes: state, control, input, prompt-answer and snapshot over loopback HT
     const bytes = Buffer.from(await r.arrayBuffer());
     assert.deepEqual(bytes, Buffer.from(pngish, 'base64'));
 
-    r = await fetch(base + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'release', session: 's1', token }) });
+    r = await fetch(base + '/control?token=' + cap, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'release', session: 's1', token }) });
     assert.equal((await r.json()).lease.mode, 'view');
 
     r = await fetch('http://127.0.0.1:' + port + '/plugins/arya/other');
     assert.equal(r.status, 404);
-    r = await fetch(base + '/snap/does-not-exist');
+    r = await fetch(base + '/snap/does-not-exist?token=' + cap);
     assert.equal(r.status, 404);
   });
 });
@@ -347,8 +349,9 @@ test('routes: state, control, input, prompt-answer and snapshot over loopback HT
 test('routes: the SSE stream sends hello + snapshot metadata without starting capture when live view is off', async () => {
   const { hub } = makeHub({ liveViewEnabled: false });
   await withServer(hub, async (port) => {
+    const cap = (await (await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/capability`)).json()).token;
     const body = await new Promise((resolve, reject) => {
-      const req = http.get(`http://127.0.0.1:${port}${LIVE_PREFIX}/stream?session=s1`, (res) => {
+      const req = http.get(`http://127.0.0.1:${port}${LIVE_PREFIX}/stream?session=s1&token=${cap}`, (res) => {
         assert.equal(res.statusCode, 200);
         assert.match(res.headers['content-type'], /text\/event-stream/);
         let text = '';
@@ -410,7 +413,12 @@ test('rework: forwarded input is bounded by the frame it shows, not by a lagging
   hub.forwardInput('s1', lease.token, { type: 'input_keyboard', eventType: 'keyDown', key: 'a', text: 'a' });
   const audit = readFileSync(join(hub.dirs.liveDir, 'audit.ndjson'), 'utf8');
   assert.ok(/\"type\":\"input\"[^\n]*\"eventType\":\"mousePressed\"[^\n]*\"x\":1264/.test(audit));
-  assert.ok(/\"eventType\":\"keyDown\"[^\n]*\"key\":\"a\"/.test(audit));
+  // rework #2: a typed character is never written to the audit log - only its class; named keys are kept.
+  assert.equal(/\"key\":\"a\"/.test(audit), false, 'no typed character in the audit log');
+  assert.ok(/\"eventType\":\"keyDown\"[^\n]*\"keyClass\":\"char\"/.test(audit));
+  hub.forwardInput('s1', lease.token, { type: 'input_keyboard', eventType: 'keyDown', key: 'Enter' });
+  const audit2 = readFileSync(join(hub.dirs.liveDir, 'audit.ndjson'), 'utf8');
+  assert.ok(/\"eventType\":\"keyDown\"[^\n]*\"key\":\"Enter\"/.test(audit2), 'named keys are still audited');
   hub.releaseLease('s1', lease.token);
 });
 
@@ -475,7 +483,7 @@ test('rework: a question keeps the tool call id from wait.callId and its snapsho
   assert.ok(rec);
   const q = hub.publicState('s1').question;
   assert.equal(q.callId, 'call_q1');
-  assert.ok(q.snapUrl && q.snapUrl.endsWith(rec.id));
+  assert.ok(q.snapUrl && q.snapUrl.startsWith(`${LIVE_PREFIX}/snap/${rec.id}?token=`));
   hub.noteQuestion({}, false);
   assert.equal(hub.publicState('s1').question, null);
 });
@@ -508,11 +516,12 @@ test('rework: GET /snap-of returns the picture for a call id and null for an unk
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   try {
-    const a = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_q2`).then((r) => r.json());
+    const cap = (await (await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/capability`)).json()).token;
+    const a = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_q2&token=${cap}`).then((r) => r.json());
     assert.equal(a.ok, true);
     assert.equal(a.snapshot.callId, 'call_q2');
     assert.equal(a.snapshot.kind, 'ask_user_question');
-    const b = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_nope`).then((r) => r.json());
+    const b = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_nope&token=${cap}`).then((r) => r.json());
     assert.equal(b.ok, true);
     assert.equal(b.snapshot, null);
     const img = await fetch(`http://127.0.0.1:${port}${a.snapshot.url}`);

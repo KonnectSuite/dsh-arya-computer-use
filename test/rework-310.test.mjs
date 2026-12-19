@@ -57,7 +57,7 @@ test('rework: the settled help row shows who had control instead of "Request end
   assert.ok(client.includes("'Timed out — nothing was approved'"));
   assert.ok(client.includes("'Skipped — nothing was approved'"));
   assert.ok(!client.includes("'Request ended'"));
-  assert.ok(client.includes("fetch(LIVE + '/state')"));
+  assert.ok(client.includes("liveAuthed(LIVE + '/state', tok)"));
 });
 
 test('rework: the live panel iframe is auto-sized from the panel (no clipped chrome)', () => {

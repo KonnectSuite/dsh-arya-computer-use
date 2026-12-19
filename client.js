@@ -1595,7 +1595,7 @@ window.__ModuleLoader__.load({
           : h(React.Fragment, null,
             statCard('lane-browser', browser && browser.native ? 'done' : 'warning', 'statusLaneBrowser', [
               fact('f-engine', 'factEngine', 'agent-browser ' + (versions['agent-browser'] || '?')),
-              browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + toolWords(browser.toolCount, vaultToolsOf(browser)) : '')) : null,
+              browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + toolWords(browser.toolCount, vaultToolsOf(browser), hostToolsOf(browser)) : '')) : null,
               browser ? fact('f-native', 'factNative', modeName(browser.nativeMode)) : null,
             ]),
             statCard('lane-desktop', desktop && desktop.nativeMode !== 'shim' && engines.elevated !== false ? 'done' : 'warning', 'statusLaneDesktop', [
@@ -2644,9 +2644,12 @@ window.__ModuleLoader__.load({
       return parts.reduce((n, x) => n + (PROFILE_COUNTS[x] || 0), 0);
     };
     const vaultToolsOf = (info) => (info && info.vaultTools != null && Number.isFinite(Number(info.vaultTools)) ? Number(info.vaultTools) : 0);
-    const toolWords = (engine, vault) => (vault > 0
-      ? tr('toolsSplit').replace('{b}', String(engine)).replace('{v}', String(vault)).replace('{t}', String(engine + vault))
-      : String(engine) + ' ' + tr('toolsUnit'));
+    // 3.1: host-answered browser tools (request_user_help, request_approval) are browser-lane tools:
+    // they count with the engine's browser tools, never in the vault count.
+    const hostToolsOf = (info) => (info && info.hostTools != null && Number.isFinite(Number(info.hostTools)) ? Number(info.hostTools) : 0);
+    const toolWords = (engine, vault, host) => { const browserN = Number(engine || 0) + Number(host || 0); return vault > 0
+      ? tr('toolsSplit').replace('{b}', String(browserN)).replace('{v}', String(vault)).replace('{t}', String(browserN + vault))
+      : String(browserN) + ' ' + tr('toolsUnit'); };
     function SettingsPage(props) {
       const { model, savePatch, picker, as = 'section', idPrefix = 'arya' } = props;
       const shell = useShell(props, model);
@@ -2727,7 +2730,7 @@ window.__ModuleLoader__.load({
         const stateWord = !ready ? tr('notConnected') : degraded ? tr('readyNotElevated') : tr('safetyReady');
         return h('span', { key: id, className: 'arya-chip', 'data-arya-lane-status': id + ':' + (!ready ? 'issue' : degraded ? 'degraded' : 'ready') },
           h(P.StateDot, { state: ready && !degraded ? 'done' : 'warning' }),
-          h('span', null, tr(labelKey) + ' — ' + stateWord + (tools != null ? ' · ' + toolWords(tools, vaultToolsOf(info)) : '')));
+          h('span', null, tr(labelKey) + ' — ' + stateWord + (tools != null ? ' · ' + toolWords(tools, vaultToolsOf(info), hostToolsOf(info)) : '')));
       };
       const leftover = status && status.lanesControl && status.lanesControl.needsRestart;
       const headerStrip = h('div', { className: 'arya-summary', 'data-arya-header-status': true },
@@ -2741,6 +2744,7 @@ window.__ModuleLoader__.load({
       const holdsSet = fieldText('browserConfirmActions').trim() !== '';
       const profileNow = fieldText('browserTools') || 'core,debug,tabs';
       const statusVaultTools = vaultToolsOf(status && status.lanes ? status.lanes.browser : null);
+      const statusHostTools = hostToolsOf(status && status.lanes ? status.lanes.browser : null);
       const glance = (labelKey, valueKey) => h('span', { key: labelKey, className: 'arya-chip' }, tr(labelKey) + ': ' + tr(valueKey));
       const glanceCard = card('glance', 'cardAtGlance', [
         h('div', { key: 'glance', className: 'arya-span arya-summary', 'data-arya-glance': true },
@@ -2749,7 +2753,7 @@ window.__ModuleLoader__.load({
           glance('safetyOneDriver', on('driverLockEnabled') ? 'safetyOn' : 'safetyOff'),
           h('span', { key: 'sites', className: 'arya-chip' }, tr('safetySites') + ': ' + tr(allowedSet ? 'safetyListed' : 'safetyAny')),
           h('span', { key: 'holds', className: 'arya-chip' }, tr('safetyHolds') + ': ' + tr(holdsSet ? 'safetySome' : 'safetyNone')),
-          h('span', { key: 'tools', className: 'arya-chip' }, tr('safetyTools') + ': ' + profileNow + ' · ' + toolWords(toolCountOf(profileNow), statusVaultTools))),
+          h('span', { key: 'tools', className: 'arya-chip' }, tr('safetyTools') + ': ' + profileNow + ' · ' + toolWords(toolCountOf(profileNow), statusVaultTools, statusHostTools))),
       ], null, P.IconChecklistOutlineRegular);
       // ---- Remember browser sessions must read as paused while the engine
       // cannot honour it (Allowed websites set, or a browser attached over CDP).
@@ -2843,7 +2847,7 @@ window.__ModuleLoader__.load({
             ], null, P.IconFullscreenOutlineRegular),
             card('browser-tools', 'cardBrowserTools', [
               h(MenuField, { name: 'browserTools', model, shell, titleKey: 'browserTools', hintKey: 'browserToolsHint', items: profilePresets }),
-              h('p', { key: 'tools-note', className: 'arya-span', style: { ...descStyle, margin: 0 } }, tr('browserToolsSummary') + ' ' + tr('toolsCostNote') + ' ' + tr('toolsNowLine').replace('{p}', profileNow).replace('{c}', toolWords(toolCountOf(profileNow), statusVaultTools))),
+              h('p', { key: 'tools-note', className: 'arya-span', style: { ...descStyle, margin: 0 } }, tr('browserToolsSummary') + ' ' + tr('toolsCostNote') + ' ' + tr('toolsNowLine').replace('{p}', profileNow).replace('{c}', toolWords(toolCountOf(profileNow), statusVaultTools, statusHostTools))),
             ], null, P.IconChecklistOutlineRegular),
             card('browser-advanced', 'cardBrowserAdvanced', [
               h(ExecutableField, { name: 'browserExecutablePath', model, shell, picker, browsers, idp: idPrefix }),
@@ -2975,11 +2979,21 @@ window.__ModuleLoader__.load({
     }
     // ---- 3.1: live hub helpers (snapshots, outcomes, approval pictures) ----
     const LIVE = '/plugins/arya/live';
+    // Rework #2: every live route needs this app-session's capability token. The same-origin
+    // chat reads it once from the plugin's bootstrap route; a cross-origin page cannot read it.
+    let liveTokenPromise = null;
+    function liveCapability() {
+      if (!liveTokenPromise) liveTokenPromise = fetch(LIVE + '/capability').then((r) => r.json()).then((j) => (j && j.ok ? String(j.token || '') : '')).catch(() => '');
+      return liveTokenPromise;
+    }
+    function liveAuthed(url, token) { return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token || ''); }
+    function useLiveToken() { const [tok, setTok] = React.useState(''); React.useEffect(() => { let alive = true; liveCapability().then((t) => { if (alive) setTok(t); }); return () => { alive = false; }; }, []); return tok; }
+    const snapSrc = (snap) => snap.url + (String(snap.url).includes('?') ? '&' : '?') + 't=' + encodeURIComponent(snap.id || '');
     const fmtTime = (ts) => { try { return new Date(ts).toLocaleTimeString([], { hour12: false }); } catch { return ''; } };
     function fetchSnapForCall(callId, kindPrefix) {
       if (!callId) return Promise.resolve(null);
       const url = LIVE + '/snap-of?callId=' + encodeURIComponent(callId) + (kindPrefix ? '&kind=' + encodeURIComponent(kindPrefix) : '');
-      return fetch(url).then((r) => r.json()).then((j) => (j && j.ok && j.snapshot ? j.snapshot : null)).catch(() => null);
+      return liveCapability().then((tok) => fetch(liveAuthed(url, tok))).then((r) => r.json()).then((j) => (j && j.ok && j.snapshot ? j.snapshot : null)).catch(() => null);
     }
     // One picture for a tool call, fetched and re-tried briefly: the host takes the
     // snapshot a moment after it sees the approval / question request.
@@ -3035,7 +3049,7 @@ window.__ModuleLoader__.load({
       const what = lane + (snap.caption ? ' \u00b7 ' + snap.caption : '');
       return h(React.Fragment, null, commandBox,
         h('div', { 'data-arya-approval-picture': 'ready', 'data-arya-snap-kind': snap.kind, style: { margin: '8px 0', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '10px', overflow: 'hidden', background: '#0e0f11' } },
-          h('img', { src: snap.url + '?t=' + snap.id, alt: 'Picture of what the agent is about to do (' + what + ')', style: { display: 'block', width: '100%', maxHeight: '320px', objectFit: 'contain' } }),
+          h('img', { src: snapSrc(snap), alt: 'Picture of what the agent is about to do (' + what + ')', style: { display: 'block', width: '100%', maxHeight: '320px', objectFit: 'contain' } }),
           h('div', { style: { padding: '6px 10px', fontSize: '12px', color: '#e6e6ea', background: '#17181c', display: 'flex', flexDirection: 'column', gap: '2px' } },
             h('span', { 'data-arya-snap-what': 'true', style: { fontWeight: 600 } }, 'What this is about: ' + what),
             h('span', { 'data-arya-snap-age': 'true', style: { opacity: .78 } }, snapAgeLine(snap)))));
@@ -3079,12 +3093,13 @@ window.__ModuleLoader__.load({
       if (!callId || !snap) return null;
       const label = snap.kind === 'desktop-approval' ? 'Desktop picture for this approval' : snap.kind === 'desktop-error' ? 'Desktop after the error' : 'Desktop snapshot after this step';
       return h('div', { 'data-arya-desktop-snapshot': snap.kind || 'desktop', style: { margin: '6px 0', maxWidth: '680px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '10px', overflow: 'hidden', background: '#0e0f11' } },
-        h('img', { src: snap.url + '?t=' + snap.id, alt: label, style: { display: 'block', width: '100%', maxHeight: '300px', objectFit: 'contain' } }),
+        h('img', { src: snapSrc(snap), alt: label, style: { display: 'block', width: '100%', maxHeight: '300px', objectFit: 'contain' } }),
         h('div', { style: { padding: '5px 10px', fontSize: '12px', color: '#e6e6ea', background: '#17181c' } }, label + ' · ' + fmtTime(snap.takenAt) + ' · snapshot only, no takeover'));
     }
     // The live panel, sized by what it reports (no clipped chrome, no inner scrollbar).
     function LiveFrame({ title, minHeight, maxHeight }) {
       const ref = React.useRef(null);
+      const liveTok = useLiveToken();
       // The panel reports its height every second (postMessage) and, same-origin, the
       // frame can also measure the card directly. Height lives in state: a direct
       // style write was reset to the initial 560px on the next chat re-render (the
@@ -3111,7 +3126,7 @@ window.__ModuleLoader__.load({
         const timer = setInterval(measure, 500);
         return () => { window.removeEventListener('message', onMsg); clearInterval(timer); };
       }, [minHeight, maxHeight]);
-      return h('iframe', { ref, title, src: LIVE + '/panel', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: ((box || minHeight || 520)) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
+      return h('iframe', { ref, title, src: liveTok ? liveAuthed(LIVE + '/panel', liveTok) : 'about:blank', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: ((box || minHeight || 520)) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
     }
 
     function outcomeFromText(text) {
@@ -3157,28 +3172,38 @@ window.__ModuleLoader__.load({
     function HelpToolRow({ phase, block }) {
       const args = helpArgsOf(block);
       const settled = phase === 'result';
+      const callId = block?.call?.id ?? block?.callId ?? block?.message?.callId ?? block?.id ?? null;
       const resultText = settled ? (block?.message?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join(' ').trim() : '';
       const [outcome, setOutcome] = React.useState(null);
       React.useEffect(() => {
         if (!settled) { setOutcome(null); return undefined; }
         let alive = true;
-        fetch(LIVE + '/state').then((r) => r.json()).then((s) => { if (alive && s && s.ok && s.help) setOutcome(s.help); }).catch(() => {});
+        // The settled line for this exact request (by call id), else the latest one the host knows.
+        liveCapability().then((tok) => (callId
+          ? fetch(liveAuthed(LIVE + '/help-of?callId=' + encodeURIComponent(callId), tok)).then((r) => r.json()).then((j) => (j && j.ok && j.help) || null).catch(() => null)
+          : Promise.resolve(null))
+          .then((found) => found || fetch(liveAuthed(LIVE + '/state', tok)).then((r) => r.json()).then((s) => (s && s.ok && s.help) || null).catch(() => null))
+          .then((h2) => { if (alive && h2) setOutcome(h2); })).catch(() => {});
         return () => { alive = false; };
-      }, [settled]);
+      }, [settled, callId]);
+      const afterSnap = useSnapForCall(settled ? (callId || '') : '', 'after', 6);
       const outcomeLine = settled ? ((outcome && outcome.line) || outcomeFromText(resultText)) : '';
-      const approvalAsk = !settled && Boolean(args.action) && args.reason === 'approval';
+      const approvalAsk = !settled && (Boolean(args.action) || args.reason === 'approval');
       const ourTitle = String(args.prompt || args.title || args.action || '').slice(0, 300);
       const title = settled ? (ourTitle || outcomeLine || 'A request for your help') : (ourTitle || 'Arya needs your help');
       const why = settled ? '' : (HELP_REASON_TEXT[args.reason] || 'Needs you');
+      const privateLine = !settled && !approvalAsk && (args.reason === 'login' || args.reason === 'mfa' || args.reason === 'captcha');
       return h('div', { className: 'arya-help', 'data-arya-help': settled ? 'settled' : 'open', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '10px 12px', margin: '8px 0', maxWidth: '680px', boxSizing: 'border-box', overflow: 'hidden' } },
-        h('style', null, '.arya-help{min-width:0}.arya-help .why{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px;overflow-wrap:anywhere}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}.arya-help .outcome{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help iframe{display:block;width:100%;max-width:100%;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}' + LIVE_FIT_CSS),
-        why && h('div', { className: 'why' }, why),
-        h('div', { className: 'ttl' }, title),
+        h('style', null, '.arya-help{min-width:0}.arya-help .why{display:flex;gap:6px;align-items:center}.arya-help .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;background:#fef3c7;color:#7a4d00}.arya-help .pill.approve{background:#dbeafe;color:#1e429f}.arya-help .whytext{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px;overflow-wrap:anywhere}.arya-help .priv{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}.arya-help .outcome{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help .after{display:flex;align-items:center;gap:8px;margin:6px 0 0}.arya-help .after img{display:block;max-height:110px;max-width:200px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,#8885);background:#0e0f11}.arya-help iframe{display:block;width:100%;max-width:100%;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}' + LIVE_FIT_CSS),
+        !settled && why && h('div', { className: 'why' }, h('span', { className: 'pill' + (approvalAsk ? ' approve' : ''), 'data-arya-help-pill': 'true' }, approvalAsk ? 'Needs your approval' : 'Needs you'), h('span', { className: 'whytext' }, why)),
+        !settled && h('div', { className: 'ttl' }, title),
+        privateLine && h('div', { className: 'priv', 'data-arya-help-private': 'true' }, 'You type any password or one-time code on the page \u2014 Arya never sees your password.'),
         !settled && (args.detail || args.changes) && h('div', { className: 'det' }, String(args.detail || args.changes).slice(0, 500)),
         !settled && h(LiveFrame, { title: 'Take control of the browser', minHeight: 560, maxHeight: 1400 }),
-        !settled && h('div', { className: 'det', role: 'note' }, approvalAsk ? 'Choose Yes — do it or No — cancel in the card below. One yes covers this one action only; silence or a timeout is never a yes.' : 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'),
+        !settled && h('div', { className: 'det', role: 'note' }, approvalAsk ? 'Choose Yes — do it or No — cancel in the card below. One yes covers this one action only; silence or a timeout is never a yes.' : 'Take control, finish on the page, then press Hand back to Arya. Silence is never a yes.'),
+        settled && h('div', { className: 'ttl' }, title),
         settled && outcomeLine && h('div', { className: 'outcome', 'data-arya-help-outcome': 'true' }, outcomeLine),
-        settled && resultText && outcomeLine !== resultText && h('div', { className: 'det', style: { opacity: .68, fontSize: '12px', overflowWrap: 'anywhere' } }, resultText.slice(0, 400)));
+        settled && afterSnap && h('div', { className: 'after', 'data-arya-help-after': 'true' }, h('img', { src: snapSrc(afterSnap), alt: 'After you — the page as you left it' }), h('span', { className: 'det' }, 'After you · ' + fmtTime(afterSnap.takenAt))));
     }
     function reduceSeries(state, event) {
       const data = event.data || {};

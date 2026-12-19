@@ -568,11 +568,17 @@ export async function apply(ctx, config) {
       const blocks = Array.isArray(answer?.content) ? answer.content : [];
       return { isError: false, content: blocks, value: { content: blocks } };
     }
-    const refused = liveHub.holdRefusal(exec?.agent?.session?.id ?? exec?.session?.id ?? null);
-    if (refused) return { isError: true, content: [{ type: 'text', text: 'Error: ' + refused }], error: new Error(refused) };
     const browserCall = isComputerUseBrowserTool(toolName);
     const desktopCall = /^mcp__arya_desktop__/.test(toolName);
-    if (browserCall) liveHub.noteBrowserStep(exec);
+    // Hold gate, scoped: while a person holds the browser only browser-lane calls are
+    // refused (the browser is one shared instance). Desktop tools and every other tool,
+    // in this chat or any other, run untouched. The lease is released on done, skip,
+    // timeout and host close, so the gate opens again by itself.
+    if (browserCall) {
+      const refused = liveHub.holdRefusal(exec?.agent?.session?.id ?? exec?.session?.id ?? null);
+      if (refused) return { isError: true, content: [{ type: 'text', text: 'Error: ' + refused }], error: new Error(refused) };
+      liveHub.noteBrowserStep(exec);
+    }
     const result = await next();
     if (browserCall) { try { liveHub.afterBrowserStep(exec, result); } catch { /* snapshot is best effort */ } }
     else if (desktopCall) { try { liveHub.afterDesktopStep(exec, result); } catch { /* snapshot is best effort */ } }

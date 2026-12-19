@@ -18,7 +18,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const LIVE_PREFIX = '/plugins/arya/live';
 export const HELP_TOOL_NAME = 'agent_browser_request_user_help';
@@ -100,12 +100,21 @@ export const APPROVAL_TOOL_DEFINITION = Object.freeze({
 const oneLine = (value, max) => String(value ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, max);
 
 // Captions and URLs never carry a query string, a fragment, or a credential.
-export function scrubCaption(text) {
+function scrubSecrets(text) {
   let out = String(text ?? '');
   out = out.replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#][^\s]*/gi, '$1');
   out = out.replace(/(?:password|passwd|pwd|passcode|secret|token|api[_-]?key|otp|cvv|card)\s*[=:]\s*\S+/gi, '[redacted]');
   out = out.replace(/\b\d{13,19}\b/g, '[redacted]');
-  return oneLine(out, 160);
+  return out;
+}
+
+export function scrubCaption(text) {
+  return oneLine(scrubSecrets(text), 160);
+}
+
+// A model-supplied title, detail, note or label: one line, secret-looking values redacted.
+export function redactText(text, max = 200) {
+  return oneLine(scrubSecrets(text), max);
 }
 
 // Argument names whose values must never appear in a summary.
@@ -120,6 +129,45 @@ export function redactArgs(args = {}) {
     out[key] = typeof value === 'string' ? scrubCaption(value) : value;
   }
   return out;
+}
+
+export const LIVE_TOKEN_HEADER = 'x-aryalive-token';
+
+// The live routes are loopback-only. A peer address counts only when it is
+// loopback (IPv4 127.x, ::1, or the IPv4-mapped form), and the Host header must
+// name loopback too (127.0.0.1 / localhost / [::1]) so a DNS-rebinding page
+// cannot reach the routes under its own host name.
+export function isLoopbackAddress(address) {
+  const a = String(address ?? '').trim().replace(/^::ffff:/i, '');
+  if (a === '::1') return true;
+  const m = a.match(/^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  return Boolean(m) && Number(m[1]) <= 255 && Number(m[2]) <= 255 && Number(m[3]) <= 255;
+}
+
+export function isLoopbackHost(hostHeader) {
+  const host = String(hostHeader ?? '').trim().toLowerCase();
+  if (!host) return false;
+  const m = host.match(/^(\[::1\]|localhost|[a-z0-9.-]+)(?::(\d{1,5}))?$/);
+  if (!m) return false;
+  if (m[2] !== undefined && Number(m[2]) > 65535) return false;
+  const name = m[1];
+  return name === 'localhost' || name === '127.0.0.1' || name === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(name);
+}
+
+// Loopback peer + loopback Host + (when the browser sends one) an Origin that is
+// this very same origin. Cross-origin pages in the person's own browser fail here
+// before any route code runs.
+export function sameOriginRequest(req) {
+  if (!isLoopbackAddress(req?.socket?.remoteAddress)) return { ok: false, error: 'loopback_only' };
+  const host = String(req?.headers?.host ?? '').trim().toLowerCase();
+  if (!isLoopbackHost(host)) return { ok: false, error: 'host_not_loopback' };
+  const origin = req?.headers?.origin;
+  if (origin !== undefined && origin !== null && String(origin) !== '') {
+    let parsed = null;
+    try { parsed = new URL(String(origin)); } catch { parsed = null; }
+    if (!parsed || String(parsed.host).toLowerCase() !== host) return { ok: false, error: 'origin_mismatch' };
+  }
+  return { ok: true };
 }
 
 export function normalizeReason(value) {
@@ -189,6 +237,22 @@ export function createLiveHub(options = {}) {
   const version = options.version ?? '';
   const panelFile = options.panelFile ?? resolve(new URL('./live-panel.html', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 
+  // Per-app-session capability token for the live routes: new on every host
+  // launch, never derivable from anything on disk. The renderer (same origin)
+  // reads it once from GET /capability; a foreign page cannot read that response.
+  const capToken = randomBytes(24).toString('hex');
+  const tokenFor = (candidate) => {
+    const a = Buffer.from(String(candidate ?? ''), 'utf8');
+    const b = Buffer.from(capToken, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+  const tokenFrom = (req, url) => {
+    const header = req?.headers?.[LIVE_TOKEN_HEADER];
+    const fromHeader = Array.isArray(header) ? header[0] : header;
+    return String(fromHeader || url?.searchParams?.get('token') || '');
+  };
+  const withToken = (urlPath) => urlPath + (urlPath.includes('?') ? '&' : '?') + 'token=' + capToken;
+
   const state = {
     frame: null,                 // {seq, data, meta, at}
     stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null },
@@ -197,6 +261,7 @@ export function createLiveHub(options = {}) {
     approval: null,              // {sessionId, callId, toolName, at, snapId}
     question: null,              // {sessionId, callId, at, snapId}
     lastHelp: null,              // last settled request_user_help: {id, answer, seconds, controlledMs, endedAt}
+    helpByCall: new Map(),       // callId -> settled outcome (settled rows look up their own result)
     snapshots: new Map(),        // id -> record
     viewers: new Set(),          // {res, sessionId}
     lastSnapshot: null,
@@ -219,7 +284,7 @@ export function createLiveHub(options = {}) {
 
   function publicSnap(rec) {
     if (!rec) return null;
-    return { id: rec.id, kind: rec.kind, caption: rec.caption ?? '', mime: rec.mime, w: rec.w ?? null, h: rec.h ?? null, takenAt: rec.takenAt, source: rec.source, callId: rec.callId ?? null, url: `${LIVE_PREFIX}/snap/${rec.id}` };
+    return { id: rec.id, kind: rec.kind, caption: rec.caption ?? '', mime: rec.mime, w: rec.w ?? null, h: rec.h ?? null, takenAt: rec.takenAt, source: rec.source, callId: rec.callId ?? null, url: withToken(`${LIVE_PREFIX}/snap/${rec.id}`) };
   }
 
   function persistIndex() {
@@ -525,7 +590,9 @@ export function createLiveHub(options = {}) {
     try { ws.send(JSON.stringify(validated.event)); } catch { return { ok: false, error: 'send_failed' }; }
     state.inputTimes.push(now());
     const ev = validated.event;
-    if (ev.eventType !== 'mouseMoved') audit({ type: 'input', eventType: ev.eventType, x: ev.x ?? null, y: ev.y ?? null, button: ev.button ?? null, clickCount: ev.clickCount ?? null, key: ev.key ?? null, deltaY: ev.deltaY ?? null });
+    // Never log what a person types: single-character keys are recorded as "char" only;
+    // named keys (Enter, Tab, Backspace…) are kept. Text values are never logged.
+    if (ev.eventType !== 'mouseMoved') audit({ type: 'input', eventType: ev.eventType, x: ev.x ?? null, y: ev.y ?? null, button: ev.button ?? null, clickCount: ev.clickCount ?? null, key: typeof ev.key === 'string' && ev.key.length > 1 ? ev.key : null, keyClass: typeof ev.key === 'string' ? (ev.key.length > 1 ? 'named' : 'char') : null, deltaY: ev.deltaY ?? null });
     lease.lastSeen = now();
     lease.expiresAt = Math.min(now() + holdTtl(), lease.since + 15 * 60 * 1000);
     lease.inputs = (lease.inputs ?? 0) + 1;
@@ -544,10 +611,10 @@ export function createLiveHub(options = {}) {
     const p = state.prompt;
     if (!p) return null;
     const sn = p.snapId ? getSnapshot(p.snapId) : null;
-    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? `${LIVE_PREFIX}/snap/${p.snapId}` : null, pictureAt: sn ? sn.takenAt : null, freshMs: p.freshMs ?? APPROVAL_FRESH_MS, target: p.target ?? null, choices: promptChoices(p) };
+    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, callId: p.callId ?? null, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? withToken(`${LIVE_PREFIX}/snap/${p.snapId}`) : null, pictureAt: sn ? sn.takenAt : null, freshMs: p.freshMs ?? APPROVAL_FRESH_MS, target: p.target ?? null, choices: promptChoices(p) };
   }
 
-  function raiseHelp({ sessionId = null, reason, title, detail, timeoutSeconds, kind = 'request_user_help', target = null, freshMs } = {}) {
+  function raiseHelp({ sessionId = null, callId = null, reason, title, detail, timeoutSeconds, kind = 'request_user_help', target = null, freshMs } = {}) {
     if (state.prompt) {
       return Promise.resolve({ answer: kind === 'approval' ? 'no' : 'cancel', note: 'Another request is already waiting for the user.' });
     }
@@ -557,14 +624,14 @@ export function createLiveHub(options = {}) {
     let targetOut = null;
     if (target && typeof target === 'object') {
       const x = Number(target.x), y = Number(target.y);
-      const label = oneLine(target.label, 80);
+      const label = redactText(target.label, 80);
       if (Number.isFinite(x) && Number.isFinite(y)) targetOut = { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, label };
       else if (label) targetOut = { label };
     }
     const rec = {
-      id: (approval ? 'a' : 'h') + randomBytes(8).toString('hex'), kind: approval ? 'approval' : 'request_user_help', sessionId,
-      reason: approval ? 'approval' : normalizeReason(reason), title: oneLine(title, 200) || (approval ? 'Approve an action' : 'The agent needs your help'),
-      detail: oneLine(detail, 500), target: targetOut, freshMs: approval ? clampNumber(freshMs, 3000, 120000, APPROVAL_FRESH_MS) : null,
+      id: (approval ? 'a' : 'h') + randomBytes(8).toString('hex'), kind: approval ? 'approval' : 'request_user_help', sessionId, callId: callId ? String(callId) : null,
+      reason: approval ? 'approval' : normalizeReason(reason), title: redactText(title, 200) || (approval ? 'Approve an action' : 'The agent needs your help'),
+      detail: redactText(detail, 500), target: targetOut, freshMs: approval ? clampNumber(freshMs, 3000, 120000, APPROVAL_FRESH_MS) : null,
       createdAt: now(), expiresAt: now() + seconds * 1000,
       snapId: null, controlled: false, controlSince: null,
     };
@@ -588,10 +655,14 @@ export function createLiveHub(options = {}) {
         clearTimeout(timer);
         if (state.prompt === rec) state.prompt = null;
         const controlledMs = rec.controlSince ? Math.max(0, now() - rec.controlSince) : 0;
-        // A prompt that ends while the person still holds the browser hands it back.
+        // A prompt that ends (answer, cancel, timeout) while the person still holds
+        // the browser hands it back: done, skipped, timed out or closed all release the lease.
         if (state.lease && state.lease.sessionId === rec.sessionId) releaseLease(null, undefined);
-        const outcome = { id: rec.id, sessionId, kind: rec.kind, reason: rec.reason, title: rec.title, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs, endedAt: now() };
+        const outcome = { id: rec.id, sessionId, callId: rec.callId ?? null, kind: rec.kind, reason: rec.reason, title: rec.title, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs, endedAt: now() };
         state.lastHelp = outcome;
+        if (rec.callId) { state.helpByCall.set(rec.callId, outcome); if (state.helpByCall.size > 40) { const oldest = state.helpByCall.keys().next().value; state.helpByCall.delete(oldest); } }
+        // "After you": the page as the person left it, tied to this request's call.
+        if (answer === 'done') { try { captureSnapshot('after', { sessionId, callId: rec.callId ?? null, caption: 'After you' }); } catch { /* best effort */ } }
         audit({ type: 'prompt.resolve', id: rec.id, sessionId, answer, seconds: outcome.seconds, controlledMs });
         broadcast('help', { ...outcome, line: helpOutcomeLine(outcome) });
         broadcast('prompt', { id: rec.id, cleared: true });
@@ -629,7 +700,7 @@ export function createLiveHub(options = {}) {
   function answerPrompt(id, answer, note) {
     const p = state.prompt;
     if (!p || p.id !== String(id ?? '')) return { ok: false, error: 'no_such_prompt' };
-    const cleanNote = typeof note === 'string' ? oneLine(note, 300) : '';
+    const cleanNote = typeof note === 'string' ? redactText(note, 300) : '';
     if (p.kind === 'approval') {
       // Only the two buttons are answers. 'yes' needs a fresh picture when
       // snapshots are on: a stale picture turns Yes off and the question is
@@ -661,9 +732,11 @@ export function createLiveHub(options = {}) {
   async function handleHelpCall(exec) {
     const args = parseArgs(exec?.arguments);
     if (getSettings().liveViewEnabled !== false && state.stream.wanted === false) startStream();
-    const title = oneLine(args.prompt ?? args.title ?? 'The agent needs your help', 200);
-    const detail = oneLine(args.detail ?? '', 500);
-    const res = await raiseHelp({ sessionId: sessionIdOf(exec), reason: args.reason, title, detail, timeoutSeconds: args.timeoutSeconds });
+    const title = redactText(args.prompt ?? args.title ?? 'The agent needs your help', 200);
+    const detail = redactText(args.detail ?? '', 500);
+    // The call's arguments are audited with secret-named fields redacted, never raw.
+    audit({ type: 'prompt.call', tool: HELP_TOOL_NAME, callId: callIdOf(exec), args: redactArgs(args) });
+    const res = await raiseHelp({ sessionId: sessionIdOf(exec), callId: callIdOf(exec), reason: args.reason, title, detail, timeoutSeconds: args.timeoutSeconds });
     let text;
     if (res.answer === 'done') {
       const mins = res.controlledMs ? ` The person had control for about ${Math.max(1, Math.round(res.controlledMs / 60000))} min.` : '';
@@ -681,13 +754,14 @@ export function createLiveHub(options = {}) {
   async function handleApprovalCall(exec) {
     const args = parseArgs(exec?.arguments);
     if (getSettings().liveViewEnabled !== false && state.stream.wanted === false) startStream();
-    const action = oneLine(args.action ?? args.prompt ?? args.title ?? 'Approve an action', 200);
-    const changes = oneLine(args.changes ?? args.detail ?? '', 300);
-    const targetLabel = oneLine(args.targetLabel ?? '', 80);
+    const action = redactText(args.action ?? args.prompt ?? args.title ?? 'Approve an action', 200);
+    const changes = redactText(args.changes ?? args.detail ?? '', 300);
+    const targetLabel = redactText(args.targetLabel ?? '', 80);
+    audit({ type: 'prompt.call', tool: APPROVAL_TOOL_NAME, callId: callIdOf(exec), args: redactArgs(args) });
     const tx = Number(args.targetX), ty = Number(args.targetY);
     const target = (Number.isFinite(tx) && Number.isFinite(ty)) ? { x: tx, y: ty, label: targetLabel } : (targetLabel ? { label: targetLabel } : null);
     const detail = changes || (targetLabel ? 'Target: ' + targetLabel : '');
-    const res = await raiseHelp({ sessionId: sessionIdOf(exec), kind: 'approval', reason: 'approval', title: action, detail, timeoutSeconds: args.timeoutSeconds, target });
+    const res = await raiseHelp({ sessionId: sessionIdOf(exec), callId: callIdOf(exec), kind: 'approval', reason: 'approval', title: action, detail, timeoutSeconds: args.timeoutSeconds, target });
     let text;
     if (res.answer === 'yes') text = `Approved: the person pressed "Yes — do it" for "${action}". This approval covers only that one action: do it now, then call agent_browser_snapshot to check the result.`;
     else if (res.answer === 'no') text = `Declined: the person pressed "No — cancel" for "${action}". Nothing was approved — do not do it.`;
@@ -726,13 +800,13 @@ export function createLiveHub(options = {}) {
   function approvalPublic() {
     const a = state.approval;
     if (!a) return null;
-    return { ...a, snapUrl: a.snapId ? `${LIVE_PREFIX}/snap/${a.snapId}` : null };
+    return { ...a, snapUrl: a.snapId ? withToken(`${LIVE_PREFIX}/snap/${a.snapId}`) : null };
   }
 
   function questionPublic() {
     const q = state.question;
     if (!q) return null;
-    return { ...q, snapId: q.snapId ?? null, snapUrl: q.snapId ? `${LIVE_PREFIX}/snap/${q.snapId}` : null };
+    return { ...q, snapId: q.snapId ?? null, snapUrl: q.snapId ? withToken(`${LIVE_PREFIX}/snap/${q.snapId}`) : null };
   }
 
   function noteQuestion(request, active) {
@@ -805,6 +879,9 @@ export function createLiveHub(options = {}) {
   }
 
   function handleRequest(req, res) {
+    // Security guard for every live route: loopback peer, loopback Host, same Origin.
+    const guard = sameOriginRequest(req);
+    if (!guard.ok) return json(res, 403, { ok: false, error: guard.error });
     let url;
     try { url = new URL(String(req?.url ?? '/'), 'http://127.0.0.1'); } catch { return json(res, 400, { ok: false, error: 'bad_url' }); }
     const pathname = url.pathname;
@@ -812,6 +889,16 @@ export function createLiveHub(options = {}) {
     const sub = pathname.slice(LIVE_PREFIX.length) || '/';
     const method = String(req.method ?? 'GET').toUpperCase();
     const sessionId = url.searchParams.get('session') || null;
+
+    // The one bootstrap route: the same-origin renderer reads this app-session's
+    // capability token here. A cross-origin page cannot read the response, and the
+    // origin/host guard above refuses its requests before this line.
+    if (sub === '/capability') {
+      if (method !== 'GET') return json(res, 405, { ok: false, error: 'method_not_allowed' });
+      return json(res, 200, { ok: true, token: capToken });
+    }
+    // Every other live route needs the capability token (header or ?token=).
+    if (!tokenFor(tokenFrom(req, url))) return json(res, 401, { ok: false, error: 'token_required' });
 
     if (method === 'GET' && sub === '/state') {
       if (getSettings().liveViewEnabled !== false && state.viewers.size === 0) { /* state polls do not start the stream */ }
@@ -859,6 +946,11 @@ export function createLiveHub(options = {}) {
       const rec = snapForCall(url.searchParams.get('callId') || '', url.searchParams.get('kind') || '');
       return json(res, 200, { ok: true, snapshot: rec ? publicSnap(rec) : null });
     }
+    if (method === 'GET' && sub === '/help-of') {
+      const cid = url.searchParams.get('callId') || '';
+      const outcome = cid ? state.helpByCall.get(cid) : null;
+      return json(res, 200, { ok: true, help: outcome ? { ...outcome, line: helpOutcomeLine(outcome) } : null });
+    }
     if (method === 'GET' && sub === '/snaps') {
       return json(res, 200, { ok: true, snapshots: [...state.snapshots.values()].filter((rec) => !sessionId || rec.sessionId === sessionId).slice(-24).reverse().map(publicSnap) });
     }
@@ -893,6 +985,7 @@ export function createLiveHub(options = {}) {
     for (const viewer of [...state.viewers]) { try { viewer.res.end(); } catch { /* gone */ } }
     state.viewers.clear();
     if (state.prompt) state.prompt.resolve('cancel', 'The plugin stopped.');
+    if (state.lease) { state.lease = null; try { audit({ type: 'lease.release', sessionId: null, reason: 'closed' }); } catch { /* closed */ } }
     if (state.stream.wanted) stopStream();
   }
 
@@ -905,6 +998,7 @@ export function createLiveHub(options = {}) {
     raiseHelp, answerPrompt, handleHelpCall, handleApprovalCall, refreshPromptSnapshot,
     noteApproval, noteQuestion,
     publicState,
+    capabilityToken: () => capToken,
     close,
     audit,
     dirs: { liveDir, snapsDir },

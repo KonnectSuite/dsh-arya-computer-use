@@ -43,7 +43,7 @@ test('3.0 rework labels: the Tools card and its one row no longer share a name; 
   }
   // the stray "(core,debug,tabs · 80 tools)" after the summary paragraph is gone; the count line is computed
   assert.equal(client.includes("tr('toolsCostNote') + ' (' + profileNow"), false);
-  assert.ok(client.includes("tr('toolsCostNote') + ' ' + tr('toolsNowLine').replace('{p}', profileNow).replace('{c}', toolWords(toolCountOf(profileNow), statusVaultTools))"));
+  assert.ok(client.includes("tr('toolsCostNote') + ' ' + tr('toolsNowLine').replace('{p}', profileNow).replace('{c}', toolWords(toolCountOf(profileNow), statusVaultTools, statusHostTools))"));
   assert.match(dictValue(enBlock, 'browserToolsSummary'), /Core \+ debugging without the tabs profile is 76/, 'says what separates Everyday (80) from core,debug (76)');
 });
 
@@ -58,13 +58,13 @@ test('3.0 rework counts: every browser count states browser tools + vault tools 
   const zhSplit = dictValue(zhBlock, 'toolsSplit');
   assert.ok(zhSplit && zhSplit.includes('{b}') && zhSplit.includes('{v}') && zhSplit.includes('{t}'));
   assert.ok(client.includes("const vaultToolsOf = (info) => (info && info.vaultTools != null && Number.isFinite(Number(info.vaultTools)) ? Number(info.vaultTools) : 0);"));
-  assert.ok(client.includes("? tr('toolsSplit').replace('{b}', String(engine)).replace('{v}', String(vault)).replace('{t}', String(engine + vault))"));
+  assert.ok(client.includes("? tr('toolsSplit').replace('{b}', String(browserN)).replace('{v}', String(vault)).replace('{t}', String(browserN + vault))"));
   // the header chip, Safety at a glance, the Tools card and Status all use it
-  assert.ok(client.includes("tr(labelKey) + ' — ' + stateWord + (tools != null ? ' · ' + toolWords(tools, vaultToolsOf(info)) : '')"), 'lane chip');
+  assert.ok(client.includes("tr(labelKey) + ' — ' + stateWord + (tools != null ? ' · ' + toolWords(tools, vaultToolsOf(info), hostToolsOf(info)) : '')"), 'lane chip');
   assert.ok(client.includes("const statusVaultTools = vaultToolsOf(status && status.lanes ? status.lanes.browser : null);"));
-  assert.ok(client.includes("tr('safetyTools') + ': ' + profileNow + ' · ' + toolWords(toolCountOf(profileNow), statusVaultTools)"), 'glance chip');
-  assert.ok(client.includes('toolWords(toolCountOf(profileNow), statusVaultTools)))'), 'tools card line');
-  assert.ok(client.includes("fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + toolWords(browser.toolCount, vaultToolsOf(browser)) : ''))"), 'status fact');
+  assert.ok(client.includes("tr('safetyTools') + ': ' + profileNow + ' · ' + toolWords(toolCountOf(profileNow), statusVaultTools, statusHostTools)"), 'glance chip');
+  assert.ok(client.includes('toolWords(toolCountOf(profileNow), statusVaultTools, statusHostTools)))'), 'tools card line');
+  assert.ok(client.includes("fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + toolWords(browser.toolCount, vaultToolsOf(browser), hostToolsOf(browser)) : ''))"), 'status fact');
   // the old single-number wordings are gone
   assert.equal(client.includes("' · ' + toolCountOf(profileNow) + ' ' + tr('toolsUnit')"), false);
   assert.equal(client.includes("' · ' + browser.toolCount + ' ' + tr('toolsUnit')"), false);
@@ -150,12 +150,12 @@ test('3.0 rework docs: all 53 settings have a row, labels match the page, the tr
 test('3.0 rework README: counts, status wording and preset names agree with the page', () => {
   const readme = read('README.md');
   const zh = read('README.zh.md');
-  assert.ok(readme.includes('80 browser + 4 vault = 84'));
+  assert.ok(readme.includes('82 browser + 4 vault = 86'));
   assert.ok(readme.includes('Ready (not elevated)'));
   assert.ok(readme.includes('Everyday (recommended) — 80 tools · core,debug,tabs'));
   assert.equal(readme.includes('Everyday (recommended) — core,debug,tabs · 80'), false);
   assert.equal(readme.includes('Tools Arya can use — `browserTools`'), false, 'the settings row is named Tool set now');
   assert.ok(readme.includes('Tool set — `browserTools`'));
-  assert.ok(zh.includes('80 个浏览器 + 4 个保险库 = 84'));
+  assert.ok(zh.includes('82 个浏览器 + 4 个保险库 = 86'));
   assert.ok(zh.includes('就绪（未提权）'));
 });

@@ -36,7 +36,14 @@
   .prompt h3 { margin:0 0 4px; font-size:15px; overflow-wrap:anywhere; }
   .prompt .why { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.02em; text-transform:uppercase; color:var(--warn); margin-bottom:4px; }
   .prompt p { margin:4px 0 8px; overflow-wrap:anywhere; }
-  .prompt .snap { width:100%; max-height:240px; object-fit:contain; background:#0e0f11; border-radius:8px; border:1px solid var(--line); display:block; margin:8px 0; }
+  .prompt .snap { width:auto; max-width:100%; max-height:140px; object-fit:contain; background:#0e0f11; border-radius:8px; border:1px solid var(--line); display:block; margin:4px 0 6px; }
+  .prompt .pphead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+  .prompt .ppill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; background:#fef3c7; color:#7a4d00; }
+  .prompt .ppill.approve { background:#dbeafe; color:#1e429f; }
+  .prompt .ppill.incontrol { background:var(--accent); color:#fff; }
+  .prompt .psite { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+  .prompt .private { font-size:13px; font-weight:600; color:var(--ok); margin:4px 0 6px; }
+  .paused { font-size:12px; font-weight:700; color:var(--accent); }
   .prompt .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .prompt .blocked { font-size:12px; font-weight:600; margin:2px 0 4px; color:var(--danger); }
   .prompt .changes { font-size:13px; margin:4px 0 6px; padding:6px 8px; border-left:3px solid var(--accent); background:var(--bg); border-radius:4px; overflow-wrap:anywhere; }
@@ -65,17 +72,21 @@
   </div>
   <div class="bar">
     <button class="btn primary" id="take">Take control</button>
+    <span class="paused hidden" id="pausedline">Arya is paused — the page is yours</span>
     <button class="btn small" id="snap">Snapshot</button>
     <span class="spacer"></span>
     <span class="muted" id="age"></span>
   </div>
   <div class="prompt hidden" id="prompt" role="alert">
+    <div class="pphead"><span class="ppill" id="ppill">Needs you</span><span class="psite" id="psite"></span></div>
     <span class="why" id="why">Needs you</span>
     <h3 id="ptitle"></h3>
+    <p class="private hidden" id="pprivate">You type any password or one-time code on the page — Arya never sees your password.</p>
     <div class="blocked hidden" id="pblocked">Arya is blocked — waiting for your approval before it continues.</div>
     <p id="pdetail" class="hidden"></p>
     <div class="changes hidden" id="pchanges"></div>
-    <img class="snap hidden" id="psnap" alt="Picture of the page when the agent asked">
+    <div class="muted hidden" id="psnapcap"></div>
+    <img class="snap hidden" id="psnap" alt="When Arya asked — picture of the page">
     <div class="row">
       <button class="btn primary" id="p-take">Take control</button>
       <button class="btn" id="p-done">I'm done</button>
@@ -93,6 +104,13 @@
 (function () {
   const q = new URLSearchParams(location.search);
   let session = q.get('session') || '';
+  const TOKEN = q.get('token') || '';
+  const withToken = (path) => path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN);
+  const withT = (url, id) => url + (String(url).includes('?') ? '&' : '?') + 't=' + encodeURIComponent(id || '');
+  function siteLine(live) {
+    if (!live || !live.url) return 'agent-browser';
+    try { const u = new URL(String(live.url)); const head = u.host + (u.pathname && u.pathname !== '/' ? u.pathname : ''); return head + (live.title ? ' · ' + live.title : ''); } catch (e) { return String(live.url).replace(/^https?:\/\//, ''); }
+  }
   const $ = (id) => document.getElementById(id);
   const REASONS = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approve this change', choice: 'Arya has a question', other: 'Needs you' };
   let state = null, lease = null, seq = 0, lastFrameAt = 0, promptId = null, promptEndsAt = 0, controlled = false;
@@ -101,7 +119,7 @@
   let promptKind = null, pictureAt = null, freshMs = 90000, lastRefreshAt = 0;
 
   function post(path, body) {
-    return fetch('/plugins/arya/live' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false }));
+    return fetch(withToken('/plugins/arya/live' + path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false }));
   }
   function hhmmss(ts) { const d = new Date(ts || Date.now()); return d.toLocaleTimeString([], { hour12: false }); }
   function reportHeight() {
@@ -120,14 +138,16 @@
     const st = lease && lease.mode === 'user';
     const hasPrompt = Boolean(state?.prompt);
     controlled = st;
-    $('pill').textContent = st ? "You're in control" : hasPrompt ? 'Needs you' : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
+    $('pill').textContent = st ? "You're in control" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
     $('pill').className = 'pill ' + (st ? 'control' : hasPrompt ? 'needs' : connected ? 'working' : 'stopped');
     $('chip').textContent = connected ? 'Live' : ('Not live · Updated ' + hhmmss(lastFrameAt || live.frameAt));
     $('title').textContent = live.title || (live.url ? live.url : 'Browser');
     $('site').textContent = live.url ? live.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : 'agent-browser';
-    $('take').classList.toggle('hidden', st);
-    $('take').disabled = !connected || (hasPrompt && state.prompt.sessionId && session && state.prompt.sessionId !== session);
-    if (st) { $('take').textContent = 'Hand back to Arya'; }
+    // The bar button is the one primary action: Take control when viewing, Hand back to Arya while in control.
+    $('take').classList.toggle('hidden', false);
+    $('take').textContent = st ? 'Hand back to Arya' : 'Take control';
+    $('take').disabled = !st && (!connected || (hasPrompt && state.prompt.sessionId && session && state.prompt.sessionId !== session));
+    $('pausedline').classList.toggle('hidden', !st);
     $('viewport').classList.toggle('incontrol', st);
     $('age').textContent = lastFrameAt ? ('Updated ' + hhmmss(lastFrameAt)) : '';
     const p = state?.prompt;
@@ -136,17 +156,30 @@
       pictureAt = p.pictureAt || null; freshMs = p.freshMs || 90000;
       const approval = promptKind === 'approval';
       $('prompt').classList.remove('hidden');
+      $('ppill').textContent = st ? "You're in control" : approval ? 'Needs your approval' : 'Needs you';
+      $('ppill').className = 'ppill' + (st ? ' incontrol' : approval ? ' approve' : '');
+      $('psite').textContent = siteLine(live);
       $('why').textContent = approval ? 'Approval needed' : (REASONS[p.reason] || 'Needs you');
       $('ptitle').textContent = p.title || '';
+      const privateLine = !approval && (p.reason === 'login' || p.reason === 'mfa' || p.reason === 'captcha');
+      $('pprivate').classList.toggle('hidden', !privateLine);
       $('pdetail').textContent = (p.detail && !approval) ? p.detail : ''; $('pdetail').classList.toggle('hidden', !p.detail || approval);
       $('pblocked').classList.toggle('hidden', !approval);
       $('pchanges').classList.toggle('hidden', !(approval && p.detail));
       if (approval && p.detail) $('pchanges').textContent = 'What will change: ' + p.detail;
-      if (p.snapUrl) { $('psnap').src = p.snapUrl + '?t=' + (p.snapId || ''); $('psnap').classList.remove('hidden'); }
+      if (p.snapUrl) {
+        $('psnap').src = withT(p.snapUrl, p.snapId || ''); $('psnap').classList.remove('hidden');
+        $('psnapcap').textContent = 'When Arya asked' + (pictureAt ? ' · ' + hhmmss(pictureAt) : ''); $('psnapcap').classList.remove('hidden');
+      } else { $('psnap').classList.add('hidden'); $('psnapcap').classList.add('hidden'); }
       for (const id of ['p-take', 'p-done', 'p-cancel', 'pnote']) $(id).classList.toggle('hidden', approval);
       for (const id of ['p-yes', 'p-no']) $(id).classList.toggle('hidden', !approval);
-      $('p-take').textContent = st ? "You're in control" : 'Take control';
-      $('p-take').disabled = st;
+      if (st) {
+        // In control: the bar's Hand back to Arya is the one action; the ask buttons wait.
+        for (const id of ['p-take', 'p-done', 'p-cancel']) $(id).classList.add('hidden');
+      } else if (!approval) {
+        $('p-take').textContent = 'Take control';
+        $('p-take').disabled = false;
+      }
       if (approval) tickApproval(); else { $('pfresh').classList.add('hidden'); placeTarget(null); }
     } else { promptId = null; promptKind = null; $('prompt').classList.add('hidden'); placeTarget(null); }
     reportHeight();
@@ -195,8 +228,15 @@
   }
   function countdown() {
     if (!promptId) return;
-    const left = Math.max(0, Math.round((promptEndsAt - Date.now()) / 1000));
-    $('pcount').textContent = left > 0 ? ('Ends in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' — silence is not a yes') : 'Ending…';
+    if (controlled && promptKind !== 'approval') {
+      // While the person holds the page the help countdown is paused: say what happens next, not a deadline.
+      const holdSec = Math.round(Number(state?.capabilities?.holdTimeoutSec) || 300);
+      const label = holdSec >= 60 ? (Math.round(holdSec / 60) + ' min') : (holdSec + ' s');
+      $('pcount').textContent = 'Arya is paused — the page is yours. Hands back to Arya after ' + label + ' without input; press Hand back to Arya sooner.';
+    } else {
+      const left = Math.max(0, Math.round((promptEndsAt - Date.now()) / 1000));
+      $('pcount').textContent = left > 0 ? ('Ends in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' — silence is not a yes') : 'Ending…';
+    }
     if (promptKind === 'approval') tickApproval();
   }
   setInterval(countdown, 500);
@@ -217,7 +257,7 @@
   // ---- SSE: live frames + state events ----
   let es;
   function connect() {
-    es = new EventSource('/plugins/arya/live/stream?session=' + encodeURIComponent(session));
+    es = new EventSource(withToken('/plugins/arya/live/stream?session=' + encodeURIComponent(session)));
     es.addEventListener('hello', e => { state = JSON.parse(e.data); lease = state.lease; render(); });
     es.addEventListener('frame', e => showFrame(JSON.parse(e.data)));
     es.addEventListener('status', e => { if (state) state.live = JSON.parse(e.data); render(); });
@@ -228,16 +268,33 @@
   }
   connect();
   // One JSON state read for request answers that are not broadcast.
-  setInterval(() => fetch('/plugins/arya/live/state?session=' + encodeURIComponent(session)).then(r => r.json()).then(s => { if (s.ok && !promptId && s.prompt) { state = s; lease = s.lease; render(); } }).catch(() => {}), 4000);
+  setInterval(() => fetch(withToken('/plugins/arya/live/state?session=' + encodeURIComponent(session))).then(r => r.json()).then(s => { if (s.ok && !promptId && s.prompt) { state = s; lease = s.lease; render(); } }).catch(() => {}), 4000);
 
   // ---- buttons ----
-  $('take').addEventListener('click', async () => {
-    if (controlled) { await post('/control', { action: 'release', session }); lease = { mode: 'view' }; token = null; render(); return; }
+  async function takeControl() {
     const r = await post('/control', { action: 'take', session });
     if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = r.lease.token || null; render(); $('viewport').focus(); }
+  }
+  // Hand back to Arya: finishes the open request as done (the agent continues) or,
+  // with no request open, releases the browser so the agent's next call can run.
+  async function handBack() {
+    if (promptId) {
+      const note = $('pnote').value || '';
+      await post('/prompt-answer', { id: promptId, answer: 'done', note });
+      $('pnote').value = '';
+    } else {
+      await post('/control', { action: 'release', session });
+    }
+    lease = { mode: 'view' };
+    token = null;
+    render();
+  }
+  $('take').addEventListener('click', async () => {
+    if (controlled) { await handBack(); return; }
+    await takeControl();
   });
   $('snap').addEventListener('click', async () => { const r = await post('/snapshot', { session }); if (r.ok) { lastFrameAt = Date.now(); } });
-  $('p-take').addEventListener('click', async () => { const r = await post('/control', { action: 'take', session }); if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = r.lease.token || null; render(); $('viewport').focus(); } });
+  $('p-take').addEventListener('click', async () => { await takeControl(); });
   $('p-done').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'done', note: $('pnote').value || '' }); $('pnote').value = ''; });
   $('p-cancel').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'cancel' }); });
   async function refreshPicture() {
@@ -259,7 +316,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !controlled) return;
     if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
-    post('/control', { action: 'release', session }).then(() => { lease = { mode: 'view' }; token = null; render(); });
+    handBack();
   });
 
   // ---- input forwarding while in control ----

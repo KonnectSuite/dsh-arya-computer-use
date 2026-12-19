@@ -12,7 +12,7 @@ Computer use for DeepSeek Harness / AryaCode, built on Vercel's own MCP servers 
 password vault and a takeover UI: the driven window is framed, the progress panel shows each
 action, and a global **Esc** stops it.
 
-**3.0.0 unlocks both lanes:** the browser lane serves the everyday tool surface by default (80 browser tools plus the 4 vault tools = 84,
+**3.0.0 unlocks both lanes:** the browser lane serves the everyday tool surface by default (80 browser tools + 2 host-answered request tools plus the 4 vault tools = 86,
 with all 161 one preset away), downloads are plugin-owned and verified on disk, browser calls are
 visible and stoppable like desktop calls, a saved lane setting restarts its lane by itself, every
 limit is below the harness ceiling, and the settings page is rebuilt around the knobs. Every
@@ -22,6 +22,19 @@ setting and rule is listed in [docs/3.0.0.md](docs/3.0.0.md).
 panel now appear only for work you can see — every desktop call, and browser calls while the
 browser window is shown (or attached to your own browser). A headless browser call takes the
 quiet lease: the driver lock and the Esc stop still apply, nothing is drawn on screen.
+
+**3.1.0 adds watch, take control, approve with a picture (browser lane; local, not yet released):**
+while the browser lane works the chat carries a live picture of the page with a state pill
+(Agent working / Needs you / You're in control / Stopped), a Snapshot button and **Take control**;
+the agent asks through `agent_browser_request_user_help` (sign in, code, human check, choice) and
+`agent_browser_request_approval` (one action, target ring, what will change, **Yes — do it** then
+**No — cancel**, a 90 s freshness rule, a timeout that is never a yes); the person's clicks, keys
+and wheel go to the real page while they hold it, and **Hand back to Arya** ends it with the agent
+continuing from a fresh snapshot. Every live route is loopback-only with a Host/Origin guard and
+a per-app-session capability token; the hold gate refuses only browser-lane calls while a person
+holds the browser. Tools listed in the default profile: **82 browser + 4 vault = 86** (80 engine
+browser tools + the 2 host-answered request tools + 4 vault). Details and limits:
+[docs/3.1.0.md](docs/3.1.0.md).
 
 ## What it does
 
@@ -33,7 +46,7 @@ quiet lease: the driver lock and the Esc stop still apply, nothing is drawn on s
   `desktop_batch`, …) and **80 browser tools in the default `core,debug,tabs` profile**
   (`agent_browser_open`, `agent_browser_snapshot`, `agent_browser_fill`, `agent_browser_download`,
   `agent_browser_batch`, `agent_browser_console`, `agent_browser_tabs_*`, …), plus the plugin's
-  four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`) — **80 browser + 4 vault = 84 tools** listed to Arya in the default profile.
+  four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`), and since 3.1.0 the two host-answered request tools (`agent_browser_request_user_help`, `agent_browser_request_approval`) — **82 browser + 4 vault = 86 tools** listed to Arya in the default profile.
 - **The tool surface is unlocked (3.0.0).** Up to 2.4.3 the browser lane listed `core` only (36
   tools), which left upload, download, wait_for_download, pdf, console, errors, clipboard, batch,
   diff, confirm/deny, frame switching, hover, drag, find and get_html unreachable without hunting
@@ -179,7 +192,7 @@ into a profile.
 ## Usage
 
 1. After install, open **Settings -> Plugins -> Computer Use**. The header chips show both lanes at
-   a glance — **Desktop apps — Ready · 75 tools** (or **Desktop apps — Ready (not elevated) · 75 tools** when AryaCode is not running as administrator) and **Browser — Ready · 80 browser + 4 vault = 84 tools** on a healthy install — and
+   a glance — **Desktop apps — Ready · 75 tools** (or **Desktop apps — Ready (not elevated) · 75 tools** when AryaCode is not running as administrator) and **Browser — Ready · 82 browser + 4 vault = 86 tools** on a healthy install — and
    **Status** has the full facts (engine versions, tool counts, applied environment).
 2. **Pixel tools** is on: the agent can use `agent_browser_screenshot` or `desktop_screenshot` when
    it needs to see the page or window. Turn on **Real mouse and keyboard** only when an app needs
@@ -325,7 +338,7 @@ hand. [docs/3.0.0.md](docs/3.0.0.md) has the full one-row-per-knob reference.
 
 | Setting | Default | What it does | Variable |
 | --- | --- | --- | --- |
-| Tool set — `browserTools` (card title: Tools Arya can use) | `core,debug,tabs` (80 browser + 4 vault = 84) | agent-browser profiles (`--tools`), plain name first: Everyday (recommended) 80 · core,debug,tabs, Everything 161 · all, Core only 36 · core, Core + debugging 76 · core,debug, Debugging only 40, Tabs only 14, Network only 9, Saved state only 27, React inspection only 8, Mobile and devices only 15, WebMCP only 4, or any combination. `debug` is added automatically when Engine holds for confirmation is set. Saving a change restarts the browser lane. | `--tools` |
+| Tool set — `browserTools` (card title: Tools Arya can use) | `core,debug,tabs` (82 browser + 4 vault = 86) | agent-browser profiles (`--tools`), plain name first: Everyday (recommended) 80 · core,debug,tabs, Everything 161 · all, Core only 36 · core, Core + debugging 76 · core,debug, Debugging only 40, Tabs only 14, Network only 9, Saved state only 27, React inspection only 8, Mobile and devices only 15, WebMCP only 4, or any combination. `debug` is added automatically when Engine holds for confirmation is set. Saving a change restarts the browser lane. | `--tools` |
 | Allowed websites — `browserAllowedDomains` | empty | Domain patterns the lane may open, comma-separated. Pauses Remember browser sessions while set. Saving restarts the browser lane. | `AGENT_BROWSER_ALLOWED_DOMAINS` |
 | Remember browser sessions — `browserRememberSessions` | on | Keeps each lane signed in: saves and restores its cookies and local storage by session name (`restore: true` on open / tab_new). Shown paused while an allowlist or CDP attach is in place. | relay-side |
 | Engine holds for confirmation (advanced) — `browserConfirmActions` | empty | Engine policy actions held for confirmation; released with `agent_browser_confirm` or refused with `agent_browser_deny`; auto-denied after 60 s. `debug` is added automatically. | `AGENT_BROWSER_CONFIRM_ACTIONS` |
@@ -355,7 +368,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 3.0.1 suite has **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`): `test/downloads.test.mjs` (13: the managed tools, extension
+The 3.0.1 suite had **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`); **3.1.0 has 223** (the 160 plus 63 in `test/live-hub.test.mjs` (31), `test/approval-prompt-310.test.mjs` (8), `test/rework-310.test.mjs` (11) and `test/rework2-310.test.mjs` (13)): `test/downloads.test.mjs` (13: the managed tools, extension
 sniffing, safe names and collision suffixes, envelope reading, the three measured download cases,
 same-name and outside-folder files, nothing-new passthrough, the relay end to end, wait clamping,
 native download path), `test/browser-lane-control.test.mjs` (15: classification, overlay wording for
@@ -375,7 +388,7 @@ settings-page lockstep). `test/downloads-live-shapes.test.mjs` adds 6 cases shap
 
 See [CHANGELOG.md](CHANGELOG.md). **3.0.0** unlocks the browser and desktop lanes: managed
 downloads verified on disk with the real path returned; the default browser surface is
-`core,debug,tabs` (80 browser tools + 4 vault = 84 listed) with `all` (161) and every profile selectable and listed with its
+`core,debug,tabs` (82 browser tools + 4 vault = 86 listed) with `all` (161) and every profile selectable and listed with its
 measured count; browser calls take the takeover lease, the driver lock and the Esc stop path; a
 saved lane setting restarts its lane automatically with Restart buttons and a truthful fallback
 notice; timeouts are clamped below the harness ceiling (300 000 ms wait inside a 315 000 ms

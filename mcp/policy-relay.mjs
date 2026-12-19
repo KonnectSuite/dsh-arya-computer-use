@@ -516,7 +516,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   let listingTotal = 0;
   let listingKept = 0;
   const state = { window: null, windowId: null, lastTarget: null };
-  const facts = { toolCount: null, toolsTotal: null, toolsDenied: null, vaultTools: null };
+  const facts = { toolCount: null, toolsTotal: null, toolsDenied: null, vaultTools: null, hostTools: null };
   const deniedNow = () => new Set(typeof getDenied === 'function' ? (getDenied() ?? []) : denied);
 
   function callChildTool(name, args) {
@@ -595,16 +595,18 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         // Paginated discovery: the client collects every page; our vault tools
         // are appended only to the final page so they appear exactly once.
         let added = 0;
+        let addedVault = 0;
+        let addedHost = 0;
         if (vault && !result.nextCursor) {
           // vaultToolsFor() reads the vault now, so vault_list's description carries
           // the current "Saved sign-ins: ..." catalogue line (label + whenToUse only).
-          for (const tool of vaultToolsFor(vaultOptions.file)) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; }
+          for (const tool of vaultToolsFor(vaultOptions.file)) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; addedVault++; }
           // 3.1: the blocking request-user-help tool. The host answers calls to it
           // in tools/execute (the engine never sees one); it is listed here so the
-          // model can call it.
-          if (!result.tools.some((entry) => entry?.name === HELP_TOOL_DEFINITION.name)) { result.tools.push(HELP_TOOL_DEFINITION); added++; }
+          // model can call it. It is a browser-lane tool, not a vault tool.
+          if (!result.tools.some((entry) => entry?.name === HELP_TOOL_DEFINITION.name)) { result.tools.push(HELP_TOOL_DEFINITION); added++; addedHost++; }
           // 3.1 rework: our own approval prompt (`agent_browser_request_approval`) - the host answers it in tools/execute with the picture + Yes — do it / No — cancel card.
-          if (!result.tools.some((entry) => entry?.name === APPROVAL_TOOL_DEFINITION.name)) { result.tools.push(APPROVAL_TOOL_DEFINITION); added++; }
+          if (!result.tools.some((entry) => entry?.name === APPROVAL_TOOL_DEFINITION.name)) { result.tools.push(APPROVAL_TOOL_DEFINITION); added++; addedHost++; }
         }
         listingTotal += engineOffered;
         listingKept += result.tools.length - added;
@@ -612,7 +614,10 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           facts.toolsTotal = listingTotal;
           facts.toolCount = listingKept;
           facts.toolsDenied = deniedNames;
-          facts.vaultTools = vault ? added : 0;
+          // Honest split, from the real tools/list: vaultTools = the vault tools added,
+          // hostTools = the host-answered browser tools (request_user_help, request_approval).
+          facts.vaultTools = vault ? addedVault : 0;
+          facts.hostTools = addedHost;
           listingTotal = 0;
           listingKept = 0;
           if (typeof onFacts === 'function') { try { onFacts({ ...facts }); } catch { /* facts are best effort */ } }
