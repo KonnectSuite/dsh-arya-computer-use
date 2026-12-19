@@ -23,7 +23,9 @@ const PARTIAL = /\.(?:crdownload|tmp|part|partial)$/i;
 export function parseEnvelope(result) {
   if (!result || typeof result !== 'object') return null;
   const sc = result.structuredContent;
-  if (sc && typeof sc === 'object' && ('ok' in sc || 'command' in sc)) return sc;
+  // 0.45.1 answers wrap the CLI's JSON: { exitCode, response: { success, data, error, warning }, stderr }.
+  // Measured live 2026-12-19 through the relay (real agent-browser 0.45.1).
+  if (sc && typeof sc === 'object' && ('ok' in sc || 'command' in sc || 'success' in sc || 'response' in sc || 'exitCode' in sc)) return sc;
   const block = Array.isArray(result.content) ? result.content.find((b) => b && b.type === 'text' && typeof b.text === 'string') : null;
   if (block) {
     try {
@@ -35,17 +37,40 @@ export function parseEnvelope(result) {
 }
 
 // A file path the vendor mentioned in its own answer ("Download saved to C:\...").
+// 0.45.1 MCP shape: { exitCode, response: { success, data, error, warning? }, stderr }.
+// Older/simpler answers are flat: { ok | success, data, error }. unwrapEnvelope() names
+// which one we got so the verdict and the rewrite can keep the vendor's own fields.
+export function unwrapEnvelope(env) {
+  if (env && typeof env === 'object' && env.response && typeof env.response === 'object' && ('success' in env.response || 'data' in env.response || 'error' in env.response)) {
+    return { wrapped: true, root: env, inner: env.response };
+  }
+  return { wrapped: false, root: env, inner: env };
+}
+
+// The vendor's own success/error verdict as { ok, error }, whatever shape it came in.
+export function vendorVerdict(env) {
+  const w = unwrapEnvelope(env);
+  if (w.wrapped) return { ok: w.inner.success === true, error: w.inner.error ?? null };
+  const root = w.root || {};
+  return { ok: root.ok === true || root.success === true, error: root.error ?? null };
+}
+
 export function vendorPath(result) {
   const env = parseEnvelope(result);
   if (env) {
-    const d = env.data;
-    if (typeof d === 'string' && /^(?:[A-Za-z]:[\\/]|\/)/.test(d)) return d;
-    if (d && typeof d === 'object') {
-      for (const key of ['path', 'file', 'filename', 'savedTo']) {
-        if (typeof d[key] === 'string' && /^(?:[A-Za-z]:[\\/]|\/)/.test(d[key])) return d[key];
+    const w = unwrapEnvelope(env);
+    for (const view of (w.wrapped ? [w.inner, w.root] : [w.root])) {
+      const d = view && view.data;
+      if (typeof d === 'string' && /^(?:[A-Za-z]:[\\/]|\/)/.test(d)) return d;
+      if (d && typeof d === 'object') {
+        for (const key of ['path', 'file', 'filename', 'savedTo']) {
+          if (typeof d[key] === 'string' && /^(?:[A-Za-z]:[\\/]|\/)/.test(d[key])) return d[key];
+        }
+      }
+      for (const key of ['path', 'file', 'savedTo']) {
+        if (typeof view[key] === 'string' && /^(?:[A-Za-z]:[\\/]|\/)/.test(view[key])) return view[key];
       }
     }
-    if (typeof env.path === 'string' && /^(?:[A-Za-z]:[\\/]|\/)/.test(env.path)) return env.path;
   }
   const blocks = Array.isArray(result?.content) ? result.content : [];
   for (const block of blocks) {
@@ -103,13 +128,16 @@ export function sanitizeName(name) {
 }
 
 // `<name> (2).<ext>` and so on: never overwrite a file that is already there.
-export function uniqueTarget(dir, name) {
+export function uniqueTarget(dir, name, except = null) {
   const clean = sanitizeName(name);
   const ext = extname(clean), stem = clean.slice(0, clean.length - ext.length);
   let candidate = join(dir, clean);
-  for (let n = 2; existsSync(candidate) && n < 10000; n++) candidate = join(dir, `${stem} (${n})${ext}`);
+  const skip = except ? String(except).toLowerCase() : null;
+  for (let n = 2; existsSync(candidate) && candidate.toLowerCase() !== skip && n < 10000; n++) candidate = join(dir, `${stem} (${n})${ext}`);
   return candidate;
 }
+
+const normPath = (p) => String(p).replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
 
 function moveFile(from, to) {
   try { renameSync(from, to); return; }
@@ -126,7 +154,26 @@ function safeStat(file) {
 
 // What the relay passes to createPolicyRelay({ downloads }). A token is the
 // folder snapshot taken before the tool call was sent to the engine.
-export function createDownloadManager({ dir, sessionDefault = () => 'default', pollMs = 150, stableMs = 250, defaultBudgetMs = 15000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+//
+// Measured live on this PC (agent-browser 0.45.1, 2026-12-19): a freshly started
+// Chrome profile with webmcp on downloads the engine's own component once, ~15 s
+// after launch, named `downloads.htm` (a CRX package, 883 KB - 33.6 MB, shown as
+// `downloads.htm (N).crdownload` while in flight). It is the engine's business,
+// never the model's download: isEngineArtifact() keeps the manager away from it.
+const CRX_MAGIC = 'Cr24';
+export function isEngineArtifact(name, file) {
+  if (/^downloads(?: \(\d+\))?\.(?:htm|crdownload)$/i.test(String(name || ''))) return true;
+  try {
+    const fd = openSync(file, 'r');
+    try {
+      const b = Buffer.alloc(4);
+      const n = readSync(fd, b, 0, 4, 0);
+      return n === 4 && b.toString('latin1') === CRX_MAGIC;
+    } finally { closeSync(fd); }
+  } catch { return false; }
+}
+
+export function createDownloadManager({ dir, sessionDefault = () => 'default', pollMs = 150, stableMs = 250, defaultBudgetMs = 15000, recentTtlMs = 600000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const baseDir = () => { try { const d = dir?.(); return d ? String(d) : null; } catch { return null; } };
   const list = (folder) => {
     try {
@@ -137,18 +184,92 @@ export function createDownloadManager({ dir, sessionDefault = () => 'default', p
     } catch { return []; }
   };
   const hasPartial = (folder) => list(folder).some((f) => PARTIAL.test(f.name));
+  // Files settled outside the two download tools (a click, eval, batch, or a
+  // wait that started after the click). Each waits here to be claimed by one
+  // wait_for_download; a claimed entry is never served again.
+  const recent = [];
 
-  function begin(name) {
+  function sessionFor(args) {
+    const s = typeof args?.session === 'string' && args.session.trim() ? args.session.trim() : (sessionDefault?.() || 'default');
+    return sanitizeName(s).replace(/\s+/g, '_');
+  }
+
+  // Settle one finished file: move from the managed folder root into
+  // <folder>\<session>\<name>, repair a missing extension from its bytes,
+  // verify on disk. A file already inside the folder (an explicit path the
+  // engine wrote to) keeps its place; a file outside it is never moved.
+  function settleSource(source, session) {
+    const base = baseDir();
+    let bytes = safeStat(source)?.size ?? 0;
+    const baseNorm = normPath(base);
+    const srcNorm = normPath(source);
+    const insideBase = srcNorm === baseNorm || srcNorm.startsWith(baseNorm + '\\');
+    let finalPath = source;
+    let extensionUncertain = false;
+    if (insideBase) {
+      const sessionDir = join(base, session);
+      mkdirSync(sessionDir, { recursive: true });
+      let wanted = sanitizeName(basename(source));
+      if (!extname(wanted) || PARTIAL.test(wanted)) {
+        const ext = sniffExtension(source);
+        if (ext) wanted = wanted.replace(PARTIAL, '') + ext;
+        else extensionUncertain = true;
+      }
+      const candidate = uniqueTarget(sessionDir, wanted, source);
+      if (normPath(candidate) !== srcNorm) moveFile(source, candidate);
+      finalPath = candidate;
+      const st = safeStat(finalPath);
+      if (st) bytes = st.size;
+    } else if (!extname(finalPath)) {
+      const ext = sniffExtension(finalPath);
+      if (!ext) extensionUncertain = true;
+    }
+    return { path: finalPath, name: basename(finalPath), bytes, session, verified: true, ...(extensionUncertain ? { extensionUncertain: true } : {}) };
+  }
+
+  function pruneRecent() { const cut = Date.now() - recentTtlMs; while (recent.length && recent[0].at < cut) recent.shift(); }
+
+  // Finished, non-artifact files sitting in the managed folder root right now.
+  function arrivals() {
+    const folder = baseDir();
+    if (!folder) return [];
+    if (hasPartial(folder)) return [];
+    const out = [];
+    for (const f of list(folder)) {
+      if (PARTIAL.test(f.name) || f.size <= 0) continue;
+      const full = join(folder, f.name);
+      if (isEngineArtifact(f.name, full)) continue;
+      out.push(full);
+    }
+    return out;
+  }
+
+  // Settle files that arrived from an earlier call (click, eval, batch, page
+  // script). Called after any other browser tool and at the start of a
+  // download call, so a wait that starts after the click still finds its file.
+  function harvest(args = {}) {
+    pruneRecent();
+    const session = sessionFor(args);
+    const got = [];
+    for (const source of arrivals()) {
+      try { const info = settleSource(source, session); recent.push({ info, at: Date.now(), claimed: false }); got.push(info); } catch { /* leave it for the next pass */ }
+    }
+    return got;
+  }
+
+  function begin(name, args = {}) {
     if (!DOWNLOAD_TOOLS.includes(name)) return null;
     const folder = baseDir();
     if (!folder) return null;
     try { mkdirSync(folder, { recursive: true }); } catch { /* the engine will report a real failure */ }
-    return { folder, before: new Set(list(folder).map((f) => f.name)) };
+    // Anything already finished in the folder root came from an earlier tool call.
+    harvest(args);
+    return { folder, before: new Set(list(folder).map((f) => f.name)), session: sessionFor(args) };
   }
 
   // Wait until a new, finished file sits in the folder (or at the vendor's hint
   // path). Resolves { source, bytes } or null at the deadline.
-  async function awaitFile(token, { budgetMs, hintPath }) {
+  async function awaitFile(token, { budgetMs, hintPath, allowScan = true }) {
     const deadline = Date.now() + Math.max(0, budgetMs);
     let lastSeen = null;
     for (;;) {
@@ -157,8 +278,8 @@ export function createDownloadManager({ dir, sessionDefault = () => 'default', p
         const st = safeStat(hintPath);
         if (st) candidate = { source: hintPath, size: st.size, mtimeMs: st.mtimeMs };
       }
-      if (!candidate) {
-        const fresh = list(token.folder).filter((f) => !token.before.has(f.name) && !PARTIAL.test(f.name) && f.size > 0);
+      if (!candidate && allowScan) {
+        const fresh = list(token.folder).filter((f) => !token.before.has(f.name) && !PARTIAL.test(f.name) && f.size > 0 && !isEngineArtifact(f.name, join(token.folder, f.name)));
         if (fresh.length && !hasPartial(token.folder)) {
           fresh.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.name.localeCompare(b.name));
           candidate = { source: join(token.folder, fresh[0].name), size: fresh[0].size, mtimeMs: fresh[0].mtimeMs };
@@ -179,64 +300,80 @@ export function createDownloadManager({ dir, sessionDefault = () => 'default', p
     }
   }
 
-  // Called with the vendor's answer. Returns { result, settled } where settled
-  // is null when no file was found (vendor answer passed through untouched).
-  async function finish({ name, args, result, token }) {
-    if (!token) return { result, settled: null };
-    const waitArg = Number(args?.waitTimeoutMs);
-    const budgetMs = Number.isFinite(waitArg) && waitArg > 0 ? Math.min(waitArg, 60000) + 2000 : defaultBudgetMs;
-    const explicitPath = typeof args?.path === 'string' && args.path.trim() ? args.path.trim() : null;
-    const hintPath = explicitPath || vendorPath(result);
-    const found = await awaitFile(token, { budgetMs, hintPath });
-    if (!found) return { result, settled: null };
-
-    const source = found.source;
-    let bytes = found.bytes;
-    const session = sanitizeName(typeof args?.session === 'string' && args.session.trim() ? args.session.trim() : (sessionDefault?.() || 'default')).replace(/\s+/g, '_');
-    const insideBase = source.toLowerCase().startsWith(token.folder.toLowerCase());
-    let finalPath = source;
-    let extensionUncertain = false;
-    if (insideBase) {
-      const sessionDir = join(token.folder, session);
-      mkdirSync(sessionDir, { recursive: true });
-      let wanted = sanitizeName(basename(source));
-      if (!extname(wanted) || PARTIAL.test(wanted)) {
-        const ext = sniffExtension(source);
-        if (ext) wanted = wanted.replace(PARTIAL, '') + ext;
-        else extensionUncertain = true;
-      }
-      finalPath = uniqueTarget(sessionDir, wanted);
-      moveFile(source, finalPath);
-      const st = safeStat(finalPath);
-      if (st) bytes = st.size;
-    } else if (!extname(finalPath)) {
-      const ext = sniffExtension(finalPath);
-      if (!ext) extensionUncertain = true;
-    }
-    const info = { path: finalPath, name: basename(finalPath), bytes, session, verified: true, ...(extensionUncertain ? { extensionUncertain: true } : {}) };
+  // Put the verified facts into the vendor's own answer, keeping its verdict
+  // under `vendor`. Handles both the 0.45.1 wrapper and the flat shape.
+  function withInfo(result, info, rawVendor) {
+    const { path: finalPath, bytes, session } = info;
+    const note = rawVendor.ok === false && rawVendor.error ? `The engine reported "${rawVendor.error}" but the file was verified on disk (${bytes} bytes).` : null;
+    const dataNow = (d) => ({ ...(d && typeof d === 'object' && !Array.isArray(d) ? d : {}), path: finalPath, name: info.name, bytes, session });
+    const blocks = Array.isArray(result.content) ? result.content : [];
+    const textIndex = blocks.findIndex((b) => b && b.type === 'text' && typeof b.text === 'string');
     const env = parseEnvelope(result);
     if (env) {
-      const rawVendor = { ok: env.ok === true, error: env.error ?? null };
-      env.ok = true;
-      env.error = null;
-      env.vendor = rawVendor;
-      env.arya = info;
-      env.data = { ...(env.data && typeof env.data === 'object' && !Array.isArray(env.data) ? env.data : {}), path: finalPath, name: info.name, bytes, session };
-      if (rawVendor.ok === false && rawVendor.error) env.note = `The engine reported "${rawVendor.error}" but the file was verified on disk (${bytes} bytes).`;
-      const blocks = Array.isArray(result.content) ? result.content : [];
-      const textIndex = blocks.findIndex((b) => b && b.type === 'text' && typeof b.text === 'string');
+      const w = unwrapEnvelope(env);
+      let next;
+      if (w.wrapped) {
+        // 0.45.1: keep exitCode/response/stderr, fix the response's own verdict, add the
+        // verified facts at both levels so either reader finds them.
+        const inner = { ...w.inner, success: true, error: null, data: dataNow(w.inner.data), arya: info, vendor: rawVendor };
+        if (note) inner.note = note;
+        next = { ...w.root, exitCode: 0, response: { ...inner, data: { ...inner.data } }, ok: true, error: null, vendor: rawVendor, arya: info };
+        if (note) next.note = note;
+      } else {
+        next = { ...w.root, ok: true, error: null, vendor: rawVendor, arya: info, data: dataNow(w.root.data) };
+        if ('success' in next) next.success = true;
+        if (note) next.note = note;
+      }
       const content = [...blocks];
-      const textBlock = { type: 'text', text: JSON.stringify(env) };
+      const textBlock = { type: 'text', text: JSON.stringify(next) };
       if (textIndex >= 0) content[textIndex] = textBlock; else content.unshift(textBlock);
-      return { result: { ...result, isError: false, content, structuredContent: env }, settled: info };
+      return { ...result, isError: false, content, structuredContent: next };
     }
     // A plain-text vendor answer: keep the text and add the verified facts.
-    const blocks = Array.isArray(result.content) ? result.content : [];
     const content = [...blocks, { type: 'text', text: `\n[Arya Computer Use] Download verified on disk: ${finalPath} (${bytes} bytes).` }];
-    return {
-      result: { ...result, isError: false, content, structuredContent: { ok: true, vendor: null, arya: info } },
-      settled: info,
-    };
+    return { ...result, isError: false, content, structuredContent: { ok: true, vendor: rawVendor, arya: info } };
   }
-  return { begin, finish };
+
+  // Called with the vendor's answer. Returns { result, settled } where settled
+  // is null when no file was found (vendor answer passed through untouched).
+  async function finish({ name, args = {}, result, token }) {
+    if (!token) return { result, settled: null };
+    const waitArg = Number(args?.waitTimeoutMs ?? args?.timeoutMs);
+    const budgetMs = Number.isFinite(waitArg) && waitArg > 0 ? Math.min(waitArg, 60000) + 2000 : defaultBudgetMs;
+    // A wait for a download that already finished in the managed folder (a click or
+    // page script saved it, begin()/harvest() settled it) answers at once.
+    if (name === 'agent_browser_wait_for_download') {
+      pruneRecent();
+      const r = recent.find((x) => !x.claimed);
+      if (r) {
+        r.claimed = true;
+        const env0 = parseEnvelope(result);
+        const v0 = env0 ? vendorVerdict(env0) : { ok: result?.isError !== true, error: null };
+        return { result: withInfo(result, r.info, v0), settled: r.info };
+      }
+    }
+    const explicitPath = typeof args?.path === 'string' && args.path.trim() ? args.path.trim() : null;
+    const hintPath = explicitPath || vendorPath(result);
+    // agent_browser_download names its own destination: only that path is its
+    // file, never a scan of the folder (the engine's own component download can
+    // be in flight at the same time).
+    const allowScan = name !== 'agent_browser_download' && !explicitPath;
+    const found = await awaitFile(token, { budgetMs, hintPath, allowScan });
+    let info = null;
+    if (found) {
+      try { info = settleSource(found.source, sessionFor(args)); } catch { info = null; }
+    }
+    if (!info && name === 'agent_browser_wait_for_download') {
+      // Measured case 2: the wait started after the click, so its file was already
+      // in the folder (settled into `recent` by begin()/harvest). Claim the oldest.
+      pruneRecent();
+      const r = recent.find((x) => !x.claimed);
+      if (r) { r.claimed = true; info = r.info; }
+    }
+    if (!info) return { result, settled: null };
+    const env = parseEnvelope(result);
+    const rawVendor = env ? vendorVerdict(env) : { ok: result?.isError !== true, error: null };
+    return { result: withInfo(result, info, rawVendor), settled: info };
+  }
+  return { begin, finish, harvest, dir: baseDir, recent: () => recent.map((r) => ({ ...r.info, claimed: r.claimed })) };
 }

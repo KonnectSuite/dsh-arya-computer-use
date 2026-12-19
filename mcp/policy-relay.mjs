@@ -35,7 +35,7 @@ import { homedir, platform, arch } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { DEFAULT_SETTINGS, MAX_RELAY_WAIT_MS, readJsonFile } from './settings.mjs';
-import { createDownloadManager, DOWNLOAD_TOOLS, parseEnvelope } from './downloads.mjs';
+import { createDownloadManager, DOWNLOAD_TOOLS, parseEnvelope, sanitizeName, unwrapEnvelope } from './downloads.mjs';
 import { isVaultTool, callVaultTool, vaultToolsFor } from './vault-relay.mjs';
 import { listEntries, vaultFilePath } from './vault.mjs';
 
@@ -485,6 +485,24 @@ export function annotateHeaded(result) {
 //   onFacts  optional (facts) => void after a tools/list response
 //   write    where host-bound lines go (default process.stdout)
 export const MAX_PENDING_CALLS = 1024;
+// 3.0: a finished download that a non-download tool started (click, eval, batch, a
+// page script) is reported on that tool's own result under \`arya\`; the vendor's
+// verdict and fields are untouched. Measured live 2026-12-19: a plain click on a
+// link saves the file into the managed folder with the server's own filename.
+function attachDownloads(result, got) {
+  const env = parseEnvelope(result);
+  if (!env) return result;
+  const arya = got.length === 1 ? got[0] : { ...got[0], downloads: got };
+  const w = unwrapEnvelope(env);
+  const next = w.wrapped ? { ...w.root, response: { ...w.inner, arya }, arya } : { ...w.root, arya };
+  const blocks = Array.isArray(result.content) ? result.content : [];
+  const textIndex = blocks.findIndex((b) => b && b.type === 'text' && typeof b.text === 'string');
+  const content = [...blocks];
+  const textBlock = { type: 'text', text: JSON.stringify(next) };
+  if (textIndex >= 0) content[textIndex] = textBlock; else content.unshift(textBlock);
+  return { ...result, content, structuredContent: next };
+}
+
 export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, restore = null, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null, downloads = null, audit = null, maxWaitMs = MAX_RELAY_WAIT_MS } = {}) {
   const pendingVault = new Map();
   const pendingList = new Set();
@@ -610,6 +628,10 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         if (result !== msg.result || annotated) write(JSON.stringify({ ...msg, result }));
         else write(line);
       };
+      // MCP-level errors (bad arguments and the like) come back at once: there is no
+      // download to wait for (measured: "path must be a string" used to sit behind
+      // the whole download wait).
+      if (msg.error) { write(line); return; }
       // 3.0 downloads: wait for the file on disk before answering, whatever
       // the vendor envelope said (see mcp/downloads.mjs).
       if (call.dl && downloads) {
@@ -617,6 +639,14 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           .then((out) => finishWith(out?.result ?? msg.result, out?.settled ?? null))
           .catch(() => finishWith(msg.result, null));
         return;
+      }
+      // 3.0: any other browser tool can start a download (click, eval, batch, a
+      // page script). Finished files that landed in the managed folder are settled
+      // into <folder>\<session>\<name> at once and reported on this tool's result.
+      if (downloads && call.name !== 'agent_browser_wait_for_download' && msg.result) {
+        let got = [];
+        try { got = downloads.harvest(call.args || {}); } catch { got = []; }
+        if (got.length) { finishWith(attachDownloads(msg.result, got), null); return; }
       }
       finishWith(msg.result, null);
       return;
@@ -667,6 +697,24 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         let on = false;
         try { on = typeof restore === 'function' ? Boolean(restore()) : Boolean(restore); } catch { on = false; }
         if (on) { args = { ...args, restore: true }; msg.params.arguments = args; rewritten = true; }
+      }
+      // 3.0: agent_browser_download needs a destination (vendor schema: path is
+      // required — without it the engine answers "path must be a string"). When the
+      // model leaves it out, or gives a bare name, the plugin names a file inside
+      // its own download folder; the manager then settles it into <session>.
+      if (downloads && name === 'agent_browser_download') {
+        let dirNow = null;
+        try { dirNow = typeof downloads.dir === 'function' ? downloads.dir() : null; } catch { dirNow = null; }
+        if (dirNow) {
+          const rawPath = typeof args?.path === 'string' ? args.path.trim() : '';
+          const absolute = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(rawPath);
+          if (!rawPath || !absolute) {
+            const wanted = rawPath ? sanitizeName(rawPath.replace(/[\\/]+/g, '_')) : 'download';
+            args = { ...args, path: join(dirNow, wanted) };
+            msg.params.arguments = args;
+            rewritten = true;
+          }
+        }
       }
       pendingCalls.set(msg.id, { name, args, at: Date.now(), dl: downloads ? downloads.begin(name, args) : null });
       if (pendingCalls.size > MAX_PENDING_CALLS) pendingCalls.delete(pendingCalls.keys().next().value);

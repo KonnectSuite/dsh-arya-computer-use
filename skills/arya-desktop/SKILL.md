@@ -106,15 +106,28 @@ passed to the engine as `AGENT_BROWSER_DOWNLOAD_PATH`). After the file is
 finished the plugin moves it into `<folder>\<session>\<name>` — the session is
 the lane you passed as `session`, so a saved sign-in's downloads stay with that
 sign-in — never overwrites an existing file (a second copy becomes
-`name (2).ext`) and repairs a missing extension from the file's own bytes.
+`name (2).ext`) and repairs a missing extension from the file's own bytes
+(`statement` with PDF bytes becomes `statement.pdf`).
 
-Two tools do the whole job:
+**The recipe that works on Windows 0.45.1 — click, then wait:**
 
-- **`agent_browser_download`** — click an element that starts a download
-  (give it the selector/ref of the link or button and the `session`).
-- **`agent_browser_wait_for_download`** — wait for a download that a previous
-  click or a page script already started; pass the same `session`, and a long
-  `waitTimeoutMs` when the file is large (up to 300000 ms).
+1. `agent_browser_click` the link or button that starts the download (a click
+   inside `agent_browser_batch`, `agent_browser_eval`, or a page script works
+   too). When the file is already on disk as the click answers, the click
+   result itself carries an `arya` block — saved and filed, nothing more to do.
+2. `agent_browser_wait_for_download` (same `session`; pass `waitTimeoutMs`, up
+   to 300000, for a big file). It answers at once when the file is already
+   there, otherwise waits for it to finish, and names the real path.
+
+**`agent_browser_download`** (`selector` + `path`, `path` required — the
+destination file path; if you leave it out, or give a bare name, the plugin
+names `<Download folder>\download` for you) clicks and saves to `path`. On
+Windows Chrome 158 the engine can answer `"Download was canceled"` and leave
+nothing at `path` — measured 2026-12-19 in the plugin's own lane, for web links
+and for `data:` links alike. When the file does land, the plugin files it and
+returns the same `arya` block. **If the answer has no `arya` block, nothing was
+saved:** switch to the click + `agent_browser_wait_for_download` recipe instead
+of retrying `agent_browser_download`.
 
 Read the answer's `arya` block, not the engine's own envelope:
 
@@ -122,15 +135,20 @@ Read the answer's `arya` block, not the engine's own envelope:
   `arya.name`, `arya.bytes`, `arya.session`, `arya.verified: true`. Use
   `arya.path` with the harness's own file tools (`read`, attachments, data
   tools) from then on.
-- On Windows the engine can answer `"Download was canceled"` even though the
-  file is complete on disk (measured with agent-browser 0.45.1). When the file
-  is on disk the plugin answers `ok: true`, keeps the engine's verdict under
-  `vendor` (`{ok: false, error: "Download was canceled"}`) and adds a `note`.
-  Do not retry because `vendor.error` says canceled: check `arya.path`.
+- The engine's verdict is kept under `vendor` and is not always right. Measured
+  on Windows 0.45.1: `"Download was canceled"` while the file is complete on
+  disk, and `"Download completed but no file is at <path>"` for a wait whose
+  file the plugin had already filed. When the file is on disk the plugin
+  answers `ok: true`, keeps the verdict under `vendor` and adds a `note`. Do
+  not retry because `vendor.error` sounds like a failure: check `arya.path`.
 - `extensionUncertain: true` means the file arrived with no extension and its
   bytes matched no known format; keep the name you got and say so.
 - If no file appeared before the wait ran out, the engine's answer is passed
   through untouched: report that nothing was saved.
+- Each finished download is claimed by one `agent_browser_wait_for_download`
+  (oldest first). The engine's own background component download (a CRX it
+  saves as `downloads.htm` shortly after a fresh profile starts) is never
+  yours and is ignored.
 
 Never hand-roll a download with PowerShell (`curl`, `Invoke-WebRequest`,
 `Start-BitsTransfer`) or launch a browser to fetch a file. The managed tools

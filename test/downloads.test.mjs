@@ -90,7 +90,8 @@ test('3.0 downloads — measured case 1: envelope says "Download was canceled" w
   const finalName = join(dir, 'invoice.pdf');
   writeFileSync(partial, PDF.subarray(0, 8));
   const finished = m.finish({
-    name: 'agent_browser_download', args: {}, token,
+    // the engine's own destination for agent_browser_download (path is a required vendor arg)
+    name: 'agent_browser_download', args: { path: finalName }, token,
     result: envelope({ success: false, data: null, error: 'Download was canceled' }),
   });
   await sleep(60);
@@ -137,14 +138,14 @@ test('3.0 downloads — measured case 3: an extensionless file gets its extensio
   const m = manager(dir);
   const t1 = m.begin('agent_browser_download');
   writeFileSync(join(dir, 'statement'), PDF);
-  const out1 = await m.finish({ name: 'agent_browser_download', args: {}, token: t1, result: envelope({ ok: true, data: null }) });
+  const out1 = await m.finish({ name: 'agent_browser_download', args: { path: join(dir, 'statement') }, token: t1, result: envelope({ ok: true, data: null }) });
   assert.equal(out1.settled.name, 'statement.pdf');
   assert.equal(out1.settled.extensionUncertain, undefined);
   assert.deepEqual(readFileSync(out1.settled.path), PDF);
 
   const t2 = m.begin('agent_browser_download');
   writeFileSync(join(dir, 'blob'), Buffer.from('not a format anyone knows'));
-  const out2 = await m.finish({ name: 'agent_browser_download', args: {}, token: t2, result: envelope({ ok: true, data: null }) });
+  const out2 = await m.finish({ name: 'agent_browser_download', args: { path: join(dir, 'blob') }, token: t2, result: envelope({ ok: true, data: null }) });
   assert.equal(out2.settled.name, 'blob');
   assert.equal(out2.settled.extensionUncertain, true);
   assert.equal(existsSync(out2.settled.path), true);
@@ -154,17 +155,17 @@ test('3.0 downloads: a second file with the same name lands beside the first; th
   const m = manager(dir, { sessionDefault: () => 'login-v-rockwell' });
   const t1 = m.begin('agent_browser_download');
   writeFileSync(join(dir, 'report.pdf'), PDF);
-  const first = await m.finish({ name: 'agent_browser_download', args: {}, token: t1, result: envelope({ ok: true, data: null }) });
+  const first = await m.finish({ name: 'agent_browser_download', args: { path: join(dir, 'report.pdf') }, token: t1, result: envelope({ ok: true, data: null }) });
   assert.equal(first.settled.path, join(dir, 'login-v-rockwell', 'report.pdf'));
 
   const t2 = m.begin('agent_browser_download');
   writeFileSync(join(dir, 'report.pdf'), Buffer.concat([PDF, Buffer.from('%again')]));
-  const second = await m.finish({ name: 'agent_browser_download', args: { session: 'shared lane' }, token: t2, result: envelope({ ok: true, data: null }) });
+  const second = await m.finish({ name: 'agent_browser_download', args: { session: 'shared lane', path: join(dir, 'report.pdf') }, token: t2, result: envelope({ ok: true, data: null }) });
   assert.equal(second.settled.path, join(dir, 'shared_lane', 'report.pdf'), 'an explicit session argument wins and is sanitized');
 
   const t3 = m.begin('agent_browser_download');
   writeFileSync(join(dir, 'report.pdf'), PDF);
-  const third = await m.finish({ name: 'agent_browser_download', args: {}, token: t3, result: envelope({ ok: true, data: null }) });
+  const third = await m.finish({ name: 'agent_browser_download', args: { path: join(dir, 'report.pdf') }, token: t3, result: envelope({ ok: true, data: null }) });
   assert.equal(third.settled.path, join(dir, 'login-v-rockwell', 'report (2).pdf'), 'never overwrites');
   assert.equal(readFileSync(first.settled.path).length, PDF.length);
   assert.equal(readFileSync(third.settled.path).length, PDF.length);
@@ -226,11 +227,12 @@ test('3.0 downloads relay: a browser download answered "Download was canceled" c
     lane: 'browser', child, write: (line) => out.push(JSON.parse(line)), audit: (entry) => audit.push(entry),
     downloads: createDownloadManager({ dir: () => dir, pollMs: 10, stableMs: 25, defaultBudgetMs: 1200 }),
   });
-  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 41, method: 'tools/call', params: { name: 'agent_browser_download', arguments: { session: 'lane-a', selector: '#export' } } }) + '\n');
+  relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 41, method: 'tools/call', params: { name: 'agent_browser_download', arguments: { session: 'lane-a', selector: '#export', path: join(dir, 'export.pdf') } } }) + '\n');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].params.name, 'agent_browser_download');
   // the page starts writing the file after the call was sent, then the engine answers "canceled"
   setTimeout(() => writeFileSync(join(dir, 'export.pdf'), PDF), 30);
+  await Promise.resolve();
   const respond = (req) => ({ jsonrpc: '2.0', id: req.id, result: envelope({ success: false, data: null, error: 'Download was canceled' }) });
   await pump(relay, sent, out, respond, () => out.length > 0);
   const answer = out[0];
