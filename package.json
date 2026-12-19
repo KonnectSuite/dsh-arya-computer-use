@@ -51,7 +51,8 @@
     "docs/preview.png",
     "docs/vault.md",
     "docs/vault",
-    "docs/share-login.md"
+    "docs/share-login.md",
+    "docs/3.0.0.md"
   ],
   "engines": {
     "node": ">=22",
