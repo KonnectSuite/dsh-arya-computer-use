@@ -37,6 +37,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { DEFAULT_SETTINGS, MAX_RELAY_WAIT_MS, readJsonFile } from './settings.mjs';
 import { createDownloadManager, DOWNLOAD_TOOLS, parseEnvelope, sanitizeName, unwrapEnvelope } from './downloads.mjs';
 import { isVaultTool, callVaultTool, vaultToolsFor } from './vault-relay.mjs';
+import { HELP_TOOL_DEFINITION } from './live-hub.mjs';
 import { listEntries, vaultFilePath } from './vault.mjs';
 
 const require = createRequire(import.meta.url);
@@ -598,6 +599,10 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           // vaultToolsFor() reads the vault now, so vault_list's description carries
           // the current "Saved sign-ins: ..." catalogue line (label + whenToUse only).
           for (const tool of vaultToolsFor(vaultOptions.file)) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; }
+          // 3.1: the blocking request-user-help tool. The host answers calls to it
+          // in tools/execute (the engine never sees one); it is listed here so the
+          // model can call it.
+          if (!result.tools.some((entry) => entry?.name === HELP_TOOL_DEFINITION.name)) { result.tools.push(HELP_TOOL_DEFINITION); added++; }
         }
         listingTotal += engineOffered;
         listingKept += result.tools.length - added;

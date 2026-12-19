@@ -1,0 +1,754 @@
+// Arya Computer Use 3.1 — live browser view, user takeover and snapshot hub.
+//
+// One host-side object owns everything the person sees while the browser lane
+// works:
+//   - a server-side WebSocket client on agent-browser's own stream server
+//     (`stream enable` -> ws://127.0.0.1:<port>), keeping the latest JPEG frame
+//     and relaying it to our renderer over a same-origin SSE route;
+//   - the snapshot store (control/live/snaps) and its index;
+//   - the user-takeover lease: while a person holds the browser every
+//     computer-use tool call is refused with COMPUTER_USE_HELD_BY_PERSON;
+//   - the blocking request_user_help prompt broker (one prompt at a time);
+//   - the observers for native approval / ask-question requests (snapshot taken,
+//     shown to the renderer, cleared when decided).
+//
+// Everything user-facing is served under LIVE_PREFIX on the harness's loopback
+// web server (index.js registers the prefix route). No secret, typed value,
+// password or one-time code is ever stored, logged or put in a caption.
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+
+export const LIVE_PREFIX = '/plugins/arya/live';
+export const HELP_TOOL_NAME = 'agent_browser_request_user_help';
+export const HELP_TOOL_WIRE = 'mcp__arya_browser__agent_browser_request_user_help';
+export const HELD_BY_PERSON = 'COMPUTER_USE_HELD_BY_PERSON';
+export const DEFAULT_USER_HOLD_SEC = 300;
+export const DEFAULT_HELP_TIMEOUT_SEC = 180;
+export const MIN_HELP_TIMEOUT_SEC = 30;
+export const MAX_HELP_TIMEOUT_SEC = 240;
+export const MAX_SNAPSHOTS_PER_SESSION = 24;
+export const SNAPSHOT_TTL_MS = 30 * 60 * 1000;
+export const FRAME_FRESH_MS = 1500;
+export const STREAM_MAX_FPS = 10;
+export const STREAM_MAX_WIDTH = 1280;
+export const STREAM_QUALITY = 60;
+export const INPUT_RATE_LIMIT = 120; // events per rolling second
+
+// Tools whose result changes what the page shows: a snapshot is taken after
+// them (settings.snapshotAfterSteps) so the chat shows what just happened.
+export const PAGE_CHANGING_TOOLS = new Set([
+  'open', 'navigate', 'back', 'forward', 'reload', 'click', 'dblclick', 'fill', 'type', 'press',
+  'select', 'check', 'uncheck', 'scroll', 'drag', 'tab_new', 'tab_close', 'tab_switch', 'close',
+  'keyboard_type', 'keyboard_insert_text', 'mouse_move', 'mouse_down', 'mouse_up', 'mouse_wheel', 'hover', 'focus',
+]);
+
+export const HELP_REASONS = ['login', 'mfa', 'captcha', 'permission', 'approval', 'choice', 'other'];
+
+// The tool definition the browser relay appends to its tools/list (once, on
+// the final page). The host answers calls to it itself in tools/execute, so
+// the engine never sees one.
+export const HELP_TOOL_DEFINITION = Object.freeze({
+  name: HELP_TOOL_NAME,
+  title: 'Ask the person for help in the browser',
+  description: 'Ask the person to take over the browser for something only they can do: sign in, enter a one-time code, solve a human check (CAPTCHA), or approve a change. Use this BEFORE giving up, guessing, or asking the person in plain text. The call stays open while they work: the chat shows them the live page, a picture and a Take control button. It returns when they are done (Finished: …), cancel it (Cancelled: …) or nobody answers (Timed out … — that is never a yes). After Finished: call agent_browser_snapshot again to check the result before continuing. In prompt say in one plain sentence what you need or what will change; put nothing secret in prompt or detail (never a password, one-time code or card number — the person types those themselves).',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      reason: { type: 'string', enum: HELP_REASONS, description: 'login = sign-in page, mfa = one-time code or second factor, captcha = human check, permission = a permission/consent prompt, approval = approve a change before it is made, choice = pick between options, other = anything else' },
+      prompt: { type: 'string', description: 'One sentence shown to the person: what to do or what you are asking them' },
+      detail: { type: 'string', description: 'Optional extra context for the person (one or two sentences). Never a password, code or card number' },
+      timeoutSeconds: { type: 'number', description: 'How long to wait for the person, 30–240 seconds (default 180)' },
+    },
+    required: ['reason', 'prompt'],
+  },
+});
+
+/* ------------------------------------------------------------- pure helpers */
+
+const oneLine = (value, max) => String(value ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, max);
+
+// Captions and URLs never carry a query string, a fragment, or a credential.
+export function scrubCaption(text) {
+  let out = String(text ?? '');
+  out = out.replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#][^\s]*/gi, '$1');
+  out = out.replace(/(?:password|passwd|pwd|passcode|secret|token|api[_-]?key|otp|cvv|card)\s*[=:]\s*\S+/gi, '[redacted]');
+  out = out.replace(/\b\d{13,19}\b/g, '[redacted]');
+  return oneLine(out, 160);
+}
+
+// Argument names whose values must never appear in a summary.
+export function isSecretKey(key = '') {
+  return /pass(word|wd|code)?|passcode|secret|token|otp|one[-_ ]?time|verification|cvv|cvc|pin\b|ssn|api[-_ ]?key|card/i.test(String(key));
+}
+
+export function redactArgs(args = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(args && typeof args === 'object' ? args : {})) {
+    if (isSecretKey(key)) { out[key] = '[redacted]'; continue; }
+    out[key] = typeof value === 'string' ? scrubCaption(value) : value;
+  }
+  return out;
+}
+
+export function normalizeReason(value) {
+  const reason = String(value ?? '').toLowerCase();
+  return HELP_REASONS.includes(reason) ? reason : 'other';
+}
+
+export function clampNumber(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+// Validate one renderer input message before it is forwarded to the engine.
+// Returns {event} or {error}.
+export function validateInputEvent(evt, bounds = {}) {
+  if (!evt || typeof evt !== 'object') return { error: 'not_an_object' };
+  const maxX = Number.isFinite(bounds.w) && bounds.w > 0 ? bounds.w : 10000;
+  const maxY = Number.isFinite(bounds.h) && bounds.h > 0 ? bounds.h : 10000;
+  const coord = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
+  const type = evt.type;
+  if (type === 'input_mouse') {
+    const eventType = evt.eventType;
+    if (!['mouseMoved', 'mousePressed', 'mouseReleased', 'mouseWheel'].includes(eventType)) return { error: 'bad_mouse_event' };
+    if (eventType === 'mouseWheel') {
+      const dx = Number(evt.deltaX ?? 0), dy = Number(evt.deltaY ?? 0);
+      if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) > 5000 || Math.abs(dy) > 5000) return { error: 'bad_wheel_delta' };
+      return { event: { type: 'input_mouse', eventType, x: Math.max(0, Math.min(maxX, Number(evt.x) || 0)), y: Math.max(0, Math.min(maxY, Number(evt.y) || 0)), deltaX: dx, deltaY: dy } };
+    }
+    if (!coord(evt.x, maxX) || !coord(evt.y, maxY)) return { error: 'bad_coordinates' };
+    const out = { type: 'input_mouse', eventType, x: Math.round(evt.x * 100) / 100, y: Math.round(evt.y * 100) / 100 };
+    if (eventType === 'mousePressed' || eventType === 'mouseReleased') {
+      out.button = ['left', 'middle', 'right'].includes(evt.button) ? evt.button : 'left';
+      out.clickCount = clampNumber(evt.clickCount, 1, 3, 1);
+    }
+    return { event: out };
+  }
+  if (type === 'input_keyboard') {
+    if (!['keyDown', 'keyUp'].includes(evt.eventType)) return { error: 'bad_keyboard_event' };
+    if (typeof evt.key !== 'string' || !evt.key || evt.key.length > 32) return { error: 'bad_key' };
+    const out = { type: 'input_keyboard', eventType: evt.eventType, key: evt.key };
+    if (typeof evt.text === 'string' && evt.text.length <= 8) out.text = evt.text;
+    if (Number.isInteger(evt.modifiers) && evt.modifiers >= 0 && evt.modifiers < 16) out.modifiers = evt.modifiers;
+    return { event: out };
+  }
+  return { error: 'unsupported_event_type' };
+}
+
+export function holdMessage(sessionId, lease) {
+  if (!lease) return null;
+  if (lease.sessionId === sessionId) {
+    return `${HELD_BY_PERSON}: the person has taken control of the browser. Do not call computer-use tools and do not retry in this turn. Wait for their next message; they are looking at the page in the chat.`;
+  }
+  return `${HELD_BY_PERSON}: another conversation is listening — the person is in control of the browser right now. Wait for that request to finish.`;
+}
+
+/* ---------------------------------------------------------------- the hub */
+
+export function createLiveHub(options = {}) {
+  const now = options.now ?? (() => Date.now());
+  const controlDir = options.controlDir;
+  const liveDir = join(controlDir, 'live');
+  const snapsDir = join(liveDir, 'snaps');
+  const getSettings = options.getSettings ?? (() => ({}));
+  const cli = options.cli ?? (() => ({ ok: false, json: null }));
+  const log = options.log ?? ((message) => { try { void message; } catch { /* noop */ } });
+  const version = options.version ?? '';
+  const panelFile = options.panelFile ?? resolve(new URL('./live-panel.html', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+
+  const state = {
+    frame: null,                 // {seq, data, meta, at}
+    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null },
+    lease: null,                 // {sessionId, token, since, lastSeen, expiresAt}
+    prompt: null,                // {id, sessionId, kind, reason, title, detail, snapId, createdAt, expiresAt, resolve, controlled}
+    approval: null,              // {sessionId, callId, toolName, at, snapId}
+    question: null,              // {sessionId, callId, at, snapId}
+    snapshots: new Map(),        // id -> record
+    viewers: new Set(),          // {res, sessionId}
+    lastSnapshot: null,
+    inputTimes: [],
+    callSnaps: new Map(),        // callId -> snapId
+  };
+
+  function ensureDirs() {
+    try { mkdirSync(snapsDir, { recursive: true }); } catch { /* exists / racy */ }
+  }
+  function audit(entry) {
+    try {
+      ensureDirs();
+      appendFileSync(join(liveDir, 'audit.ndjson'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+    } catch { /* audit is best effort */ }
+  }
+  ensureDirs();
+
+  /* ---------------------------------------------------------- snapshots */
+
+  function publicSnap(rec) {
+    if (!rec) return null;
+    return { id: rec.id, kind: rec.kind, caption: rec.caption ?? '', mime: rec.mime, w: rec.w ?? null, h: rec.h ?? null, takenAt: rec.takenAt, source: rec.source, callId: rec.callId ?? null, url: `${LIVE_PREFIX}/snap/${rec.id}` };
+  }
+
+  function persistIndex() {
+    try {
+      ensureDirs();
+      const list = [...state.snapshots.values()].map((rec) => publicSnap(rec));
+      writeFileSync(join(liveDir, 'index.json'), JSON.stringify({ updatedAt: now(), snapshots: list }, null, 1));
+    } catch { /* best effort */ }
+  }
+
+  function prune() {
+    const cutoff = now() - SNAPSHOT_TTL_MS;
+    for (const rec of [...state.snapshots.values()]) {
+      if (rec.takenAt < cutoff) {
+        try { unlinkSync(rec.file); } catch { /* gone */ }
+        state.snapshots.delete(rec.id);
+      }
+    }
+    // Per-session ring buffer: newest MAX survive.
+    const bySession = new Map();
+    for (const rec of state.snapshots.values()) {
+      const key = rec.sessionId ?? '';
+      if (!bySession.has(key)) bySession.set(key, []);
+      bySession.get(key).push(rec);
+    }
+    for (const list of bySession.values()) {
+      list.sort((a, b) => a.takenAt - b.takenAt);
+      while (list.length > MAX_SNAPSHOTS_PER_SESSION) {
+        const old = list.shift();
+        try { unlinkSync(old.file); } catch { /* gone */ }
+        state.snapshots.delete(old.id);
+      }
+    }
+  }
+
+  function remember(rec) {
+    state.snapshots.set(rec.id, rec);
+    state.lastSnapshot = rec;
+    if (rec.callId) state.callSnaps.set(rec.callId, rec.id);
+    prune();
+    persistIndex();
+    broadcast('snapshot', publicSnap(rec));
+    return rec;
+  }
+
+  // Take one snapshot now. Uses the live frame when it is fresh (free), else
+  // the CLI screenshot path. Returns null when capture is off or failed.
+  function captureSnapshot(kind = 'manual', extra = {}) {
+    const s = getSettings() || {};
+    if (s.snapshotsEnabled === false || s.pixelTools === false) return null;
+    try {
+      ensureDirs();
+      const sessionId = extra.sessionId ?? state.lease?.sessionId ?? null;
+      const frame = state.frame;
+      const id = randomBytes(12).toString('hex');
+      if (frame && now() - frame.at < FRAME_FRESH_MS) {
+        const file = join(snapsDir, `${id}.jpg`);
+        writeFileSync(file, Buffer.from(frame.data, 'base64'));
+        return remember({ id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/jpeg', w: frame.meta?.deviceWidth ?? null, h: frame.meta?.deviceHeight ?? null, takenAt: frame.at, source: 'frame' });
+      }
+      const file = join(snapsDir, `${id}.png`);
+      const r = cli(['screenshot', file, '--json'], 8000);
+      if (!r?.ok || !existsSync(file) || statSync(file).size < 100) { try { unlinkSync(file); } catch { /* none */ } return null; }
+      return remember({ id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/png', w: null, h: null, takenAt: now(), source: 'cli' });
+    } catch (error) { log('snapshot failed: ' + (error?.message ?? error)); return null; }
+  }
+
+  function getSnapshot(id) {
+    const rec = state.snapshots.get(String(id ?? ''));
+    return rec && existsSync(rec.file) ? rec : null;
+  }
+
+  /* -------------------------------------------------------------- stream */
+
+  function frameEvent() {
+    const f = state.frame;
+    if (!f) return null;
+    return { seq: f.seq, data: f.data, w: f.meta?.deviceWidth ?? null, h: f.meta?.deviceHeight ?? null, ts: f.meta?.timestamp ?? f.at, at: f.at };
+  }
+
+  function streamPublic() {
+    const s = getSettings() || {};
+    const st = state.stream;
+    return {
+      enabled: s.liveViewEnabled !== false,
+      supported: typeof globalThis.WebSocket === 'function',
+      wanted: st.wanted, enabledNow: st.enabled, connected: st.connected, screencasting: st.screencasting,
+      port: st.port, url: scrubCaption(st.url), title: oneLine(st.title, 120), viewport: st.viewport,
+      frameAt: state.frame?.at ?? null, seq: state.frame?.seq ?? null, lastError: st.lastError,
+      maxFps: STREAM_MAX_FPS,
+    };
+  }
+
+  function connectWs(port) {
+    const WS = globalThis.WebSocket;
+    if (typeof WS !== 'function') { state.stream.lastError = 'no_websocket'; return; }
+    let ws;
+    try { ws = new WS(`ws://127.0.0.1:${port}/?pacing=ack&maxFps=${STREAM_MAX_FPS}`); } catch (error) { state.stream.lastError = 'ws_open_failed'; scheduleRetry(); return; }
+    state.stream.ws = ws;
+    ws.onopen = () => {
+      state.stream.connected = true; state.stream.lastError = null; state.stream.retry = 0;
+      try { ws.send(JSON.stringify({ type: 'config', maxFps: STREAM_MAX_FPS, pacing: 'ack' })); } catch { /* closed */ }
+      broadcast('status', streamPublic());
+    };
+    ws.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
+      if (msg.type === 'frame' && typeof msg.data === 'string') {
+        state.frame = { seq: msg.seq, data: msg.data, meta: msg.metadata ?? {}, at: now() };
+        try { ws.send(JSON.stringify({ type: 'ack', seq: msg.seq })); } catch { /* closed */ }
+        const payload = frameEvent();
+        for (const viewer of state.viewers) sendEvent(viewer, 'frame', payload);
+        return;
+      }
+      if (msg.type === 'status') {
+        state.stream.screencasting = Boolean(msg.screencasting);
+        state.stream.viewport = Number.isFinite(msg.viewportWidth) ? { w: msg.viewportWidth, h: msg.viewportHeight } : null;
+        if (msg.engine) state.stream.engine = msg.engine;
+        broadcast('status', streamPublic());
+        return;
+      }
+      if (msg.type === 'url') { state.stream.url = String(msg.url ?? ''); broadcast('status', streamPublic()); return; }
+      if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
+        const active = msg.tabs.find((tab) => tab?.active) ?? msg.tabs[0];
+        if (active) { state.stream.title = String(active.title ?? ''); state.stream.url = String(active.url ?? state.stream.url ?? ''); }
+        broadcast('status', streamPublic());
+      }
+    };
+    ws.onclose = () => {
+      if (state.stream.ws === ws) state.stream.ws = null;
+      state.stream.connected = false; state.stream.screencasting = false;
+      broadcast('status', streamPublic());
+      if (state.stream.wanted) scheduleRetry();
+    };
+    ws.onerror = () => { state.stream.lastError = 'ws_error'; };
+  }
+
+  function scheduleRetry() {
+    if (state.stream.timer || !state.stream.wanted) return;
+    const delay = Math.min(8000, 800 * Math.pow(2, Math.min(4, state.stream.retry)));
+    state.stream.retry += 1;
+    state.stream.timer = setTimeout(() => { state.stream.timer = null; if (state.stream.wanted) startStream(); }, delay);
+    state.stream.timer.unref?.();
+  }
+
+  function startStream() {
+    const s = getSettings() || {};
+    if (s.liveViewEnabled === false) { state.stream.lastError = 'live_view_off'; return false; }
+    if (typeof globalThis.WebSocket !== 'function') { state.stream.lastError = 'no_websocket'; return false; }
+    state.stream.wanted = true;
+    let r = null;
+    try { r = cli(['stream', 'enable', '--json'], 8000); } catch (error) { state.stream.lastError = 'cli_failed'; }
+    const port = Number(r?.json?.data?.port ?? r?.json?.port ?? 0);
+    if (r?.ok && port > 0) {
+      state.stream.enabled = true; state.stream.port = port; state.stream.lastError = null;
+      if (!state.stream.ws || state.stream.ws.readyState > 1) connectWs(port);
+      return true;
+    }
+    state.stream.lastError = r?.ok === false ? 'stream_enable_failed' : 'stream_enable_failed';
+    scheduleRetry();
+    return false;
+  }
+
+  // Called when the browser lane runs a tool: with live view on, this is what
+  // starts the stream so frames and free snapshots exist by the time the
+  // person looks. With live view off, snapshots still come from the CLI.
+  function noteBrowserStep(exec) {
+    const s = getSettings() || {};
+    state.lastActivityAt = now();
+    if (s.liveViewEnabled !== false && s.snapshotsEnabled !== false && s.pixelTools !== false) {
+      if (!state.stream.wanted) startStream();
+    }
+  }
+
+  function afterBrowserStep(exec, result) {
+    const s = getSettings() || {};
+    if (s.snapshotsEnabled === false || s.pixelTools === false) return;
+    const short = String(exec?.name ?? '').replace(/^mcp__arya_browser__agent_browser_/, '');
+    const callId = callIdOf(exec);
+    const isError = result?.isError === true;
+    if (!isError && s.snapshotAfterSteps !== false && PAGE_CHANGING_TOOLS.has(short)) {
+      if (!state.stream.wanted && s.liveViewEnabled !== false) startStream();
+      const rec = captureSnapshot('step', { sessionId: sessionIdOf(exec), callId, caption: state.stream.title });
+      if (rec && callId) { /* remembered via callId */ }
+    }
+  }
+
+  function stopStream() {
+    const hadStream = Boolean(state.stream.enabled || state.stream.ws);
+    state.stream.wanted = false;
+    if (state.stream.timer) { clearTimeout(state.stream.timer); state.stream.timer = null; }
+    try { state.stream.ws?.close(); } catch { /* closed */ }
+    state.stream.ws = null; state.stream.connected = false; state.stream.screencasting = false; state.stream.enabled = false; state.stream.port = null;
+    try { if (hadStream) cli(['stream', 'disable', '--json'], 4000); } catch { /* best effort */ }
+  }
+
+  /* ---------------------------------------------------------------- lease */
+
+  function leaseActive() {
+    const lease = state.lease;
+    if (!lease) return null;
+    if (now() >= lease.expiresAt) {
+      state.lease = null;
+      audit({ type: 'lease.expire', sessionId: lease.sessionId });
+      broadcast('lease', leasePublic());
+      return null;
+    }
+    return lease;
+  }
+
+  function leasePublic() {
+    const lease = leaseActive();
+    return lease ? { mode: 'user', sessionId: lease.sessionId, since: lease.since, expiresAt: lease.expiresAt } : { mode: 'view' };
+  }
+
+  function holdTtl() {
+    const s = getSettings() || {};
+    return clampNumber(s.userHoldTimeoutSec, 15, 1800, DEFAULT_USER_HOLD_SEC) * 1000;
+  }
+
+  function takeControl(sessionId) {
+    const current = leaseActive();
+    if (current && current.sessionId !== sessionId) return { ok: false, error: 'other_session_in_control', lease: leasePublic() };
+    const ttl = holdTtl();
+    const lease = current ?? { sessionId: sessionId ?? null, token: randomBytes(16).toString('hex'), since: now() };
+    lease.lastSeen = now();
+    lease.expiresAt = Math.min(now() + ttl, lease.since + 15 * 60 * 1000);
+    state.lease = lease;
+    if (state.prompt && (state.prompt.sessionId === sessionId || sessionId == null)) { state.prompt.controlled = true; state.prompt.controlSince ??= now(); }
+    audit({ type: current ? 'lease.refresh' : 'lease.take', sessionId: lease.sessionId, expiresAt: lease.expiresAt });
+    broadcast('lease', leasePublic());
+    return { ok: true, lease: { ...leasePublic(), token: lease.token } };
+  }
+
+  function releaseLease(sessionId, token) {
+    const lease = leaseActive();
+    if (!lease) return { ok: true, lease: leasePublic() };
+    if (sessionId != null && lease.sessionId !== sessionId) return { ok: false, error: 'not_yours', lease: leasePublic() };
+    if (token !== undefined && token !== null && token !== '' && token !== lease.token) return { ok: false, error: 'bad_token', lease: leasePublic() };
+    state.lease = null;
+    audit({ type: 'lease.release', sessionId: lease.sessionId });
+    broadcast('lease', leasePublic());
+    return { ok: true, lease: leasePublic() };
+  }
+
+  // The tools/execute gate: a refusal text while a person holds the browser.
+  function holdRefusal(sessionId) {
+    return holdMessage(sessionId, leaseActive());
+  }
+
+  function pruneInputRate() {
+    const cutoff = now() - 1000;
+    while (state.inputTimes.length && state.inputTimes[0] < cutoff) state.inputTimes.shift();
+  }
+
+  function forwardInput(sessionId, token, evt) {
+    const lease = leaseActive();
+    if (!lease) return { ok: false, error: 'not_in_control' };
+    if (sessionId != null && lease.sessionId !== sessionId) return { ok: false, error: 'not_yours' };
+    if (!token || token !== lease.token) return { ok: false, error: 'bad_token' };
+    const ws = state.stream.ws;
+    if (!ws || ws.readyState !== 1) return { ok: false, error: 'stream_not_connected' };
+    pruneInputRate();
+    if (state.inputTimes.length >= INPUT_RATE_LIMIT) return { ok: false, error: 'rate_limited' };
+    const bounds = { w: state.stream.viewport?.w ?? state.frame?.meta?.deviceWidth, h: state.stream.viewport?.h ?? state.frame?.meta?.deviceHeight };
+    const validated = validateInputEvent(evt, bounds);
+    if (validated.error) return { ok: false, error: validated.error };
+    try { ws.send(JSON.stringify(validated.event)); } catch { return { ok: false, error: 'send_failed' }; }
+    state.inputTimes.push(now());
+    lease.lastSeen = now();
+    lease.expiresAt = Math.min(now() + holdTtl(), lease.since + 15 * 60 * 1000);
+    lease.inputs = (lease.inputs ?? 0) + 1;
+    return { ok: true };
+  }
+
+  /* -------------------------------------------------------------- prompts */
+
+  function promptPublic() {
+    const p = state.prompt;
+    if (!p) return null;
+    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? `${LIVE_PREFIX}/snap/${p.snapId}` : null };
+  }
+
+  function raiseHelp({ sessionId = null, reason, title, detail, timeoutSeconds } = {}) {
+    if (state.prompt) {
+      return Promise.resolve({ answer: 'cancel', note: 'Another request is already waiting for the user.' });
+    }
+    const s = getSettings() || {};
+    const seconds = clampNumber(timeoutSeconds ?? s.helpTimeoutSec, MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, DEFAULT_HELP_TIMEOUT_SEC);
+    const rec = {
+      id: 'h' + randomBytes(8).toString('hex'), kind: 'request_user_help', sessionId,
+      reason: normalizeReason(reason), title: oneLine(title, 200) || 'The agent needs your help',
+      detail: oneLine(detail, 500), createdAt: now(), expiresAt: now() + seconds * 1000,
+      snapId: null, controlled: false, controlSince: null,
+    };
+    return new Promise((resolvePromise) => {
+      let settled = false;
+      rec.resolve = (answer, note) => {
+        if (settled) return; settled = true;
+        clearTimeout(timer);
+        if (state.prompt === rec) state.prompt = null;
+        const controlledMs = rec.controlSince ? Math.max(0, now() - rec.controlSince) : 0;
+        // A prompt that ends while the person still holds the browser hands it back.
+        if (state.lease && state.lease.sessionId === rec.sessionId) releaseLease(null, undefined);
+        audit({ type: 'prompt.resolve', id: rec.id, sessionId, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs });
+        broadcast('prompt', { id: rec.id, cleared: true });
+        resolvePromise({ answer, note: note ?? '', controlledMs });
+      };
+      state.prompt = rec;
+      audit({ type: 'prompt.raise', id: rec.id, sessionId, reason: rec.reason, title: rec.title });
+      broadcast('prompt', promptPublic());
+      // Snapshot for the card: from the live frame when fresh, else the CLI.
+      Promise.resolve().then(() => {
+        if (state.prompt !== rec) return;
+        const snap = captureSnapshot('request_user_help', { sessionId, caption: rec.title });
+        if (snap && state.prompt === rec) { rec.snapId = snap.id; broadcast('prompt', promptPublic()); }
+      }).catch(() => {});
+      const timer = setTimeout(() => rec.resolve('timeout'), seconds * 1000);
+      timer.unref?.();
+    });
+  }
+
+  function answerPrompt(id, answer, note) {
+    const p = state.prompt;
+    if (!p || p.id !== String(id ?? '')) return { ok: false, error: 'no_such_prompt' };
+    // Only a person's answer ends a prompt. Timeout is a separate path and is
+    // never an approval; an unknown answer changes nothing.
+    if (answer !== 'done' && answer !== 'cancel') return { ok: false, error: 'bad_answer' };
+    const cleanNote = typeof note === 'string' ? oneLine(note, 300) : '';
+    p.resolve(answer, cleanNote);
+    return { ok: true, answer };
+  }
+
+  async function handleHelpCall(exec) {
+    const args = parseArgs(exec?.arguments);
+    if (getSettings().liveViewEnabled !== false && state.stream.wanted === false) startStream();
+    const title = oneLine(args.prompt ?? args.title ?? 'The agent needs your help', 200);
+    const detail = oneLine(args.detail ?? '', 500);
+    const res = await raiseHelp({ sessionId: sessionIdOf(exec), reason: args.reason, title, detail, timeoutSeconds: args.timeoutSeconds });
+    let text;
+    if (res.answer === 'done') {
+      const mins = res.controlledMs ? ` The person had control for about ${Math.max(1, Math.round(res.controlledMs / 60000))} min.` : '';
+      text = `Finished: the person completed "${title}"${res.note ? ' — their note: ' + res.note : ''}.${mins} Take a fresh snapshot with agent_browser_snapshot before your next action, then verify the result.`;
+    } else if (res.answer === 'cancel') {
+      text = `Cancelled: the person declined or closed the request "${title}". Do not repeat it; ask again only if still needed.`;
+    } else {
+      text = `Timed out waiting for the person ("${title}"). Nobody answered and nothing was approved — do not treat silence as a yes. Ask again only if still needed.`;
+    }
+    return { content: [{ type: 'text', text }], isError: false };
+  }
+
+  /* ------------------------------------------- approval / question watchers */
+
+  function reqInfo(request) {
+    if (!request || typeof request !== 'object') return {};
+    const sessionId = request.session?.id ?? request.sessionId ?? request.agent?.session?.id ?? null;
+    const callId = request.callId ?? request.call?.id ?? request.toolCallId ?? null;
+    const toolName = request.toolName ?? request.tool?.name ?? request.name ?? '';
+    return { sessionId, callId, toolName };
+  }
+
+  function noteApproval(request, active) {
+    if (!active) { state.approval = null; broadcast('approval', null); return; }
+    const info = reqInfo(request);
+    const reason = oneLine(request?.displayReason ?? request?.reason ?? '', 200);
+    state.approval = { ...info, reason, at: now(), snapId: null };
+    audit({ type: 'approval.seen', sessionId: info.sessionId, callId: info.callId, toolName: info.toolName });
+    broadcast('approval', approvalPublic());
+    Promise.resolve().then(() => {
+      const snap = captureSnapshot('approval', { sessionId: info.sessionId, callId: info.callId, caption: state.stream.title });
+      if (snap && state.approval && state.approval.callId === info.callId) { state.approval.snapId = snap.id; broadcast('approval', approvalPublic()); }
+    }).catch(() => {});
+  }
+
+  function approvalPublic() {
+    const a = state.approval;
+    if (!a) return null;
+    return { ...a, snapUrl: a.snapId ? `${LIVE_PREFIX}/snap/${a.snapId}` : null };
+  }
+
+  function noteQuestion(request, active) {
+    if (!active) { state.question = null; broadcast('question', null); return; }
+    const info = reqInfo(request);
+    state.question = { sessionId: info.sessionId, callId: info.callId, at: now(), snapId: null };
+    broadcast('question', state.question);
+    Promise.resolve().then(() => {
+      const snap = captureSnapshot('ask_user_question', { sessionId: info.sessionId, callId: info.callId, caption: state.stream.title });
+      if (snap && state.question && state.question.callId === info.callId) { state.question.snapId = snap.id; broadcast('question', state.question); }
+    }).catch(() => {});
+  }
+
+  /* ------------------------------------------------------------- viewers */
+
+  function sendEvent(viewer, event, data) {
+    try { viewer.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch { /* gone */ }
+  }
+  function broadcast(event, data) {
+    for (const viewer of [...state.viewers]) sendEvent(viewer, event, data);
+  }
+
+  function publicState(sessionId = null) {
+    const s = getSettings() || {};
+    return {
+      ok: true, at: now(), version, sessionId,
+      lease: leasePublic(),
+      live: streamPublic(),
+      snapshot: publicSnap(state.lastSnapshot),
+      prompt: promptPublic(),
+      approval: approvalPublic(),
+      question: state.question,
+      snapshots: [...state.snapshots.values()].slice(-6).reverse().map(publicSnap),
+      capabilities: { snapshots: s.snapshotsEnabled !== false && s.pixelTools !== false, liveView: s.liveViewEnabled !== false, screenshots: s.pixelTools !== false, desktopTakeover: false, holdTimeoutSec: Math.round(holdTtl() / 1000), helpTimeoutSec: clampNumber(s.helpTimeoutSec, MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, DEFAULT_HELP_TIMEOUT_SEC) },
+    };
+  }
+
+  /* ------------------------------------------------------------- routing */
+
+  function json(res, code, body) {
+    try {
+      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(JSON.stringify(body));
+    } catch { /* gone */ }
+  }
+
+  function readBody(req, limit = 65536) {
+    return new Promise((resolvePromise, reject) => {
+      let size = 0; const chunks = [];
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > limit) { reject(new Error('too_large')); try { req.destroy(); } catch { /* gone */ } return; }
+        chunks.push(chunk);
+      });
+      req.on('end', () => { try { resolvePromise(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (error) { reject(error); } });
+      req.on('error', reject);
+    });
+  }
+
+  function serveFile(res, rec) {
+    try {
+      const bytes = readFileSync(rec.file);
+      res.writeHead(200, { 'Content-Type': rec.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Length': bytes.length });
+      res.end(bytes);
+    } catch { json(res, 404, { ok: false, error: 'snap_gone' }); }
+  }
+
+  function handleRequest(req, res) {
+    let url;
+    try { url = new URL(String(req?.url ?? '/'), 'http://127.0.0.1'); } catch { return json(res, 400, { ok: false, error: 'bad_url' }); }
+    const pathname = url.pathname;
+    if (!pathname.startsWith(LIVE_PREFIX)) return json(res, 404, { ok: false, error: 'not_live' });
+    const sub = pathname.slice(LIVE_PREFIX.length) || '/';
+    const method = String(req.method ?? 'GET').toUpperCase();
+    const sessionId = url.searchParams.get('session') || null;
+
+    if (method === 'GET' && sub === '/state') {
+      if (getSettings().liveViewEnabled !== false && state.viewers.size === 0) { /* state polls do not start the stream */ }
+      return json(res, 200, publicState(sessionId));
+    }
+    if (method === 'GET' && sub === '/panel') {
+      try {
+        const html = readFileSync(panelFile, 'utf8');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(html);
+      } catch { return json(res, 500, { ok: false, error: 'panel_missing' }); }
+    }
+    if (method === 'GET' && sub === '/stream') {
+      const s = getSettings() || {};
+      try {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+        res.write('retry: 1500\n\n');
+      } catch { return; }
+      const viewer = { res, sessionId };
+      state.viewers.add(viewer);
+      sendEvent(viewer, 'hello', publicState(sessionId));
+      if (state.frame) sendEvent(viewer, 'frame', frameEvent());
+      const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* gone */ } }, 15000);
+      ping.unref?.();
+      const cleanup = () => { clearInterval(ping); state.viewers.delete(viewer); };
+      req.on('close', cleanup); res.on('close', cleanup); res.on('error', cleanup);
+      if (s.liveViewEnabled !== false && s.snapshotsEnabled !== false && s.pixelTools !== false) { if (!state.stream.wanted) startStream(); }
+      return;
+    }
+    if (method === 'GET' && sub === '/frame') {
+      const f = state.frame;
+      if (!f) { try { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); } catch { return; } }
+      try {
+        const bytes = Buffer.from(f.data, 'base64');
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Aria-Seq': String(f.seq ?? '') });
+        return res.end(bytes);
+      } catch { return; }
+    }
+    if (method === 'GET' && sub.startsWith('/snap/')) {
+      const rec = getSnapshot(sub.slice('/snap/'.length));
+      if (!rec) return json(res, 404, { ok: false, error: 'no_such_snapshot' });
+      return serveFile(res, rec);
+    }
+    if (method === 'GET' && sub === '/snaps') {
+      return json(res, 200, { ok: true, snapshots: [...state.snapshots.values()].filter((rec) => !sessionId || rec.sessionId === sessionId).slice(-24).reverse().map(publicSnap) });
+    }
+    if (method !== 'POST') return json(res, 405, { ok: false, error: 'method_not_allowed' });
+
+    return readBody(req).then((body) => {
+      const sess = body?.session ?? sessionId ?? null;
+      if (sub === '/control') {
+        if (body?.action === 'take') return json(res, 200, takeControl(sess));
+        if (body?.action === 'release') return json(res, 200, releaseLease(sess, body?.token));
+        if (body?.action === 'heartbeat') {
+          const lease = leaseActive();
+          if (!lease || lease.sessionId !== sess) return json(res, 200, { ok: false, error: 'not_in_control', lease: leasePublic() });
+          lease.lastSeen = now(); lease.expiresAt = Math.min(now() + holdTtl(), lease.since + 15 * 60 * 1000);
+          return json(res, 200, { ok: true, lease: leasePublic() });
+        }
+        return json(res, 400, { ok: false, error: 'bad_action' });
+      }
+      if (sub === '/input') return json(res, 200, forwardInput(sess, body?.token, body?.event ?? body?.message));
+      if (sub === '/prompt-answer') return json(res, 200, answerPrompt(body?.id, body?.answer, body?.note));
+      if (sub === '/snapshot') {
+        const rec = captureSnapshot('manual', { sessionId: sess, caption: body?.caption ?? '' });
+        return json(res, rec ? 200 : 409, rec ? { ok: true, snapshot: publicSnap(rec) } : { ok: false, error: getSettings().snapshotsEnabled === false || getSettings().pixelTools === false ? 'screenshots_off' : 'capture_failed' });
+      }
+      return json(res, 404, { ok: false, error: 'not_found' });
+    }).catch((error) => json(res, 400, { ok: false, error: String(error?.message ?? error) }));
+  }
+
+  function close() {
+    for (const viewer of [...state.viewers]) { try { viewer.res.end(); } catch { /* gone */ } }
+    state.viewers.clear();
+    if (state.prompt) state.prompt.resolve('cancel', 'The plugin stopped.');
+    if (state.stream.wanted) stopStream();
+  }
+
+  return {
+    state,
+    handleRequest, handler: handleRequest,
+    startStream, stopStream, noteBrowserStep, afterBrowserStep,
+    captureSnapshot, getSnapshot,
+    takeControl, releaseLease, leaseActive, leasePublic, holdRefusal, forwardInput,
+    raiseHelp, answerPrompt, handleHelpCall,
+    noteApproval, noteQuestion,
+    publicState,
+    close,
+    audit,
+    dirs: { liveDir, snapsDir },
+    _test: { setFrame(frame) { state.frame = frame; }, setLease(lease) { state.lease = lease; }, setWs(ws) { state.stream.ws = ws; state.stream.connected = Boolean(ws); state.stream.viewport = state.stream.viewport ?? { w: 1280, h: 720 }; } },
+  };
+}
+
+/* ------------------------------------------------------------- utilities */
+
+export function parseArgs(value) {
+  if (typeof value === 'string') { try { const p = JSON.parse(value); return p && typeof p === 'object' ? p : {}; } catch { return {}; } }
+  return value && typeof value === 'object' ? value : {};
+}
+
+export function sessionIdOf(exec) {
+  return exec?.agent?.session?.id ?? exec?.session?.id ?? exec?.sessionId ?? exec?.agent?.sessionId ?? null;
+}
+
+export function callIdOf(exec) {
+  return exec?.callId ?? exec?.call?.id ?? exec?.toolCallId ?? null;
+}
+
+export { readdirSync as _readdirSync };

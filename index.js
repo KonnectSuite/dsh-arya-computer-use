@@ -34,6 +34,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_SETTINGS, DEFAULT_BROWSER_TOOLS, MAX_BROWSER_DEFAULT_TIMEOUT_MS, normalizeSettings, STOP_SHORTCUT_PATTERN, repairStaleSettings, readJsonFile, laneSettingsChanged, defaultDownloadPath } from './mcp/settings.mjs';
 import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
+import { isBrowserTool as isComputerUseBrowserTool } from './mcp/activity.mjs';
+import { createLiveHub, LIVE_PREFIX, HELP_TOOL_WIRE } from './mcp/live-hub.mjs';
+import { browserEnv } from './mcp/policy-relay.mjs';
+import { runAgentBrowser } from './mcp/browser-data.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
 import { readJsonBody } from './mcp/vault-http.mjs';
 import { createBrowserDataHandler, BROWSER_PATH } from './mcp/browser-data.mjs';
@@ -366,6 +370,12 @@ const fields = {
   browserProxyBypass: z.string().default('').description('Hosts that skip the proxy (AGENT_BROWSER_PROXY_BYPASS), comma-separated'),
   browserUserAgent: z.string().default('').description('User-Agent string the browser lane sends (AGENT_BROWSER_USER_AGENT); empty = the browser default'),
   browserActionPolicy: z.string().default('').description('Absolute path to an agent-browser JSON action policy file (AGENT_BROWSER_ACTION_POLICY)'),
+  // 3.1: live browser view, snapshots, takeover hold.
+  liveViewEnabled: z.boolean().default(true).description('Show the browser lane live in the chat: a same-origin stream of frames from agent-browser (localhost only), with Take control, Done and Expand'),
+  snapshotsEnabled: z.boolean().default(true).description('Take and show snapshots of the page at key moments: after page-changing steps, before a request for help, and with approvals and questions. Off removes every snapshot card (text only)'),
+  snapshotAfterSteps: z.boolean().default(true).description('Take a snapshot after each browser step that changes the page; prompt, approval and manual snapshots stay on either way'),
+  userHoldTimeoutSec: z.number().min(15).max(1800).default(300).description('Hand the browser back to Arya after this many seconds without input while you are in control'),
+  helpTimeoutSec: z.number().min(30).max(240).default(180).description('How long a request for help waits for you before it ends without an answer (silence is never a yes)'),
 };
 export const SettingsConfig = z.object(fields);
 
@@ -516,6 +526,50 @@ export async function apply(ctx, config) {
   // progress on the takeover helper) and enforces the driver lock.
   installActivity(ctx, runtime.activityFile, { getSettings: () => desired, takeover });
 
+  // 3.1: the live-view hub (stream relay, snapshot store, takeover lease,
+  // request_user_help prompts, approval/question snapshots). All its CLI calls
+  // reach the same lane daemon the browser relay drives: same --session /
+  // --namespace and the same browserEnv(settings).
+  const hubCli = (args, timeoutMs) => {
+    const flags = [];
+    const session = String(desired.browserSession ?? '').trim();
+    if (session) flags.push('--session', session);
+    const namespace = String(desired.browserNamespace ?? '').trim();
+    if (namespace) flags.push('--namespace', namespace);
+    const env = { ...browserEnv(desired, process.env), AGENT_BROWSER_STREAM_MAX_WIDTH: '1280', AGENT_BROWSER_STREAM_QUALITY: '60' };
+    return runAgentBrowser([...flags, ...args], { env, timeoutMs: timeoutMs ?? 20000 });
+  };
+  const liveHub = createLiveHub({ controlDir: root, getSettings: () => desired, cli: hubCli, version: PLUGIN_VERSION, log: (message) => ctx.logger.warn('dsh-arya-computer-use live: %s', message) });
+  ctx.effect(() => () => { try { liveHub.close(); } catch { /* closed */ } });
+
+  // One gate for the person's takeover and for the blocking request-user-help
+  // tool: while a person holds the browser, every computer-use tool call is
+  // refused with COMPUTER_USE_HELD_BY_PERSON; the help call is answered here
+  // (the engine never sees it) and stays open while the person works.
+  ctx.on('tools/execute', async (exec, next) => {
+    const toolName = String(exec?.name ?? '');
+    if (toolName === HELP_TOOL_WIRE) return liveHub.handleHelpCall(exec);
+    const refused = liveHub.holdRefusal(exec?.agent?.session?.id ?? exec?.session?.id ?? null);
+    if (refused) return { isError: true, content: [{ type: 'text', text: 'Error: ' + refused }], error: new Error(refused) };
+    const browserCall = isComputerUseBrowserTool(toolName);
+    if (browserCall) liveHub.noteBrowserStep(exec);
+    const result = await next();
+    if (browserCall) { try { liveHub.afterBrowserStep(exec, result); } catch { /* snapshot is best effort */ } }
+    return result;
+  }, { global: true });
+
+  // Observers only: the native approval card and the ask_user_question card
+  // keep their own answer flow; we take a snapshot while one is pending so the
+  // card can show the page the decision is about.
+  ctx.on('approval/request', async (request, next) => {
+    try { liveHub.noteApproval(request, true); } catch { /* no snapshot */ }
+    try { return await next(); } finally { try { liveHub.noteApproval(request, false); } catch { /* cleared */ } }
+  }, { global: true });
+  ctx.on('user-questions/request', async (request, next) => {
+    try { liveHub.noteQuestion(request, true); } catch { /* no snapshot */ }
+    try { return await next(); } finally { try { liveHub.noteQuestion(request, false); } catch { /* cleared */ } }
+  }, { global: true });
+
   // 3.0: every lane reads settings.json when it starts, so a save that changes
   // a lane setting restarts THAT lane right away - no "after the next MCP
   // restart" dead end. The last restart result and a pending fallback notice
@@ -654,6 +708,7 @@ export async function apply(ctx, config) {
     web.effect(() => web.webServer.register({ kind: 'exact', path: VAULT_PATH, handler: vaultHandler }), 'arya-computer-use: vault route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: BROWSER_PATH, handler: browserDataHandler }), 'arya-computer-use: browser data route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: LANES_PATH, handler: lanesHandler }), 'arya-computer-use: lanes route');
+    web.effect(() => web.webServer.register({ kind: 'prefix', path: LIVE_PREFIX, handler: liveHub.handler }), 'arya-computer-use: live view route');
   });
   function statusHandler(req, res) {
     if (!isLoopbackAddress(req?.socket?.remoteAddress)) return sendJson(res, 403, { error: 'loopback_only' });

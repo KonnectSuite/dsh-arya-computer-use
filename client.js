@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
       browserDownloadPath: '', browserMaxOutput: 0, browserContentBoundaries: true, browserAllowFileAccess: false,
       browserScreenshotDir: '', browserScreenshotFormat: '', browserScreenshotQuality: 0,
       browserProxy: '', browserProxyBypass: '', browserUserAgent: '', browserActionPolicy: '',
+      liveViewEnabled: true, snapshotsEnabled: true, snapshotAfterSteps: true, userHoldTimeoutSec: 300, helpTimeoutSec: 180,
     };
     const equal = (left, right) => JSON.stringify(left) === JSON.stringify(right);
     const dictionaries = {
@@ -598,6 +599,11 @@ window.__ModuleLoader__.load({
         browserUserAgentHint: '浏览器通道发送的 User-Agent（AGENT_BROWSER_USER_AGENT）。留空用浏览器自己的。',
         browserActionPolicy: '动作策略文件',
         browserActionPolicyHint: 'agent-browser JSON 动作策略文件的绝对路径（AGENT_BROWSER_ACTION_POLICY）。',
+        liveViewEnabledLabel: '实时视图（聊天内）', liveViewEnabledHint: '在聊天中实时显示浏览器：仅本机的同源画面流，带“接管”和“完成”。',
+        snapshotsEnabledLabel: '页面截图', snapshotsEnabledHint: '在页面变化的步骤之后、请求帮助之前、审批和提问时显示一张页面截图。关闭后所有截图卡片消失（只留文字）。',
+        snapshotAfterStepsLabel: '每一步都截图', snapshotAfterStepsHint: '浏览器每一步改变页面后都截一张图。',
+        userHoldTimeoutSecLabel: '无操作后交还（秒）', userHoldTimeoutSecHint: '你接管浏览器时，多少秒没有操作就交还给 Arya（15–1800）。',
+        helpTimeoutSecLabel: '请求帮助的等待时间（秒）', helpTimeoutSecHint: '请求帮助最多等你多久（30–240）。没有回答绝不算同意。',
         indicatorCaption: '关闭后 Arya 仍可操作，只是你看不到位置。',
         uploadPage: '上传了文件到网页',
         downloadPage: '下载了文件',
@@ -1171,6 +1177,11 @@ window.__ModuleLoader__.load({
         browserUserAgentHint: 'User-Agent string the browser lane sends (AGENT_BROWSER_USER_AGENT). Empty = the browser\'s own.',
         browserActionPolicy: 'Action policy file',
         browserActionPolicyHint: 'Absolute path to an agent-browser JSON action policy file (AGENT_BROWSER_ACTION_POLICY).',
+        liveViewEnabledLabel: 'Live view in the chat', liveViewEnabledHint: 'Show the browser lane live in the chat: a same-origin stream of frames on this computer only, with Take control and Done.',
+        snapshotsEnabledLabel: 'Snapshots', snapshotsEnabledHint: 'Show a snapshot of the page after page-changing steps, before a request for help, and with approvals and questions. Off removes every snapshot card (text only).',
+        snapshotAfterStepsLabel: 'Snapshot after each step', snapshotAfterStepsHint: 'Take a snapshot after each browser step that changes the page.',
+        userHoldTimeoutSecLabel: 'Hand back after (seconds)', userHoldTimeoutSecHint: 'While you are in control, hand the browser back to Arya after this many seconds without input (15–1800).',
+        helpTimeoutSecLabel: 'Help request time limit (seconds)', helpTimeoutSecHint: 'How long a request for help waits for you (30–240). Silence is never treated as a yes.',
         indicatorCaption: 'Off: Arya can still act — you just will not see where.',
         uploadPage: 'Uploaded a file to the page',
         downloadPage: 'Downloaded a file',
@@ -1238,6 +1249,8 @@ window.__ModuleLoader__.load({
       boolField('progressOverlayEnabled'), boolField('progressOverlayLocked'),
       boolField('browserHeaded'), boolField('browserUseSystemCa'), boolField('browserRememberSessions'),
       boolField('browserContentBoundaries'), boolField('browserAllowFileAccess'), boolField('desktopTrace'),
+      boolField('liveViewEnabled'), boolField('snapshotsEnabled'), boolField('snapshotAfterSteps'),
+      intField('userHoldTimeoutSec', 15, 1800), intField('helpTimeoutSec', 30, 240),
       choiceField('progressOverlayMode', ['summary', 'source']),
       choiceField('indicatorPosition', ['top', 'bottom']),
       choiceField('browserTools', ['core', 'core,debug', 'core,debug,tabs', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all']),
@@ -1302,6 +1315,11 @@ window.__ModuleLoader__.load({
       browserProxyBypass: { label: 'browserProxyBypass', hint: 'browserProxyBypassHint', placeholder: 'localhost, .internal.example' },
       browserUserAgent: { label: 'browserUserAgent', hint: 'browserUserAgentHint' },
       browserActionPolicy: { label: 'browserActionPolicy', hint: 'browserActionPolicyHint' },
+      liveViewEnabled: { label: 'liveViewEnabledLabel', hint: 'liveViewEnabledHint' },
+      snapshotsEnabled: { label: 'snapshotsEnabledLabel', hint: 'snapshotsEnabledHint' },
+      snapshotAfterSteps: { label: 'snapshotAfterStepsLabel', hint: 'snapshotAfterStepsHint' },
+      userHoldTimeoutSec: { label: 'userHoldTimeoutSecLabel', hint: 'userHoldTimeoutSecHint', numeric: true },
+      helpTimeoutSec: { label: 'helpTimeoutSecLabel', hint: 'helpTimeoutSecHint', numeric: true },
       browserCdp: { placeholder: 'http://127.0.0.1:9222' },
       browserIdleTimeout: { placeholder: '30m' },
       browserAllowedDomains: { placeholder: 'example.com, *.example.org' },
@@ -2957,6 +2975,27 @@ window.__ModuleLoader__.load({
           activityBody(call, renderFactorySlot, loadImage, t),
           inspect && h('button', { type: 'button', onClick: inspect }, t('showDetails'))));
     }
+    // 3.1: the request-user-help call row. It carries the live panel (same-origin
+    // iframe on our loopback route): the page, the reason, Take control, I'm done
+    // and Skip. When the request settles, the row keeps the agent-visible answer.
+    const HELP_REASON_TEXT = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approve this change', choice: 'Arya has a question', other: 'Needs you' };
+    function helpArgsOf(block) {
+      try { const raw = block?.call?.arguments ?? block?.arguments; const a = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); return a && typeof a === 'object' ? a : {}; } catch { return {}; }
+    }
+    function HelpToolRow({ phase, block }) {
+      const args = helpArgsOf(block);
+      const settled = phase === 'result';
+      const resultText = settled ? (block?.message?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join(' ').trim() : '';
+      const title = settled ? (resultText || 'Request ended') : String(args.prompt || 'Arya needs your help');
+      const why = settled ? '' : (HELP_REASON_TEXT[args.reason] || 'Needs you');
+      return h('div', { className: 'arya-help', 'data-arya-help': 'true', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '10px 12px', margin: '8px 0', maxWidth: '680px' } },
+        h('style', null, '.arya-help .why{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px}.arya-help iframe{width:100%;aspect-ratio:16/10;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}'),
+        why && h('div', { className: 'why' }, why),
+        h('div', { className: 'ttl' }, title.slice(0, 400)),
+        !settled && args.detail && h('div', { className: 'det' }, String(args.detail).slice(0, 500)),
+        !settled && h('iframe', { title: 'Take control of the browser', src: '/plugins/arya/live/panel', allow: 'clipboard-read; clipboard-write' }),
+        !settled && h('div', { className: 'det', role: 'note' }, 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'));
+    }
     function reduceSeries(state, event) {
       const data = event.data || {};
       if (event.type === 'tool/call' && desktopTool(data.name)) return { ...state, calls: [...state.calls, { id: data.callId, name: data.name, args: data.arguments, seq: event.seq, status: 'working' }] };
@@ -2983,6 +3022,7 @@ window.__ModuleLoader__.load({
       // later key — which is why the web-lane rows silently fell back to the generic card.
       const keys = [...Object.keys(actionKeys).map((name) => 'mcp__arya_desktop__' + name), ...Object.keys(browserActionKeys).map((name) => 'mcp__arya_browser__agent_browser_' + name)];
       ctx.slots.inject('tool.call.toolview', function* () { for (const key of keys) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, MouseToolRow); });
+      ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__agent_browser_request_user_help', locale: NS }, HelpToolRow));
       ctx.inject(['uiConversation'], (owner) => {
         owner.uiConversation.events.register(seriesDefinition);
         ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({ name: 'conversation.chat.node', key: 'arya-series', locale: NS }, SeriesRow));

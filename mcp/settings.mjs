@@ -79,6 +79,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   browserMaxOutput: 0, browserContentBoundaries: true, browserAllowFileAccess: false,
   browserScreenshotDir: '', browserScreenshotFormat: '', browserScreenshotQuality: 0,
   browserProxy: '', browserProxyBypass: '', browserUserAgent: '', browserActionPolicy: '',
+  // 3.1: in-chat live view, snapshots and user takeover (mcp/live-hub.mjs).
+  liveViewEnabled: true, snapshotsEnabled: true, snapshotAfterSteps: true, userHoldTimeoutSec: 300, helpTimeoutSec: 180,
 });
 
 // Which settings are baked into a lane's process at start, so a save that
@@ -130,7 +132,8 @@ export const LEGACY_SETTINGS_KEYS = Object.freeze(['toolPreset', 'browserToolFla
 // returned so it can be reported. Values typed on the settings page (shortcut,
 // text, numbers) stay strict, so a mistyped one is still refused when saved.
 const SETTING_CHOICES = { indicatorPosition: ['top', 'bottom'] };
-const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserRememberSessions', 'browserUseSystemCa', 'browserContentBoundaries', 'browserAllowFileAccess', 'desktopTrace'];
+const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserRememberSessions', 'browserUseSystemCa', 'browserContentBoundaries', 'browserAllowFileAccess', 'desktopTrace', 'liveViewEnabled', 'snapshotsEnabled', 'snapshotAfterSteps'];
+const SETTING_SWITCHES_31 = true;
 SETTING_CHOICES.progressOverlayPosition = ['top-right','top-left','bottom-right','bottom-left','custom'];
 SETTING_CHOICES.progressOverlayMode = ['source','summary'];
 SETTING_CHOICES.browserScreenshotFormat = ['', 'png', 'jpeg'];
@@ -239,6 +242,10 @@ export function normalizeSettings(input = {}) {
   if (!SETTING_CHOICES.browserScreenshotFormat.includes(value.browserScreenshotFormat)) throw new Error('browserScreenshotFormat must be empty, png or jpeg');
   for (const key of ['resumeToken', 'previewToken', 'progressPreviewToken']) {
     if (!Number.isSafeInteger(value[key]) || value[key] < 0) throw new Error(`${key} must be a nonnegative integer`);
+  }
+  // 3.1: takeover hold and help wait bounds (seconds).
+  for (const [key, min, max] of [['userHoldTimeoutSec', 15, 1800], ['helpTimeoutSec', 30, 240]]) {
+    if (!Number.isInteger(value[key]) || value[key] < min || value[key] > max) throw new Error(`${key} must be an integer between ${min} and ${max}`);
   }
   return Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map(key => [key, value[key]]));
 }

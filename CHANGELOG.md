@@ -1,5 +1,17 @@
 # Changelog
 
+
+## 3.1.0 — watch the browser, take control, approve with a picture (2026-12-19)
+
+- **Live view**: the browser lane's frames (agent-browser 0.45.1 `stream enable`) are relayed by the host over a loopback, same-origin SSE route (`/plugins/arya/live/stream`) and shown in our own panel — header with site/title, state pill (Agent working / Needs you / You're in control / Stopped), Live or Snapshots only chip, Take control, I'm done, Skip, an optional note and a manual Snapshot button.
+- **Take control**: a lease held by the person; every computer-use tool call is refused with `COMPUTER_USE_HELD_BY_PERSON` while it is held; input is forwarded only with that session's lease token, clamped to the viewport and rate-limited; idle hand-back after `userHoldTimeoutSec` (default 5 min); Esc or I'm done releases it; the agent resumes with the fresh-snapshot instruction and how long the person had control.
+- **New tool `agent_browser_request_user_help`** (browser lane): blocking request with a reason, a one-line prompt and optional detail; timeout (30–240 s, default 180) is never a yes; the chat row carries the live panel.
+- **Snapshots**: after page-changing steps (`snapshotAfterSteps`), for a request for help, for a native approval and for an `ask_user_question`; from the fresh live frame when under 1.5 s old, else the screenshot CLI; stored under the plugin control dir with an index and an audit trail; newest 24 per session, 30-minute life; `snapshotsEnabled` off (or `pixelTools` off) removes every picture and keeps the text evidence.
+- **Settings**: `liveViewEnabled`, `snapshotsEnabled`, `snapshotAfterSteps`, `userHoldTimeoutSec`, `helpTimeoutSec` (en + zh labels, docs/3.1.0.md with a row for each).
+- **Never shown**: no password, code, card number or query string in a caption, an audit line or a snapshot URL; secrets are redacted by argument name; snapshot ids are 128-bit capability ids on a loopback, same-origin, no-store route.
+- **Desktop lane**: snapshot only in 3.1.0 (no desktop stream, no in-chat desktop takeover).
+- Tests: test/live-hub.test.mjs (22) — caption redaction, input validation, lease/hold gate, prompt answers, timeout-is-not-a-yes, snapshot ring buffer, routes and SSE, settings bounds. Docs: docs/3.1.0.md.
+
 All published versions of [Arya Computer Use](https://github.com/KonnectSuite/dsh-arya-computer-use), newest first.
 Release notes for every version also live on the [Releases page](https://github.com/KonnectSuite/dsh-arya-computer-use/releases); dates before 1.0.19 are the npm publish times, later ones the tag date.
 

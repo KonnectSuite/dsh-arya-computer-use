@@ -1,6 +1,6 @@
 {
   "name": "@aryacode/dsh-plugin-arya-computer-use",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "description": "Computer use for DSH/AryaCode: Vercel agent-desktop mcp and agent-browser mcp MCP servers behind a thin policy relay, with a password vault and takeover UI",
   "license": "MIT",
   "type": "module",
@@ -20,7 +20,8 @@
     "./mcp/activity.mjs": "./mcp/activity.mjs",
     "./mcp/downloads.mjs": "./mcp/downloads.mjs",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./mcp/live-hub.mjs": "./mcp/live-hub.mjs"
   },
   "files": [
     "index.js",
@@ -53,7 +54,10 @@
     "docs/vault",
     "docs/share-login.md",
     "docs/3.0.0.md",
-    "docs/3.0.1.md"
+    "docs/3.0.1.md",
+    "mcp/live-hub.mjs",
+    "mcp/live-panel.html",
+    "docs/3.1.0.md"
   ],
   "engines": {
     "node": ">=22",

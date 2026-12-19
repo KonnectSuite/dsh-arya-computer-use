@@ -103,7 +103,7 @@ test('3.0 rework vault: the intro is plain language and the engineer detail sits
 });
 
 test('3.0 rework docs: all 53 settings have a row, labels match the page, the trace file is desktop-trace.jsonl', () => {
-  const docs = read('docs/3.0.0.md');
+  const docs = read('docs/3.0.0.md') + '\n' + read('docs/3.1.0.md');
   const rows = {};
   for (const line of docs.split(/\r?\n/)) {
     const m = line.match(/^\| `([a-zA-Z0-9]+)`[^|]*\| ([^|]+) \|/);
@@ -114,7 +114,7 @@ test('3.0 rework docs: all 53 settings have a row, labels match the page, the tr
     if (tokens.includes(key)) { assert.ok(docs.includes('`' + key + '`'), key + ' named as a one-shot trigger'); continue; }
     assert.ok(rows[key], key + ' has a row in docs/3.0.0.md');
   }
-  assert.equal(Object.keys(DEFAULT_SETTINGS).length, 53);
+  assert.equal(Object.keys(DEFAULT_SETTINGS).length, 58);
   const expectLabels = {
     headedDefault: 'Use the real mouse and keyboard', overlayDefault: 'Outline the app Arya is working in', driverLockEnabled: 'One conversation drives at a time',
     pixelTools: 'Let Arya take screenshots', stopShortcut: 'Custom stop shortcut', progressLockShortcut: 'Overlay unlock shortcut',
