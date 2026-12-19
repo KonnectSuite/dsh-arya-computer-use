@@ -23,7 +23,7 @@
 
 import z from '@deepseek-ai/schemastery';
 import os from 'node:os';
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, unlinkSync } from 'node:fs';
 // 2.2.0: readSkill used the callback-style node:fs readFile as if it returned a promise, so it
 // always threw into the catch below and the workflow skill was never offered (zero candidates).
 import { readFile } from 'node:fs/promises';
@@ -539,7 +539,18 @@ export async function apply(ctx, config) {
     const env = { ...browserEnv(desired, process.env), AGENT_BROWSER_STREAM_MAX_WIDTH: '1280', AGENT_BROWSER_STREAM_QUALITY: '60' };
     return runAgentBrowser([...flags, ...args], { env, timeoutMs: timeoutMs ?? 20000 });
   };
-  const liveHub = createLiveHub({ controlDir: root, getSettings: () => desired, cli: hubCli, version: PLUGIN_VERSION, log: (message) => ctx.logger.warn('dsh-arya-computer-use live: %s', message) });
+  // 3.1 desktop snapshots: one plain screenshot of this PC's screen, host-side. Used for
+  // the desktop lane's snapshot card in the chat and for approvals about desktop tools.
+  // Snapshot only: the desktop lane has no takeover and no input forwarding.
+  const desktopCapture = (file) => {
+    try {
+      const esc = String(file).replace(/'/g, "''");
+      const script = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size) } finally { $g.Dispose() }; $bmp.Save('" + esc + "',[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()";
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { timeout: 9000, windowsHide: true, stdio: 'ignore' });
+      return existsSync(file) && statSync(file).size > 100;
+    } catch { try { if (existsSync(file)) unlinkSync(file); } catch { /* none */ } return false; }
+  };
+  const liveHub = createLiveHub({ controlDir: root, getSettings: () => desired, cli: hubCli, desktopCapture, version: PLUGIN_VERSION, log: (message) => ctx.logger.warn('dsh-arya-computer-use live: %s', message) });
   ctx.effect(() => () => { try { liveHub.close(); } catch { /* closed */ } });
 
   // One gate for the person's takeover and for the blocking request-user-help
@@ -560,9 +571,11 @@ export async function apply(ctx, config) {
     const refused = liveHub.holdRefusal(exec?.agent?.session?.id ?? exec?.session?.id ?? null);
     if (refused) return { isError: true, content: [{ type: 'text', text: 'Error: ' + refused }], error: new Error(refused) };
     const browserCall = isComputerUseBrowserTool(toolName);
+    const desktopCall = /^mcp__arya_desktop__/.test(toolName);
     if (browserCall) liveHub.noteBrowserStep(exec);
     const result = await next();
     if (browserCall) { try { liveHub.afterBrowserStep(exec, result); } catch { /* snapshot is best effort */ } }
+    else if (desktopCall) { try { liveHub.afterDesktopStep(exec, result); } catch { /* snapshot is best effort */ } }
     return result;
   }, { global: true });
 

@@ -5,14 +5,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
   createLiveHub, scrubCaption, isSecretKey, redactArgs, validateInputEvent, normalizeReason,
   holdMessage, LIVE_PREFIX, HELP_TOOL_WIRE, HELP_TOOL_DEFINITION, HELD_BY_PERSON,
-  MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, MAX_SNAPSHOTS_PER_SESSION,
+  MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, MAX_SNAPSHOTS_PER_SESSION, helpOutcomeLine,
 } from '../mcp/live-hub.mjs';
 import { normalizeSettings, DEFAULT_SETTINGS } from '../mcp/settings.mjs';
 
@@ -387,3 +387,136 @@ test('stream start is refused while live view is off', () => {
 });
 
 void rmSync;
+
+/* ------------------------------------------------- 3.1 rework: input, desktop, pictures */
+
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+test('rework: forwarded input is bounded by the frame it shows, not by a lagging stream viewport', () => {
+  const { hub } = makeHub();
+  const sent = [];
+  hub._test.setWs({ readyState: 1, send: (text) => sent.push(JSON.parse(text)) });
+  hub._test.setFrame({ seq: 1, data: pngish, meta: { deviceWidth: 1264, deviceHeight: 625 }, at: Date.now() });
+  hub.state.stream.viewport = { w: 1280, h: 720 }; // a viewport that disagrees with the picture
+  const lease = hub.takeControl('s1').lease;
+  const ok = hub.forwardInput('s1', lease.token, { type: 'input_mouse', eventType: 'mousePressed', x: 1264, y: 625, button: 'left', clickCount: 1 });
+  assert.equal(ok.ok, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].x, 1264);
+  const bad = hub.forwardInput('s1', lease.token, { type: 'input_mouse', eventType: 'mousePressed', x: 1265, y: 10 });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error, 'bad_coordinates');
+  // non-move input leaves an audit line (press, then a key)
+  hub.forwardInput('s1', lease.token, { type: 'input_keyboard', eventType: 'keyDown', key: 'a', text: 'a' });
+  const audit = readFileSync(join(hub.dirs.liveDir, 'audit.ndjson'), 'utf8');
+  assert.ok(/\"type\":\"input\"[^\n]*\"eventType\":\"mousePressed\"[^\n]*\"x\":1264/.test(audit));
+  assert.ok(/\"eventType\":\"keyDown\"[^\n]*\"key\":\"a\"/.test(audit));
+  hub.releaseLease('s1', lease.token);
+});
+
+test('rework: a failed browser step still leaves an error picture for its call', () => {
+  const { hub } = makeHub();
+  hub._test.setFrame({ seq: 2, data: pngish, meta: { deviceWidth: 1264, deviceHeight: 625 }, at: Date.now() });
+  hub.afterBrowserStep({ name: 'mcp__arya_browser__agent_browser_click', callId: 'call_err', agent: { session: { id: 's1' } } }, { isError: true });
+  const rec = hub.snapForCall('call_err');
+  assert.ok(rec, 'error snapshot exists');
+  assert.equal(rec.kind, 'error');
+  assert.equal(rec.callId, 'call_err');
+});
+
+test('rework: desktop steps get a desktop snapshot tied to the call (snapshot only)', () => {
+  const writes = [];
+  const { hub } = makeHub({}, { desktopCapture: (file) => { writes.push(file); writeFileSync(file, Buffer.from('fakepn' + 'x'.repeat(200))); return true; } });
+  hub.afterDesktopStep({ name: 'mcp__arya_desktop__desktop_click', callId: 'call_d1', agent: { session: { id: 's1' } } }, { isError: false });
+  let rec = hub.snapForCall('call_d1', 'desktop');
+  assert.ok(rec);
+  assert.equal(rec.kind, 'desktop-step');
+  assert.equal(rec.source, 'desktop');
+  assert.equal(rec.mime, 'image/png');
+  assert.equal(writes.length, 1);
+  hub.afterDesktopStep({ name: 'mcp__arya_desktop__desktop_click', callId: 'call_d2' }, { isError: true });
+  rec = hub.snapForCall('call_d2', 'desktop');
+  assert.equal(rec.kind, 'desktop-error');
+  const st = hub.publicState('s1');
+  assert.equal(st.capabilities.desktopSnapshots, true);
+  assert.equal(st.capabilities.desktopTakeover, false);
+  assert.ok(st.snapshots.some((x) => x.callId === 'call_d1'));
+});
+
+test('rework: an approval for a desktop tool shows the desktop; a browser approval shows the page; both keyed by callId', async () => {
+  const { hub } = makeHub({}, { desktopCapture: (file) => { writeFileSync(file, Buffer.from('fakepn' + 'x'.repeat(200))); return true; } });
+  hub._test.setFrame({ seq: 3, data: pngish, meta: { deviceWidth: 1264, deviceHeight: 625 }, at: Date.now() });
+  hub.noteApproval({ callId: 'call_ad', toolName: 'mcp__arya_desktop__desktop_click', agent: { session: { id: 's1' } } }, true);
+  await tick();
+  assert.equal(hub.state.approval.desktop, true);
+  let rec = hub.snapForCall('call_ad');
+  assert.ok(rec);
+  assert.equal(rec.kind, 'desktop-approval');
+  assert.equal(hub.state.approval.snapId, rec.id);
+  assert.ok(hub.publicState('s1').approval.snapUrl.includes(rec.id));
+  hub.noteApproval({ callId: 'call_ad', toolName: 'mcp__arya_desktop__desktop_click' }, false);
+  assert.equal(hub.state.approval, null);
+  hub.noteApproval({ callId: 'call_ab', toolName: 'mcp__arya_browser__agent_browser_click', agent: { session: { id: 's1' } } }, true);
+  await tick();
+  rec = hub.snapForCall('call_ab');
+  assert.ok(rec);
+  assert.equal(rec.kind, 'approval');
+  assert.equal(rec.callId, 'call_ab');
+  hub.noteApproval({ callId: 'call_ab' }, false);
+});
+
+test('rework: a question keeps the tool call id from wait.callId and its snapshot is served by call', async () => {
+  const { hub } = makeHub();
+  hub._test.setFrame({ seq: 4, data: pngish, meta: { deviceWidth: 1264, deviceHeight: 625 }, at: Date.now() });
+  hub.noteQuestion({ agent: { session: { id: 's1' } }, wait: { callId: 'call_q1' }, questions: [{ id: 'approve', question: 'Send it?', options: [{ label: 'Yes — do it' }, { label: 'No — cancel' }] }] }, true);
+  await tick();
+  assert.equal(hub.state.question.callId, 'call_q1');
+  const rec = hub.snapForCall('call_q1', 'ask_user_question');
+  assert.ok(rec);
+  const q = hub.publicState('s1').question;
+  assert.equal(q.callId, 'call_q1');
+  assert.ok(q.snapUrl && q.snapUrl.endsWith(rec.id));
+  hub.noteQuestion({}, false);
+  assert.equal(hub.publicState('s1').question, null);
+});
+
+test('rework: the help outcome line says who had control and that Arya continued', () => {
+  assert.equal(helpOutcomeLine({ answer: 'done', controlledMs: 270251 }), 'You had control · 5 min · then Arya continued');
+  assert.equal(helpOutcomeLine({ answer: 'done', controlledMs: 0 }), 'Finished — Arya continued');
+  assert.equal(helpOutcomeLine({ answer: 'cancel', controlledMs: 0 }), 'Skipped — nothing was approved');
+  assert.equal(helpOutcomeLine({ answer: 'timeout', controlledMs: 0 }), 'Timed out — nothing was approved');
+  assert.equal(helpOutcomeLine(null), '');
+});
+
+test('rework: a settled request is kept in state.help with its outcome line', async () => {
+  const { hub } = makeHub({ helpTimeoutSec: 30 });
+  const p = hub.raiseHelp({ sessionId: 's1', reason: 'login', title: 'Sign in please' });
+  const ans = hub.answerPrompt(hub.state.prompt.id, 'done', 'ok');
+  assert.equal(ans.ok, true);
+  await p;
+  const st = hub.publicState('s1');
+  assert.equal(st.help.answer, 'done');
+  assert.equal(st.help.line, 'Finished — Arya continued');
+});
+
+test('rework: GET /snap-of returns the picture for a call id and null for an unknown call', async () => {
+  const { hub } = makeHub();
+  hub._test.setFrame({ seq: 5, data: pngish, meta: { deviceWidth: 400, deviceHeight: 300 }, at: Date.now() });
+  hub.noteQuestion({ wait: { callId: 'call_q2' }, agent: { session: { id: 's1' } } }, true);
+  await tick();
+  const server = http.createServer((req, res) => hub.handleRequest(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  try {
+    const a = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_q2`).then((r) => r.json());
+    assert.equal(a.ok, true);
+    assert.equal(a.snapshot.callId, 'call_q2');
+    assert.equal(a.snapshot.kind, 'ask_user_question');
+    const b = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_nope`).then((r) => r.json());
+    assert.equal(b.ok, true);
+    assert.equal(b.snapshot, null);
+    const img = await fetch(`http://127.0.0.1:${port}${a.snapshot.url}`);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  } finally { await new Promise((resolve) => server.close(resolve)); }
+});

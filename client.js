@@ -2950,7 +2950,10 @@ window.__ModuleLoader__.load({
     }
     const resultStatus = (message) => message?.isError ? ((message.content || []).some((part) => part.type === 'text' && /COMPUTER_USE_STOPPED_BY_USER|COMPUTER_USE_STOPPED_IN_DSH/.test(part.text)) ? 'stopped' : 'failed') : 'completed';
     const mouseIcon = () => h('svg', { viewBox: '0 0 24 24', width: 17, height: 17, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true, style: { verticalAlign: 'middle', flexShrink: 0 } }, h('rect', { x: 6, y: 2, width: 12, height: 20, rx: 6 }), h('path', { d: 'M12 2v7M6 10h12' }));
-    const activityCss = `.arya-activity{color:var(--dsw-alias-label-secondary,inherit);font-size:13px;line-height:1.6;margin:7px 0}.arya-activity>summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none}.arya-activity>summary::-webkit-details-marker{display:none}.arya-activity .arya-activity-label{color:var(--dsw-alias-label-primary,inherit)}.arya-activity .arya-activity-state{font-size:12px;opacity:.72;margin-left:4px}.arya-activity[open]{padding-bottom:8px}.arya-activity ol{margin:10px 0 4px 22px;padding-left:16px}.arya-activity li{padding:3px 0}.arya-activity .arya-activity-note{font-size:12px;opacity:.75}.arya-activity button{color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l2,#8885);border-radius:6px;padding:3px 8px;cursor:pointer}`;
+    // 3.1.0 rework: the harness's tool-process group body caps its height (max-height: min(400px,50vh); overflow-y:auto),
+    // which clips the live view's chrome. Lift the cap for any scroll body that holds our live iframe.
+    const LIVE_FIT_CSS = ':is([class*="_body"],.body):has(iframe[data-arya-live-view]){max-height:none!important;overflow:visible!important;scrollbar-gutter:auto!important}';
+    const activityCss = `.arya-activity{color:var(--dsw-alias-label-secondary,inherit);font-size:13px;line-height:1.6;margin:7px 0}.arya-activity>summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none}.arya-activity>summary::-webkit-details-marker{display:none}.arya-activity .arya-activity-label{color:var(--dsw-alias-label-primary,inherit)}.arya-activity .arya-activity-state{font-size:12px;opacity:.72;margin-left:4px}.arya-activity[open]{padding-bottom:8px}.arya-activity ol{margin:10px 0 4px 22px;padding-left:16px}.arya-activity li{padding:3px 0}.arya-activity .arya-activity-note{font-size:12px;opacity:.75}.arya-activity button{color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l2,#8885);border-radius:6px;padding:3px 8px;cursor:pointer}` + LIVE_FIT_CSS;
     function actionText(call, t) {
       const args = objectArgs(call.args), action = shortTool(call.name);
       let label = t((isBrowserTool(call.name) ? browserActionKeys[action] : actionKeys[action]) || 'seriesTitle');
@@ -2970,20 +2973,156 @@ window.__ModuleLoader__.load({
         ['failed', 'stopped'].includes(call.status) && h('div', { role: 'status' }, t(call.status === 'stopped' ? 'stoppedAction' : 'stepError')),
         images.length > 0 && renderFactorySlot && loadImage && renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start' }));
     }
+    // ---- 3.1: live hub helpers (snapshots, outcomes, approval pictures) ----
+    const LIVE = '/plugins/arya/live';
+    const fmtTime = (ts) => { try { return new Date(ts).toLocaleTimeString([], { hour12: false }); } catch { return ''; } };
+    function fetchSnapForCall(callId, kindPrefix) {
+      if (!callId) return Promise.resolve(null);
+      const url = LIVE + '/snap-of?callId=' + encodeURIComponent(callId) + (kindPrefix ? '&kind=' + encodeURIComponent(kindPrefix) : '');
+      return fetch(url).then((r) => r.json()).then((j) => (j && j.ok && j.snapshot ? j.snapshot : null)).catch(() => null);
+    }
+    // One picture for a tool call, fetched and re-tried briefly: the host takes the
+    // snapshot a moment after it sees the approval / question request.
+    function useSnapForCall(callId, kindPrefix, tries) {
+      const [snap, setSnap] = React.useState(null);
+      React.useEffect(() => {
+        let alive = true, n = 0, timer = null;
+        const tick = () => {
+          fetchSnapForCall(callId, kindPrefix).then((s) => {
+            if (!alive) return;
+            if (s) { setSnap(s); return; }
+            n += 1;
+            if (n < (tries || 12)) timer = setTimeout(tick, 500);
+          });
+        };
+        tick();
+        return () => { alive = false; if (timer) clearTimeout(timer); };
+      }, [callId, kindPrefix]);
+      return snap;
+    }
+    const snapAgeLine = (snap) => {
+      const secs = Math.max(0, Math.round((Date.now() - (snap && snap.takenAt ? snap.takenAt : Date.now())) / 1000));
+      const base = 'Shown from the page at ' + fmtTime(snap && snap.takenAt ? snap.takenAt : Date.now());
+      if (secs < 60) return base + ' · fresh (' + secs + ' s ago)';
+      return base + ' · ' + Math.round(secs / 60) + ' min ago — not live';
+    };
+    // The picture shown inside the harness's approval card (conversation.approval.detail)
+    // and inside our confirm-actions question card. Only the tool call id is handed in.
+    function ApprovalPicture(props) {
+      const p = props || {};
+      const callId = p.callId;
+      const useChat = p.useChat;
+      const snap = useSnapForCall(callId, '', 16);
+      // Keep what the built-in detail showed: the command a command approval is about.
+      let command;
+      try {
+        command = typeof useChat === 'function' ? useChat((snapshot) => {
+          for (const node of snapshot.nodes.values()) {
+            const root = node.kind === 'tool-call' ? node.data.root : undefined;
+            if (root !== undefined && root.callId === callId && !('kind' in root) && root.phase === 'start') {
+              try { const args = JSON.parse(root.argsRaw); const c = root.name === 'terminal_send' ? args.text : args.command; return typeof c === 'string' && c.length > 0 ? c : undefined; } catch { return undefined; }
+            }
+          }
+          return undefined;
+        }) : undefined;
+      } catch { command = undefined; }
+      const commandBox = command ? h('pre', { 'data-arya-approval-command': 'true', style: { margin: '6px 0', padding: '8px 10px', borderRadius: '8px', background: '#17181c', color: '#e6e6ea', fontSize: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '160px', overflow: 'auto' } }, command) : null;
+      if (!snap) {
+        return h(React.Fragment, null, commandBox,
+          h('div', { 'data-arya-approval-picture': 'pending', style: { fontSize: '12px', opacity: .7, padding: '6px 0' } }, callId ? 'Taking a picture of what this is about\u2026' : 'No picture is available for this request.'));
+      }
+      const lane = snap.kind === 'approval' ? 'Browser' : snap.kind === 'desktop-approval' ? 'Desktop' : snap.kind === 'desktop-question' ? 'Desktop' : snap.kind === 'ask_user_question' ? 'Browser' : 'Picture';
+      const what = lane + (snap.caption ? ' \u00b7 ' + snap.caption : '');
+      return h(React.Fragment, null, commandBox,
+        h('div', { 'data-arya-approval-picture': 'ready', 'data-arya-snap-kind': snap.kind, style: { margin: '8px 0', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '10px', overflow: 'hidden', background: '#0e0f11' } },
+          h('img', { src: snap.url + '?t=' + snap.id, alt: 'Picture of what the agent is about to do (' + what + ')', style: { display: 'block', width: '100%', maxHeight: '320px', objectFit: 'contain' } }),
+          h('div', { style: { padding: '6px 10px', fontSize: '12px', color: '#e6e6ea', background: '#17181c', display: 'flex', flexDirection: 'column', gap: '2px' } },
+            h('span', { 'data-arya-snap-what': 'true', style: { fontWeight: 600 } }, 'What this is about: ' + what),
+            h('span', { 'data-arya-snap-age': 'true', style: { opacity: .78 } }, snapAgeLine(snap)))));
+    }
+    const CONFIRM_HEADERS = new Set(['approve this change', 'confirm this action', 'confirm action']);
+    // Confirm-actions questions (header "Approve this change", two options) get the
+    // harness's approval card with the picture: the ask_user_question card itself has no
+    // image slot. Any other question keeps the stock question UI.
+    function selectConfirmActions(pending) {
+      if (!pending || pending.kind !== 'question' || !Array.isArray(pending.questions) || pending.questions.length !== 1) return null;
+      const item = pending.questions[0] || {};
+      if (typeof pending.answer !== 'function' || item.multiSelect === true) return null;
+      const options = Array.isArray(item.options) ? item.options : [];
+      if (options.length !== 2) return null;
+      const header = String(item.header || '').trim().toLowerCase();
+      const intentOk = Boolean(item.intent && item.intent.kind === 'approval');
+      if (!intentOk && !CONFIRM_HEADERS.has(header)) return null;
+      if (String(item.id || '').startsWith('cua-')) return null; // the built-in CUA card keeps its own
+      return { pending, item, options, approve: options[0].label, reject: options[1].label };
+    }
+    function ConfirmActionsCard({ matched, renderFactorySlot }) {
+      const m = matched || {};
+      const pending = m.pending, item = m.item || {};
+      if (!pending) return null;
+      const answer = (label) => pending.answer({ answers: [{ id: item.id, selected: [label] }] });
+      const snap = pending.snapshot();
+      return renderFactorySlot('conversation.approval.card', {
+        requestKey: pending.key,
+        ...(pending.callId === undefined ? {} : { callId: pending.callId }),
+        title: item.question,
+        ...(item.detail ? { description: item.detail } : {}),
+        ...(item.intent && item.intent.subject ? { subject: item.intent.subject } : {}),
+        allowLabel: m.approve, canAnswer: () => pending.snapshot().channel !== 'none' && !pending.snapshot().closed,
+        onAllow: () => answer(m.approve), onReject: () => answer(m.reject),
+      });
+    }
+    // Desktop lane: the picture the host took after the call (snapshot only; the desktop
+    // lane has no takeover). Shown with the row while the call runs and after it settles.
+    function DesktopSnapshot({ callId, phase }) {
+      const snap = useSnapForCall(callId || '', 'desktop', 8);
+      if (!callId || !snap) return null;
+      const label = snap.kind === 'desktop-approval' ? 'Desktop picture for this approval' : snap.kind === 'desktop-error' ? 'Desktop after the error' : 'Desktop snapshot after this step';
+      return h('div', { 'data-arya-desktop-snapshot': snap.kind || 'desktop', style: { margin: '6px 0', maxWidth: '680px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '10px', overflow: 'hidden', background: '#0e0f11' } },
+        h('img', { src: snap.url + '?t=' + snap.id, alt: label, style: { display: 'block', width: '100%', maxHeight: '300px', objectFit: 'contain' } }),
+        h('div', { style: { padding: '5px 10px', fontSize: '12px', color: '#e6e6ea', background: '#17181c' } }, label + ' · ' + fmtTime(snap.takenAt) + ' · snapshot only, no takeover'));
+    }
+    // The live panel, sized by what it reports (no clipped chrome, no inner scrollbar).
+    function LiveFrame({ title, minHeight, maxHeight }) {
+      const ref = React.useRef(null);
+      React.useEffect(() => {
+        const onMsg = (e) => {
+          if (!ref.current || !e.data || e.data.type !== 'arya-live-height') return;
+          if (e.source !== ref.current.contentWindow) return;
+          const hgt = Number(e.data.height);
+          if (!Number.isFinite(hgt)) return;
+          ref.current.style.height = Math.max(minHeight || 300, Math.min(maxHeight || 980, Math.round(hgt))) + 'px';
+        };
+        window.addEventListener('message', onMsg);
+        return () => window.removeEventListener('message', onMsg);
+      }, [minHeight, maxHeight]);
+      return h('iframe', { ref, title, src: LIVE + '/panel', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: (minHeight || 520) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
+    }
+    function outcomeFromText(text) {
+      const s = String(text || '');
+      if (/^Finished:/i.test(s)) { const m = s.match(/had control for about (\d+) min/i); return m ? ('You had control · ' + m[1] + ' min · then Arya continued') : 'Finished — Arya continued'; }
+      if (/^Cancelled:/i.test(s)) return 'Skipped — nothing was approved';
+      if (/^Timed out/i.test(s)) return 'Timed out — nothing was approved';
+      return '';
+    }
     function MouseToolRow({ toolName, phase, block, renderFactorySlot, loadImage, inspect, t }) {
       const message = phase === 'result' ? block.message : undefined;
       const status = phase === 'result' ? resultStatus(message) : 'working';
       const call = { name: toolName, args: block.call?.arguments ?? block.arguments, message, status };
       const stateKey = status === 'failed' ? 'failedAction' : status === 'stopped' ? 'stoppedAction' : status;
-      return h('details', { className: 'arya-activity', 'data-arya-action': true },
-        h('style', null, activityCss),
-        isBrowserTool(toolName) && phase !== 'result' && h('iframe', { title: 'Live browser view', src: '/plugins/arya/live/panel', 'data-arya-live-view': 'true', allow: 'clipboard-read; clipboard-write', style: { width: '100%', maxWidth: '680px', height: '520px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } }),
-        h('summary', null,
-          mouseIcon(),
-          h('span', { className: 'arya-activity-label' }, status === 'working' ? t('working') : actionText(call, t)),
-          h('span', { className: 'arya-activity-state' }, t(stateKey)),
-          activityBody(call, renderFactorySlot, loadImage, t),
-          inspect && h('button', { type: 'button', onClick: inspect }, t('showDetails'))));
+      const desktop = /^mcp__arya_desktop__/.test(String(toolName || ''));
+      const callId = block?.call?.id ?? block?.callId ?? message?.callId ?? block?.id ?? null;
+      return h('div', { 'data-arya-tool-wrap': desktop ? 'desktop' : 'browser' },
+        isBrowserTool(toolName) && phase !== 'result' && h(LiveFrame, { title: 'Live browser view', minHeight: 520, maxHeight: 900 }),
+        desktop && callId && h(DesktopSnapshot, { callId, phase }),
+        h('details', { className: 'arya-activity', 'data-arya-action': true },
+          h('style', null, activityCss),
+          h('summary', null,
+            mouseIcon(),
+            h('span', { className: 'arya-activity-label' }, status === 'working' ? t('working') : actionText(call, t)),
+            h('span', { className: 'arya-activity-state' }, t(stateKey)),
+            activityBody(call, renderFactorySlot, loadImage, t),
+            inspect && h('button', { type: 'button', onClick: inspect }, t('showDetails')))));
     }
     // 3.1: the request-user-help call row. It carries the live panel (same-origin
     // iframe on our loopback route): the page, the reason, Take control, I'm done
@@ -3001,16 +3140,26 @@ window.__ModuleLoader__.load({
       const args = helpArgsOf(block);
       const settled = phase === 'result';
       const resultText = settled ? (block?.message?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join(' ').trim() : '';
-      const title = settled ? (resultText || 'Request ended') : String(args.prompt || 'Arya needs your help');
+      const [outcome, setOutcome] = React.useState(null);
+      React.useEffect(() => {
+        if (!settled) { setOutcome(null); return undefined; }
+        let alive = true;
+        fetch(LIVE + '/state').then((r) => r.json()).then((s) => { if (alive && s && s.ok && s.help) setOutcome(s.help); }).catch(() => {});
+        return () => { alive = false; };
+      }, [settled]);
+      const outcomeLine = settled ? ((outcome && outcome.line) || outcomeFromText(resultText)) : '';
+      const ourTitle = String(args.prompt || args.title || '').slice(0, 300);
+      const title = settled ? (ourTitle || outcomeLine || 'A request for your help') : (ourTitle || 'Arya needs your help');
       const why = settled ? '' : (HELP_REASON_TEXT[args.reason] || 'Needs you');
-      return h('div', { className: 'arya-help', 'data-arya-help': 'true', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '10px 12px', margin: '8px 0', maxWidth: '680px' } },
-        h('style', null, '.arya-help .why{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px}.arya-help iframe{width:100%;aspect-ratio:16/10;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}'),
+      return h('div', { className: 'arya-help', 'data-arya-help': settled ? 'settled' : 'open', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '10px 12px', margin: '8px 0', maxWidth: '680px', boxSizing: 'border-box', overflow: 'hidden' } },
+        h('style', null, '.arya-help{min-width:0}.arya-help .why{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px;overflow-wrap:anywhere}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}.arya-help .outcome{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help iframe{display:block;width:100%;max-width:100%;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}' + LIVE_FIT_CSS),
         why && h('div', { className: 'why' }, why),
-        h('div', { className: 'ttl' }, title.slice(0, 400)),
+        h('div', { className: 'ttl' }, title),
         !settled && args.detail && h('div', { className: 'det' }, String(args.detail).slice(0, 500)),
-        !settled && !args.prompt && !args.reason && h('div', { className: 'det', style: { opacity: .55, fontSize: '11px', wordBreak: 'break-all' } }, 'args? ' + (() => { try { return JSON.stringify({ keys: Object.keys(block || {}), call: block?.call ? Object.keys(block.call) : null, a: typeof block?.arguments, ca: typeof block?.call?.arguments, raw: String(block?.call?.arguments ?? block?.arguments ?? '').slice(0, 200) }); } catch { return '?'; } })()),
-        !settled && h('iframe', { title: 'Take control of the browser', src: '/plugins/arya/live/panel', allow: 'clipboard-read; clipboard-write', style: { width: '100%', maxWidth: '680px', height: '640px', border: '1px solid var(--dsw-alias-border-l2, #8883)', borderRadius: '8px', background: '#0e0f11' } }),
-        !settled && h('div', { className: 'det', role: 'note' }, 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'));
+        !settled && h(LiveFrame, { title: 'Take control of the browser', minHeight: 560, maxHeight: 940 }),
+        !settled && h('div', { className: 'det', role: 'note' }, 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'),
+        settled && outcomeLine && h('div', { className: 'outcome', 'data-arya-help-outcome': 'true' }, outcomeLine),
+        settled && resultText && outcomeLine !== resultText && h('div', { className: 'det', style: { opacity: .68, fontSize: '12px', overflowWrap: 'anywhere' } }, resultText.slice(0, 400)));
     }
     function reduceSeries(state, event) {
       const data = event.data || {};
@@ -3039,6 +3188,11 @@ window.__ModuleLoader__.load({
       const keys = [...Object.keys(actionKeys).map((name) => 'mcp__arya_desktop__' + name), ...Object.keys(browserActionKeys).map((name) => 'mcp__arya_browser__agent_browser_' + name)];
       ctx.slots.inject('tool.call.toolview', function* () { for (const key of keys) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, MouseToolRow); });
       ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__agent_browser_request_user_help', locale: NS }, HelpToolRow));
+      // 3.1: the picture inside the harness's own approval card (tool-permission approval).
+      ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({ name: 'conversation.approval.detail', priority: -1 }, ApprovalPicture));
+      // 3.1: confirm-actions question card ("Approve this change", 2 options) -> the
+      // harness approval card, with the call id so the same picture renders inside it.
+      ctx.slots.inject('conversation.composer', () => ctx.slots.register({ name: 'conversation.composer', priority: -2, select: ({ pendingInteraction }) => selectConfirmActions(pendingInteraction) }, ConfirmActionsCard));
       ctx.inject(['uiConversation'], (owner) => {
         owner.uiConversation.events.register(seriesDefinition);
         ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({ name: 'conversation.chat.node', key: 'arya-series', locale: NS }, SeriesRow));

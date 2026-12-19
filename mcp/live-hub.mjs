@@ -167,6 +167,7 @@ export function createLiveHub(options = {}) {
     prompt: null,                // {id, sessionId, kind, reason, title, detail, snapId, createdAt, expiresAt, resolve, controlled}
     approval: null,              // {sessionId, callId, toolName, at, snapId}
     question: null,              // {sessionId, callId, at, snapId}
+    lastHelp: null,              // last settled request_user_help: {id, answer, seconds, controlledMs, endedAt}
     snapshots: new Map(),        // id -> record
     viewers: new Set(),          // {res, sessionId}
     lastSnapshot: null,
@@ -373,7 +374,41 @@ export function createLiveHub(options = {}) {
       if (!state.stream.wanted && s.liveViewEnabled !== false) startStream();
       const rec = captureSnapshot('step', { sessionId: sessionIdOf(exec), callId, caption: state.stream.title });
       if (rec && callId) { /* remembered via callId */ }
+      return;
     }
+    // A failed step still gets a picture: the person sees what the error left on screen.
+    if (isError) captureSnapshot('error', { sessionId: sessionIdOf(exec), callId, caption: state.stream.title || 'After an error' });
+  }
+
+  // Desktop lane: a picture of the desktop after a desktop tool call (snapshot only;
+  // there is no takeover for the desktop lane).
+  function afterDesktopStep(exec, result) {
+    const s = getSettings() || {};
+    if (s.snapshotsEnabled === false || s.snapshotAfterSteps === false) return null;
+    const extra = { sessionId: sessionIdOf(exec), callId: callIdOf(exec), caption: 'Desktop' };
+    return captureDesktopSnapshot(result?.isError === true ? 'desktop-error' : 'desktop-step', extra);
+  }
+
+  function captureDesktopSnapshot(kind = 'desktop-step', extra = {}) {
+    const s = getSettings() || {};
+    if (s.snapshotsEnabled === false) return null;
+    if (typeof options.desktopCapture !== 'function') return null;
+    try {
+      ensureDirs();
+      const id = randomBytes(12).toString('hex');
+      const file = join(snapsDir, `${id}.png`);
+      const ok = options.desktopCapture(file);
+      if (!ok || !existsSync(file) || statSync(file).size < 100) { try { unlinkSync(file); } catch { /* none */ } return null; }
+      return remember({ id, sessionId: extra.sessionId ?? state.lease?.sessionId ?? null, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? 'Desktop'), file, mime: 'image/png', w: null, h: null, takenAt: now(), source: 'desktop' });
+    } catch (error) { log('desktop snapshot failed: ' + (error?.message ?? error)); return null; }
+  }
+
+  // Latest snapshot taken for one tool call (the approval/question correlation key).
+  function snapForCall(callId, kindPrefix = '') {
+    if (!callId) return null;
+    const list = [...state.snapshots.values()].filter((r) => r.callId === callId && String(r.id) && (!kindPrefix || String(r.kind).startsWith(kindPrefix)));
+    list.sort((a, b) => b.takenAt - a.takenAt);
+    return list[0] ?? null;
   }
 
   function stopStream() {
@@ -453,11 +488,15 @@ export function createLiveHub(options = {}) {
     if (!ws || ws.readyState !== 1) return { ok: false, error: 'stream_not_connected' };
     pruneInputRate();
     if (state.inputTimes.length >= INPUT_RATE_LIMIT) return { ok: false, error: 'rate_limited' };
-    const bounds = { w: state.stream.viewport?.w ?? state.frame?.meta?.deviceWidth, h: state.stream.viewport?.h ?? state.frame?.meta?.deviceHeight };
+    // The page is the frame's own device size (CSS px). The stream status viewport can
+    // lag or disagree with the frame; the frame metadata is what the picture shows.
+    const bounds = { w: state.frame?.meta?.deviceWidth ?? state.stream.viewport?.w, h: state.frame?.meta?.deviceHeight ?? state.stream.viewport?.h };
     const validated = validateInputEvent(evt, bounds);
     if (validated.error) return { ok: false, error: validated.error };
     try { ws.send(JSON.stringify(validated.event)); } catch { return { ok: false, error: 'send_failed' }; }
     state.inputTimes.push(now());
+    const ev = validated.event;
+    if (ev.eventType !== 'mouseMoved') audit({ type: 'input', eventType: ev.eventType, x: ev.x ?? null, y: ev.y ?? null, button: ev.button ?? null, clickCount: ev.clickCount ?? null, key: ev.key ?? null, deltaY: ev.deltaY ?? null });
     lease.lastSeen = now();
     lease.expiresAt = Math.min(now() + holdTtl(), lease.since + 15 * 60 * 1000);
     lease.inputs = (lease.inputs ?? 0) + 1;
@@ -507,7 +546,10 @@ export function createLiveHub(options = {}) {
         const controlledMs = rec.controlSince ? Math.max(0, now() - rec.controlSince) : 0;
         // A prompt that ends while the person still holds the browser hands it back.
         if (state.lease && state.lease.sessionId === rec.sessionId) releaseLease(null, undefined);
-        audit({ type: 'prompt.resolve', id: rec.id, sessionId, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs });
+        const outcome = { id: rec.id, sessionId, reason: rec.reason, title: rec.title, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs, endedAt: now() };
+        state.lastHelp = outcome;
+        audit({ type: 'prompt.resolve', id: rec.id, sessionId, answer, seconds: outcome.seconds, controlledMs });
+        broadcast('help', { ...outcome, line: helpOutcomeLine(outcome) });
         broadcast('prompt', { id: rec.id, cleared: true });
         resolvePromise({ answer, note: note ?? '', controlledMs });
       };
@@ -559,8 +601,8 @@ export function createLiveHub(options = {}) {
   function reqInfo(request) {
     if (!request || typeof request !== 'object') return {};
     const sessionId = request.session?.id ?? request.sessionId ?? request.agent?.session?.id ?? null;
-    const callId = request.callId ?? request.call?.id ?? request.toolCallId ?? null;
-    const toolName = request.toolName ?? request.tool?.name ?? request.name ?? '';
+    const callId = request.callId ?? request.call?.id ?? request.toolCallId ?? request.wait?.callId ?? request.wait?.toolCallId ?? null;
+    const toolName = request.toolName ?? request.tool?.name ?? request.name ?? request.wait?.toolName ?? '';
     return { sessionId, callId, toolName };
   }
 
@@ -568,12 +610,17 @@ export function createLiveHub(options = {}) {
     if (!active) { state.approval = null; broadcast('approval', null); return; }
     const info = reqInfo(request);
     const reason = oneLine(request?.displayReason ?? request?.reason ?? '', 200);
-    state.approval = { ...info, reason, at: now(), snapId: null };
-    audit({ type: 'approval.seen', sessionId: info.sessionId, callId: info.callId, toolName: info.toolName });
+    const desktop = /arya_desktop/i.test(String(info.toolName || '')) || /desktop/i.test(String(request?.lane ?? ''));
+    const rec = { ...info, reason, desktop, at: now(), snapId: null };
+    state.approval = rec;
+    audit({ type: 'approval.seen', sessionId: info.sessionId, callId: info.callId, toolName: info.toolName, desktop });
     broadcast('approval', approvalPublic());
     Promise.resolve().then(() => {
-      const snap = captureSnapshot('approval', { sessionId: info.sessionId, callId: info.callId, caption: state.stream.title });
-      if (snap && state.approval && state.approval.callId === info.callId) { state.approval.snapId = snap.id; broadcast('approval', approvalPublic()); }
+      let snap = null;
+      if (desktop) snap = captureDesktopSnapshot('desktop-approval', { sessionId: info.sessionId, callId: info.callId });
+      if (!snap) snap = captureSnapshot('approval', { sessionId: info.sessionId, callId: info.callId, caption: state.stream.title });
+      if (!snap) snap = captureDesktopSnapshot('desktop-approval', { sessionId: info.sessionId, callId: info.callId });
+      if (snap && state.approval === rec) { rec.snapId = snap.id; audit({ type: 'approval.snapshot', callId: info.callId, snapId: snap.id, kind: snap.kind }); broadcast('approval', approvalPublic()); }
     }).catch(() => {});
   }
 
@@ -583,14 +630,23 @@ export function createLiveHub(options = {}) {
     return { ...a, snapUrl: a.snapId ? `${LIVE_PREFIX}/snap/${a.snapId}` : null };
   }
 
+  function questionPublic() {
+    const q = state.question;
+    if (!q) return null;
+    return { ...q, snapId: q.snapId ?? null, snapUrl: q.snapId ? `${LIVE_PREFIX}/snap/${q.snapId}` : null };
+  }
+
   function noteQuestion(request, active) {
     if (!active) { state.question = null; broadcast('question', null); return; }
     const info = reqInfo(request);
-    state.question = { sessionId: info.sessionId, callId: info.callId, at: now(), snapId: null };
-    broadcast('question', state.question);
+    const rec = { sessionId: info.sessionId, callId: info.callId, at: now(), snapId: null };
+    state.question = rec;
+    audit({ type: 'question.seen', sessionId: info.sessionId, callId: info.callId });
+    broadcast('question', questionPublic());
     Promise.resolve().then(() => {
-      const snap = captureSnapshot('ask_user_question', { sessionId: info.sessionId, callId: info.callId, caption: state.stream.title });
-      if (snap && state.question && state.question.callId === info.callId) { state.question.snapId = snap.id; broadcast('question', state.question); }
+      let snap = captureSnapshot('ask_user_question', { sessionId: info.sessionId, callId: info.callId, caption: state.stream.title });
+      if (!snap) snap = captureDesktopSnapshot('desktop-question', { sessionId: info.sessionId, callId: info.callId });
+      if (snap && state.question === rec) { rec.snapId = snap.id; audit({ type: 'question.snapshot', callId: info.callId, snapId: snap.id, kind: snap.kind }); broadcast('question', questionPublic()); }
     }).catch(() => {});
   }
 
@@ -612,9 +668,10 @@ export function createLiveHub(options = {}) {
       snapshot: publicSnap(state.lastSnapshot),
       prompt: promptPublic(),
       approval: approvalPublic(),
-      question: state.question,
+      question: questionPublic(),
+      help: state.lastHelp ? { ...state.lastHelp, line: helpOutcomeLine(state.lastHelp) } : null,
       snapshots: [...state.snapshots.values()].slice(-6).reverse().map(publicSnap),
-      capabilities: { snapshots: s.snapshotsEnabled !== false && s.pixelTools !== false, liveView: s.liveViewEnabled !== false, screenshots: s.pixelTools !== false, desktopTakeover: false, holdTimeoutSec: Math.round(holdTtl() / 1000), helpTimeoutSec: clampNumber(s.helpTimeoutSec, MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, DEFAULT_HELP_TIMEOUT_SEC) },
+      capabilities: { snapshots: s.snapshotsEnabled !== false && s.pixelTools !== false, liveView: s.liveViewEnabled !== false, screenshots: s.pixelTools !== false, desktopTakeover: false, desktopSnapshots: typeof options.desktopCapture === 'function' && s.snapshotsEnabled !== false, holdTimeoutSec: Math.round(holdTtl() / 1000), helpTimeoutSec: clampNumber(s.helpTimeoutSec, MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, DEFAULT_HELP_TIMEOUT_SEC) },
     };
   }
 
@@ -699,6 +756,10 @@ export function createLiveHub(options = {}) {
       if (!rec) return json(res, 404, { ok: false, error: 'no_such_snapshot' });
       return serveFile(res, rec);
     }
+    if (method === 'GET' && sub === '/snap-of') {
+      const rec = snapForCall(url.searchParams.get('callId') || '', url.searchParams.get('kind') || '');
+      return json(res, 200, { ok: true, snapshot: rec ? publicSnap(rec) : null });
+    }
     if (method === 'GET' && sub === '/snaps') {
       return json(res, 200, { ok: true, snapshots: [...state.snapshots.values()].filter((rec) => !sessionId || rec.sessionId === sessionId).slice(-24).reverse().map(publicSnap) });
     }
@@ -737,8 +798,8 @@ export function createLiveHub(options = {}) {
   return {
     state,
     handleRequest, handler: handleRequest,
-    startStream, stopStream, noteBrowserStep, afterBrowserStep,
-    captureSnapshot, getSnapshot,
+    startStream, stopStream, noteBrowserStep, afterBrowserStep, afterDesktopStep,
+    captureSnapshot, captureDesktopSnapshot, getSnapshot, snapForCall,
     takeControl, releaseLease, leaseActive, leasePublic, holdRefusal, forwardInput,
     raiseHelp, answerPrompt, handleHelpCall,
     noteApproval, noteQuestion,
@@ -759,6 +820,15 @@ export function parseArgs(value) {
 
 export function sessionIdOf(exec) {
   return exec?.agent?.session?.id ?? exec?.session?.id ?? exec?.sessionId ?? exec?.agent?.sessionId ?? null;
+}
+
+// One plain line for a settled request_user_help row.
+export function helpOutcomeLine(rec) {
+  if (!rec) return '';
+  const mins = rec.controlledMs > 0 ? Math.max(1, Math.round(rec.controlledMs / 60000)) : 0;
+  if (rec.answer === 'done') return mins > 0 ? `You had control · ${mins} min · then Arya continued` : 'Finished — Arya continued';
+  if (rec.answer === 'cancel') return 'Skipped — nothing was approved';
+  return 'Timed out — nothing was approved';
 }
 
 export function callIdOf(exec) {
