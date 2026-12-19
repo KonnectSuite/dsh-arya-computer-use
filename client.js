@@ -2990,7 +2990,12 @@ window.__ModuleLoader__.load({
     // and Skip. When the request settles, the row keeps the agent-visible answer.
     const HELP_REASON_TEXT = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approve this change', choice: 'Arya has a question', other: 'Needs you' };
     function helpArgsOf(block) {
-      try { const raw = block?.call?.arguments ?? block?.arguments; const a = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); return a && typeof a === 'object' ? a : {}; } catch { return {}; }
+      const candidates = [block?.call?.arguments, block?.arguments, block?.args, block?.input, block?.call?.input, block?.call?.args, block?.parameters, block?.call?.parameters, block?.argumentsJson];
+      for (const raw of candidates) {
+        if (raw === undefined || raw === null) continue;
+        try { const a = typeof raw === 'string' ? JSON.parse(raw) : raw; if (a && typeof a === 'object' && !Array.isArray(a) && Object.keys(a).length) return a; } catch { /* next */ }
+      }
+      return {};
     }
     function HelpToolRow({ phase, block }) {
       const args = helpArgsOf(block);
