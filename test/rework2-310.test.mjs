@@ -336,9 +336,12 @@ test('rework2 copy: the needs-you card and the in-control state say what the UX 
   assert.ok(panel.includes("fetch(withToken('/plugins/arya/live' + path)"));
   assert.ok(panel.includes("new EventSource(withToken('/plugins/arya/live/stream?session='"));
   // chat client
-  assert.ok(client.includes("'data-arya-help-pill'"));
-  assert.ok(client.includes("'data-arya-help-private'"));
-  assert.ok(client.includes('You type any password or one-time code on the page \\u2014 Arya never sees your password.'));
+  // rework #2b: the open card is the compact panel alone - no duplicate outer pill / private header
+  assert.equal(client.includes("'data-arya-help-pill'"), false, 'the outer duplicate pill is gone (the panel pill is the card)');
+  assert.equal(client.includes("'data-arya-help-private'"), false, 'the outer duplicate private line is gone (the panel one is the card)');
+  assert.ok(panel.includes("document.documentElement.classList.add('embedded')"), 'the panel knows when it is embedded in the chat card');
+  assert.ok(panel.includes('.embedded .viewport { aspect-ratio: auto; height: 148px; }'), 'embedded: compact picture so the whole card fits one screen');
+  assert.ok(client.includes('minHeight: 420, maxHeight: 1400'), 'the help card is sized by the panel content (420..1400)');
   assert.ok(client.includes("'data-arya-help-after'"));
   assert.ok(client.includes("'After you · '"));
   assert.equal(client.includes('outcomeLine !== resultText'), false, 'the settled row no longer prints agent-directed result text');

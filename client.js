@@ -3160,7 +3160,6 @@ window.__ModuleLoader__.load({
     // 3.1: the request-user-help call row. It carries the live panel (same-origin
     // iframe on our loopback route): the page, the reason, Take control, I'm done
     // and Skip. When the request settles, the row keeps the agent-visible answer.
-    const HELP_REASON_TEXT = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approval needed — Arya is blocked until you answer', choice: 'Arya has a question', other: 'Needs you' };
     function helpArgsOf(block) {
       const candidates = [block?.call?.arguments, block?.arguments, block?.args, block?.input, block?.call?.input, block?.call?.args, block?.parameters, block?.call?.parameters, block?.argumentsJson];
       for (const raw of candidates) {
@@ -3188,20 +3187,16 @@ window.__ModuleLoader__.load({
       }, [settled, callId]);
       const afterSnap = useSnapForCall(settled ? (callId || '') : '', 'after', 6);
       const outcomeLine = settled ? ((outcome && outcome.line) || outcomeFromText(resultText)) : '';
-      const approvalAsk = !settled && (Boolean(args.action) || args.reason === 'approval');
       const ourTitle = String(args.prompt || args.title || args.action || '').slice(0, 300);
-      const title = settled ? (ourTitle || outcomeLine || 'A request for your help') : (ourTitle || 'Arya needs your help');
-      const why = settled ? '' : (HELP_REASON_TEXT[args.reason] || 'Needs you');
-      const privateLine = !settled && !approvalAsk && (args.reason === 'login' || args.reason === 'mfa' || args.reason === 'captcha');
-      return h('div', { className: 'arya-help', 'data-arya-help': settled ? 'settled' : 'open', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '10px 12px', margin: '8px 0', maxWidth: '680px', boxSizing: 'border-box', overflow: 'hidden' } },
+      return h('div', { className: 'arya-help', 'data-arya-help': settled ? 'settled' : 'open', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '8px 10px', margin: '6px 0', maxWidth: '680px', boxSizing: 'border-box', overflow: 'hidden' } },
         h('style', null, '.arya-help{min-width:0}.arya-help .why{display:flex;gap:6px;align-items:center}.arya-help .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;background:#fef3c7;color:#7a4d00}.arya-help .pill.approve{background:#dbeafe;color:#1e429f}.arya-help .whytext{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px;overflow-wrap:anywhere}.arya-help .priv{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}.arya-help .outcome{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help .after{display:flex;align-items:center;gap:8px;margin:6px 0 0}.arya-help .after img{display:block;max-height:110px;max-width:200px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,#8885);background:#0e0f11}.arya-help iframe{display:block;width:100%;max-width:100%;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}' + LIVE_FIT_CSS),
-        !settled && why && h('div', { className: 'why' }, h('span', { className: 'pill' + (approvalAsk ? ' approve' : ''), 'data-arya-help-pill': 'true' }, approvalAsk ? 'Needs your approval' : 'Needs you'), h('span', { className: 'whytext' }, why)),
-        !settled && h('div', { className: 'ttl' }, title),
-        privateLine && h('div', { className: 'priv', 'data-arya-help-private': 'true' }, 'You type any password or one-time code on the page \u2014 Arya never sees your password.'),
-        !settled && (args.detail || args.changes) && h('div', { className: 'det' }, String(args.detail || args.changes).slice(0, 500)),
-        !settled && h(LiveFrame, { title: 'Take control of the browser', minHeight: 560, maxHeight: 1400 }),
-        !settled && h('div', { className: 'det', role: 'note' }, approvalAsk ? 'Choose Yes — do it or No — cancel in the card below. One yes covers this one action only; silence or a timeout is never a yes.' : 'Take control, finish on the page, then press Hand back to Arya. Silence is never a yes.'),
-        settled && h('div', { className: 'ttl' }, title),
+        // Rework #2b: the open card IS the live panel — its own header carries the state pill, the site,
+        // the reason, the ask and the private line, so the outer row no longer repeats them and the whole
+        // card fits one screen with no inner scroll. Text-only approval (snapshots off) is the same panel.
+        !settled && h(LiveFrame, { title: 'Browser — live view, take control, approve with a picture', minHeight: 420, maxHeight: 1400 }),
+        settled && (outcomeLine
+          ? (ourTitle && ourTitle !== outcomeLine && h('div', { className: 'ttl' }, ourTitle))
+          : h('div', { className: 'ttl' }, ourTitle || 'A request for your help')),
         settled && outcomeLine && h('div', { className: 'outcome', 'data-arya-help-outcome': 'true' }, outcomeLine),
         settled && afterSnap && h('div', { className: 'after', 'data-arya-help-after': 'true' }, h('img', { src: snapSrc(afterSnap), alt: 'After you — the page as you left it' }), h('span', { className: 'det' }, 'After you · ' + fmtTime(afterSnap.takenAt))));
     }

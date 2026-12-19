@@ -187,6 +187,8 @@ test('approval: the chat client shows our approval card for agent_browser_reques
   assert.ok(client.includes("args.prompt || args.title || args.action"));
   assert.ok(client.includes("if (/^Approved:/i.test(s)) return 'Approved — Yes, do it';"));
   assert.ok(client.includes("if (/^Declined:/i.test(s)) return 'Declined — nothing was approved';"));
-  assert.ok(client.includes('Approval needed — Arya is blocked until you answer'));
-  assert.ok(client.includes('One yes covers this one action only; silence or a timeout is never a yes.'));
+  // rework #2b: the approval copy lives in the panel card (the outer duplicate header is gone)
+  assert.ok(panel.includes('Arya is blocked — waiting for your approval before it continues.'));
+  assert.ok(panel.includes('What will change: '));
+  assert.ok(panel.includes('Yes — do it') && panel.includes('No — cancel'));
 });

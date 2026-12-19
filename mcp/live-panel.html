@@ -53,6 +53,26 @@
   .targethl { position:absolute; border:2px solid #ffd60a; border-radius:8px; box-shadow:0 0 0 4px rgba(255,214,10,.30); pointer-events:none; }
   .targethl span { position:absolute; left:-2px; top:-22px; background:#ffd60a; color:#1b1c1f; font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; white-space:nowrap; }
   .hidden { display:none !important; }
+  /* Rework #2b — embedded in the chat card: compact panel so the whole card fits one screen (no inner scroll). */
+  .embedded header { padding: 4px 10px; }
+  .embedded .title { line-height: 1.25; }
+  .embedded .site { line-height: 1.2; }
+  .embedded .viewport { aspect-ratio: auto; height: 148px; }
+  .embedded .bar { padding: 4px 10px; }
+  .embedded .btn { padding: 5px 11px; }
+  .embedded .btn.small { padding: 3px 8px; }
+  .embedded .prompt { padding: 6px 10px 8px; }
+  .embedded .prompt .pphead { margin-bottom: 2px; }
+  .embedded .prompt .why { margin-bottom: 2px; }
+  .embedded .prompt h3 { margin: 0 0 2px; }
+  .embedded .prompt p { margin: 2px 0 4px; }
+  .embedded .prompt .private { margin: 2px 0 4px; }
+  .embedded .prompt .blocked { margin: 0 0 2px; }
+  .embedded .prompt .changes { margin: 2px 0 4px; padding: 4px 8px; }
+  .embedded .prompt .snap { max-height: 68px; margin: 2px 0 4px; }
+  .embedded .prompt .row { gap: 6px; }
+  .embedded .prompt .row + .row { margin-top: 4px !important; }
+  .embedded .prompt .row textarea { padding: 4px 8px; }
   textarea { flex:1; min-width:120px; font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   @media (max-width: 560px) { .chip { display:none; } .titles { flex-basis:100px; } header { gap:6px 8px; } }
 </style>
@@ -102,6 +122,9 @@
 </div>
 <script>
 (function () {
+  // Rework #2b: embedded in the chat card the panel is compact and self-sizing so the whole
+  // card (state, site, picture, ask, actions) fits one screen; standalone keeps the big view.
+  if (window.parent && window.parent !== window) document.documentElement.classList.add('embedded');
   const q = new URLSearchParams(location.search);
   let session = q.get('session') || '';
   const TOKEN = q.get('token') || '';
