@@ -1,6 +1,6 @@
 # Arya 电脑操控（Arya Computer Use）
 
-[![Version](https://img.shields.io/badge/version-3.0.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.0.1-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -15,6 +15,8 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
 下载由插件自己管理并在磁盘上核实；浏览器调用和桌面调用一样可见、可停止；保存通道设置时自动重启该通道；
 所有时限都在宿主上限之内；设置页围绕旋钮重新设计。全部设置、档位与限制见 [docs/3.0.0.md](docs/3.0.0.md)
 （英文）。
+
+**3.0.1 让浮层只在可见工作时出现：** 屏幕上的提示框、被框窗口和操作浮窗现在只在你可见的工作时出现——每次桌面调用，以及显示了浏览器窗口（或连接到你自己浏览器）时的浏览器调用。无头浏览器调用走静默租约：驱动锁和 Esc 停止仍然有效，屏幕上什么都不画。
 
 ## 它做什么
 
@@ -46,11 +48,13 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
   实时的“已保存的登录：标签 — 何时使用”；(c) 观察成功的结果，为接管覆盖层写目标文件；(d) 3.0.0 起包装两个
   下载工具、把单次等待钳制到宿主能承受的上限，并在「记住浏览器会话」生效时对 `agent_browser_open` /
   `agent_browser_tab_new` 注入 `restore: true`。不改写任何工具的结构或结果。
-- **浏览器调用可见、可停止（3.0.0）。** `agent_browser_*` 和 `vault_fill` 和桌面调用走同一个接管租约：窗口
-  被框出，进度面板显示通俗的步骤，活动文件写明 `lane: "browser"`，驱动锁同时覆盖两条通道
+- **浏览器调用可见、可停止（3.0.0；3.0.1 起浮层按可见性显示）。** `agent_browser_*` 和 `vault_fill` 走浏览器
+  通道的接管租约：活动文件写明 `lane: "browser"`，驱动锁同时覆盖两条通道
   （`COMPUTER_USE_BUSY: Another conversation is driving the computer (desktop or browser)…`），按 **Esc**
-  （或自定义快捷键）立即结束正在运行的浏览器调用并返回写明停止的结果。`vault_list`、`vault_get`、
-  `vault_learn` 是本地的，不占租约。
+  （或自定义快捷键）立即结束正在运行的浏览器调用并返回写明停止的结果。屏幕上的提示框、被框窗口和操作浮窗
+  **只在可见的工作时出现**：每次桌面调用，以及只有浏览器通道显示了窗口时的浏览器调用（打开**显示浏览器窗口**、
+  `browserCdp` 连接到自己的浏览器，或为宿主设置了 `AGENT_BROWSER_HEADED`）。无头浏览器调用（默认）走静默租约：
+  锁和 Esc 停止照旧，屏幕上什么都不画。`vault_list`、`vault_get`、`vault_learn` 是本地的，不占租约。
 - **保存即生效（3.0.0）。** 保存一个通道启动时读取的设置会自动重启该通道（`ctx.mcpManager.restart`）：
   25 个浏览器键和 4 个桌面键由 `laneSettingsChanged` 分类。设置页有 **重启浏览器通道** / **重启桌面通道**
   按钮，状态页也有同样的按钮；事实来自回环路由 `/plugins/arya/lanes`（GET，以及 POST
@@ -200,7 +204,7 @@ AryaCode 插件从 GitHub 和上面的插件索引分发。本插件**不再从 
 | 允许的网站 — `browserAllowedDomains` | 空 | 通道允许打开的域名模式，逗号分隔。设置后「记住浏览器会话」暂停。保存即重启浏览器通道。 | `AGENT_BROWSER_ALLOWED_DOMAINS` |
 | 记住浏览器会话 — `browserRememberSessions` | 开 | 每条通道按会话名保存并恢复自己的 cookie 和本地存储（打开 / 新标签时 `restore: true`）。允许列表或 CDP 生效时显示为暂停。 | 中继侧 |
 | 需要确认的动作 — `browserConfirmActions` | 空 | 被引擎扣留等待确认的策略动作；用 `agent_browser_confirm` 放行或 `agent_browser_deny` 拒绝；60 秒无人应答自动拒绝。自动加入 `debug`。 | `AGENT_BROWSER_CONFIRM_ACTIONS` |
-| 显示浏览器窗口 — `browserHeaded` | 关 | 显示浏览器窗口而不是无头运行。 | `AGENT_BROWSER_HEADED=1` |
+| 显示浏览器窗口 — `browserHeaded` | 关 | 显示浏览器窗口而不是无头运行。同时决定浏览器调用是否显示屏幕提示框与操作浮窗（3.0.1）：关闭时无头浏览器操作走静默租约，不显示任何浮层。 | `AGENT_BROWSER_HEADED=1` |
 | 下载文件夹 — `browserDownloadPath` | `<主目录>\Downloads\Arya Computer Use` | 托管下载：每个完成的文件移到 `<文件夹>\<会话>\<文件名>`，磁盘核实后返回真实路径 `arya.path`。留空 = 关闭；CDP 时不使用。 | `AGENT_BROWSER_DOWNLOAD_PATH` |
 | 浏览器可执行文件、Chrome 配置文件、默认会话、保存的登录状态、连接到我的浏览器 | 空 | 启动哪个浏览器、复用哪个配置文件、默认会话（`--session`）、状态文件、要附加的 CDP 端点。 | `AGENT_BROWSER_EXECUTABLE_PATH`、`_PROFILE`、`_STATE`、`_CDP` |
 | 命名空间、空闲超时、CA 证书、信任系统证书 | 空 / 关 | 隔离、守护进程空闲关闭（`45s`、`30m`、`1h`）、PEM CA 证书、Windows 证书存储。 | `AGENT_BROWSER_NAMESPACE`、`_IDLE_TIMEOUT_MS`、`_CA_CERT`、`_USE_SYSTEM_CA=1` |
@@ -226,10 +230,12 @@ npm run verify:index # 校验本仓库自己的 index.json
 npm pack             # 打出可安装的 tarball
 ```
 
-`npm test` 使用 Node 自带的测试运行器；DPAPI 相关用例在 Windows 上运行，其他平台跳过。3.0.0 测试套件共
-**153 个用例**（146 个 + 评审后返工新增的 `test/rework-3.0.test.mjs` 7 个）：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
+`npm test` 使用 Node 自带的测试运行器；DPAPI 相关用例在 Windows 上运行，其他平台跳过。3.0.1 测试套件共
+**160 个用例**（3.0.0 的 153 个 + 3.0.1 浮层显示控制新增的 7 个）：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
 三个实测下载场景、同名与文件夹外文件、无新文件时不改动引擎回答、中继端到端、等待钳制、原生下载路径）、
-`test/browser-lane-control.test.mjs`（8：工具分类、全部浏览器短名的面板措辞、可见租约与 `lane: "browser"`、
+`test/browser-lane-control.test.mjs`（15：工具分类、全部浏览器短名的面板措辞、有头浏览器的可见租约与 `lane: "browser"`、
+无头默认（pending 0、indicator false、静默租约）、桌面调用始终可见、调用间切换 `browserHeaded`、`browserCdp` /
+`AGENT_BROWSER_HEADED` 视为可见、真实 `TakeoverControl` 静默租约与静默启用、`overlayState`、中英文页面措辞、
 Esc 结束浏览器调用、跨通道驱动锁、关闭驱动锁时接管、被拒租约不计数、真实 `TakeoverControl.onStopped` 接线）、
 `test/settings-3.0.test.mjs`（7：新默认值、保存时校验、超时上限、确认动作→debug 规则、`laneSettingsChanged`、
 环境映射、宿主 schema 与中英文字典且无残留术语）、`test/tool-profiles.test.mjs`（2：实测数量与可选档位、预设

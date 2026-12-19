@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-3.0.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.0.1-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -17,6 +17,11 @@ with all 161 one preset away), downloads are plugin-owned and verified on disk, 
 visible and stoppable like desktop calls, a saved lane setting restarts its lane by itself, every
 limit is below the harness ceiling, and the settings page is rebuilt around the knobs. Every
 setting and rule is listed in [docs/3.0.0.md](docs/3.0.0.md).
+
+**3.0.1 gates the overlay on visible work:** the on-screen indicator, framed window and progress
+panel now appear only for work you can see — every desktop call, and browser calls while the
+browser window is shown (or attached to your own browser). A headless browser call takes the
+quiet lease: the driver lock and the Esc stop still apply, nothing is drawn on screen.
 
 ## What it does
 
@@ -63,12 +68,17 @@ setting and rule is listed in [docs/3.0.0.md](docs/3.0.0.md).
   the two download tools, clamps per-call waits to what the harness can hold, and injects
   `restore: true` on `agent_browser_open` / `agent_browser_tab_new` while Remember browser sessions
   is in force. No tool schema or result is rewritten.
-- **Browser calls are visible and stoppable (3.0.0).** `agent_browser_*` and `vault_fill` take the
-  same takeover lease the desktop lane uses: the window is framed, the progress panel shows a
-  plain-language step, the activity file names `lane: "browser"`, the one-driver lock covers both
-  lanes (`COMPUTER_USE_BUSY: Another conversation is driving the computer (desktop or browser)…`),
+- **Browser calls are visible and stoppable (3.0.0; overlay gated in 3.0.1).** `agent_browser_*` and
+  `vault_fill` take the browser lane's takeover lease: the activity file names `lane: "browser"`, the
+  one-driver lock covers both lanes
+  (`COMPUTER_USE_BUSY: Another conversation is driving the computer (desktop or browser)…`),
   and **Esc** (or the custom stop shortcut) ends a running browser call at once with a result that
-  names the stop. `vault_list`, `vault_get` and `vault_learn` are local and take no lease.
+  names the stop. The on-screen indicator, framed window and progress panel appear **only for
+  visible work**: every desktop call, and a browser call only while the browser lane shows a
+  window (**Show the browser window** on, `browserCdp` attached to your own browser, or
+  `AGENT_BROWSER_HEADED` set for the host). A headless browser call — the default — takes the
+  quiet lease: same driver lock and Esc stop, nothing drawn. `vault_list`, `vault_get` and
+  `vault_learn` are local and take no lease.
 - **Lane settings apply when saved (3.0.0).** Saving a setting a lane reads at start restarts that
   lane automatically (`ctx.mcpManager.restart`): 25 browser keys and 4 desktop keys are classified
   by `laneSettingsChanged`. The settings page has **Restart browser lane** / **Restart desktop
@@ -319,7 +329,7 @@ hand. [docs/3.0.0.md](docs/3.0.0.md) has the full one-row-per-knob reference.
 | Allowed websites — `browserAllowedDomains` | empty | Domain patterns the lane may open, comma-separated. Pauses Remember browser sessions while set. Saving restarts the browser lane. | `AGENT_BROWSER_ALLOWED_DOMAINS` |
 | Remember browser sessions — `browserRememberSessions` | on | Keeps each lane signed in: saves and restores its cookies and local storage by session name (`restore: true` on open / tab_new). Shown paused while an allowlist or CDP attach is in place. | relay-side |
 | Engine holds for confirmation (advanced) — `browserConfirmActions` | empty | Engine policy actions held for confirmation; released with `agent_browser_confirm` or refused with `agent_browser_deny`; auto-denied after 60 s. `debug` is added automatically. | `AGENT_BROWSER_CONFIRM_ACTIONS` |
-| Show the browser window — `browserHeaded` | off | Visible browser instead of headless. | `AGENT_BROWSER_HEADED=1` |
+| Show the browser window — `browserHeaded` | off | Visible browser instead of headless. Also gates the on-screen indicator and progress panel for browser calls (3.0.1): with it off, headless browser work takes the quiet lease and shows no overlay. | `AGENT_BROWSER_HEADED=1` |
 | Download folder — `browserDownloadPath` | `<home>\Downloads\Arya Computer Use` | Managed downloads: each finished file is moved into `<folder>\<session>\<name>`, verified on disk and its real path returned as `arya.path`. Empty = off; ignored over CDP. | `AGENT_BROWSER_DOWNLOAD_PATH` |
 | Browser executable, Chrome profile, default session, saved sign-in state, Connect to my browser | empty | The browser to launch, the profile to reuse, the default session (`--session`), a state file, a CDP endpoint to attach to. | `AGENT_BROWSER_EXECUTABLE_PATH`, `_PROFILE`, `_STATE`, `_CDP` |
 | Namespace, idle timeout, CA cert, trust the system store | empty / off | Isolation, daemon idle shutdown (`45s`, `30m`, `1h`), a PEM CA certificate, the Windows certificate store. | `AGENT_BROWSER_NAMESPACE`, `_IDLE_TIMEOUT_MS`, `_CA_CERT`, `_USE_SYSTEM_CA=1` |
@@ -345,13 +355,16 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 3.0.0 suite has **153 cases** (146 + 7 added by the post-review rework, `test/rework-3.0.test.mjs`): `test/downloads.test.mjs` (13: the managed tools, extension
+The 3.0.1 suite has **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`): `test/downloads.test.mjs` (13: the managed tools, extension
 sniffing, safe names and collision suffixes, envelope reading, the three measured download cases,
 same-name and outside-folder files, nothing-new passthrough, the relay end to end, wait clamping,
-native download path), `test/browser-lane-control.test.mjs` (8: classification, overlay wording for
-every browser short name, the visible lease and `lane: "browser"`, Esc ending a browser call, the
-driver lock across lanes, lock-off takeover, a refused lease, the real `TakeoverControl.onStopped`
-wiring), `test/settings-3.0.test.mjs` (7: defaults, save-time validation, timeout ceilings, the
+native download path), `test/browser-lane-control.test.mjs` (15: classification, overlay wording for
+every browser short name, the headed visible lease and `lane: "browser"`, the headless default
+(pending 0, indicator false, quiet lease), desktop calls always visible, toggling `browserHeaded`
+between calls, `browserCdp` / `AGENT_BROWSER_HEADED` visible, the real `TakeoverControl` quiet
+lease and its silent arm, `overlayState`, the page copy in both languages, Esc ending a browser
+call, the driver lock across lanes, lock-off takeover, a refused lease, the real
+`TakeoverControl.onStopped` wiring), `test/settings-3.0.test.mjs` (7: defaults, save-time validation, timeout ceilings, the
 confirm → debug rule, `laneSettingsChanged`, the env mapping, host schema + both dictionaries with
 no leftover jargon), `test/tool-profiles.test.mjs` (2: measured counts and selectable profiles, the
 preset menu), on top of the 2.4.x, 2.3.x, 2.2.x, 2.1.0 and 2.0.0 cases (environment settings,

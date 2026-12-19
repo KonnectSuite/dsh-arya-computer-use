@@ -42,7 +42,7 @@ test('3.0 tool profiles: the measured counts match the shipped tables, and every
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.dependencies['agent-browser'], '0.45.1');
   assert.equal(pkg.dependencies['agent-desktop'], '1.4.1');
-  assert.equal(pkg.version, '3.0.0');
+  assert.equal(pkg.version, '3.0.1');
 });
 
 test('3.0 tool profiles: the settings page shows every profile with its measured tool count and the token cost note', () => {

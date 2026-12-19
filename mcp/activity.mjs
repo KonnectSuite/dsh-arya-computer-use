@@ -12,11 +12,27 @@ export function isDesktopTool(name = '') {
 
 // 3.0: the browser lane is part of the same control surface - its agent_browser_*
 // tools and vault_fill (the one vault tool that drives that browser) count for
-// the driver lock, the takeover indicator, the progress panel and the Esc stop
-// exactly like desktop calls do. vault_list / vault_get / vault_learn are local
-// vault reads and proposals: they neither show the indicator nor hold the lock.
+// the driver lock, the progress panel and the Esc stop. vault_list / vault_get /
+// vault_learn are local vault reads and proposals: they neither show the
+// indicator nor hold the lock.
+// 3.0.1: the on-screen overlay (indicator, framed window, progress panel) only
+// follows work the person can see: every desktop call, and a browser call only
+// while that lane is visible (Headed on, attached to their own browser over CDP,
+// or AGENT_BROWSER_HEADED set for this host). Headless browser work is invisible
+// by design and never arms the overlay.
 export function isBrowserTool(name = '') {
   return /^mcp__arya_browser__(?:agent_browser_[a-z_]+|vault_fill)$/.test(name);
+}
+export function browserLaneVisible(settings = {}, env = {}) {
+  if (settings?.browserHeaded === true) return true;
+  if (String(settings?.browserCdp ?? '').trim()) return true;
+  const headed = String(env?.AGENT_BROWSER_HEADED ?? '').trim().toLowerCase();
+  return headed === '1' || headed === 'true' || headed === 'yes' || headed === 'on';
+}
+export function isVisibleCall(name = '', settings = {}, env = {}) {
+  if (isDesktopTool(name)) return true;
+  if (isBrowserTool(name)) return browserLaneVisible(settings, env);
+  return false;
 }
 export function isComputerUseTool(name = '') {
   return isDesktopTool(name) || isBrowserTool(name);
@@ -133,7 +149,7 @@ function addAction(progress, label) {
   return action;
 }
 
-export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs = PROGRESS_LINGER_MS, getSettings = () => ({}), takeover = null } = {}) {
+export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs = PROGRESS_LINGER_MS, getSettings = () => ({}), takeover = null, env = process.env } = {}) {
   let owner, lingering, closed = false, needsPublish = true;
   // A turn's text that arrived before its first computer-use call (usually the
   // model deciding to use the desktop). Kept in memory only, per running turn,
@@ -149,16 +165,22 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
     expireIdle();
     if (lingering && (owner || Date.now() >= lingering.until)) lingering = undefined;
     const shown = owner ?? lingering?.owner;
+    // 3.0.1: pending counts only calls the person can see: every desktop call
+    // and a browser call only while its lane is visible (Headed, attached over
+    // CDP, or AGENT_BROWSER_HEADED). A headless browser call still holds the
+    // driver lock and stays stoppable with Esc, but never arms the overlay.
+    const visiblePending = owner ? owner.visiblePending : 0;
     // Only the overlay reads this text. While the overlay is off the text
     // stays in memory, so turning it on mid-turn still shows the whole turn.
     atomicJson(file, {
-      active: !!owner, sessionId: owner?.id ?? null, turn: owner?.turn ?? null, indicator: !!owner,
+      active: !!owner, sessionId: owner?.id ?? null, turn: owner?.turn ?? null, indicator: visiblePending > 0,
       expiresAt: owner ? Date.now() + 5000 : 0,
-      // Computer-use calls in flight right now - desktop AND browser (3.0:
-      // the browser lane is visible and stoppable like the desktop lane).
-      // TakeoverControl arms the overlay on pending > 0 and ends it when
-      // pending falls back to 0.
-      pending: owner ? owner.pending : 0,
+      // Visible computer-use calls in flight right now: desktop calls, or a
+      // browser call whose lane shows a window. TakeoverControl arms the
+      // overlay on pending > 0 and ends it when pending falls back to 0;
+      // headless browser work keeps pending at 0, so no indicator, frame or
+      // progress panel appears.
+      pending: visiblePending,
       lane: owner?.lane ?? null,
       ...(shown && getSettings().progressOverlayEnabled !== false ? { progress: shown.progress } : {}),
       ...(!owner && lingering ? { lingerUntil: lingering.until } : {}),
@@ -210,7 +232,7 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
         owner = undefined; // driver lock off: the newest conversation takes over
       }
       if (!owner) {
-        owner = { id: session.id, session, turn, pending: 0, lastActive: Date.now(), desktop: false, progress: startOwner(session, turn) };
+        owner = { id: session.id, session, turn, pending: 0, visiblePending: 0, lastActive: Date.now(), desktop: false, progress: startOwner(session, turn) };
         lingering = undefined;
       }
       const current = owner;
@@ -218,23 +240,32 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
       const args = callArguments(exec.arguments), tool = shortName(exec.name);
       current.desktop = isDesktopTool(exec.name);
       current.lane = current.desktop ? 'desktop' : 'browser';
+      // 3.0.1: visible work (every desktop call, a browser call on a visible
+      // lane) takes the visual lease and counts as pending for the overlay; a
+      // headless browser call takes the quiet lease - same driver lock and Esc
+      // stop, nothing drawn on screen.
+      const visible = isVisibleCall(exec.name, getSettings(), env);
       const action = addAction(current.progress, actionLabel(tool, args) || tool);
       current.pending++;
+      if (visible) current.visiblePending++;
       current.progress.status = 'acting';
       current.progress.tool = tool;
       publish();
       // 3.0: the takeover lease (Esc stop + indicator + progress) for both
       // lanes. The lease is taken after the first publish so the takeover sees
       // this turn's own series key and can auto-resume a new request after an
-      // earlier stop; a series the person stopped is refused here.
+      // earlier stop; a series the person stopped is refused here. 3.0.1: the
+      // quiet lease keeps the stop check and the Esc listener without opening
+      // the overlay, for headless browser work.
       let leased = false, stopPromise = null, releaseStop = null;
       if (takeover && computerTool) {
         try {
-          await takeover.begin({ quiet: false });
+          await takeover.begin({ quiet: !visible });
           leased = true;
         } catch (error) {
           action.state = 'error';
           current.pending--;
+          if (visible) current.visiblePending = Math.max(0, current.visiblePending - 1);
           current.lastActive = Date.now();
           if (current.pending === 0) { current.progress.status = 'waiting'; current.progress.tool = ''; current.progress.action = ''; }
           publish();
@@ -266,8 +297,9 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
         throw error;
       } finally {
         try { releaseStop?.(); } catch { /* already gone */ }
-        if (leased && takeover) { try { await takeover.end({ quiet: false }); } catch { /* helper gone */ } }
+        if (leased && takeover) { try { await takeover.end({ quiet: !visible }); } catch { /* helper gone */ } }
         current.pending--;
+        if (visible) current.visiblePending = Math.max(0, current.visiblePending - 1);
         current.lastActive = Date.now();
         if (current.pending === 0) { current.progress.status = 'waiting'; current.progress.tool = ''; current.progress.action = ''; }
         if (owner === current) publish();

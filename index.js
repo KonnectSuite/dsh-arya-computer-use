@@ -309,7 +309,7 @@ export function controlDir() {
 /* ------------------------------------------------------------------ schema */
 
 const fields = {
-  progressOverlayEnabled: z.boolean().default(true).description('Progress overlay'),
+  progressOverlayEnabled: z.boolean().default(true).description('Progress overlay (shown only while visible work is running: desktop calls, or a browser window that is shown)'),
   progressOverlayMode: z.union([z.const('source'), z.const('summary')]).default('summary').description('Overlay content: summary condenses each step, source paints the assistant\u2019s raw text stream'),
   progressOverlayOpacity: z.number().min(20).max(100).default(60).description('Overlay opacity (%)'),
   progressOverlayWidth: z.number().min(240).max(1600).default(360).description('Overlay width'),
@@ -342,7 +342,7 @@ const fields = {
   browserStateFile: z.string().default('').description('Saved sign-in state file for the web lane'),
   browserCdp: z.string().default('').description('CDP endpoint of a browser to attach to instead of launching one'),
   browserExecutablePath: z.string().default('').description('Absolute path to a Chromium-family browser executable (Edge, Chrome, Brave) the web lane launches when it starts its own browser; empty lets agent-browser find system Chrome'),
-  browserHeaded: z.boolean().default(false).description('Show the web lane browser window'),
+  browserHeaded: z.boolean().default(false).description('Show the web lane browser window. The on-screen indicator and progress panel follow only visible work: desktop calls, or browser calls while this window is shown (or attached to your own browser over CDP) - headless browser work stays off screen'),
   browserRememberSessions: z.boolean().default(true).description('Keep web lane sessions signed in: every browser lane saves and restores its own cookies and local storage between sessions (used with each login\'s Remember me setting and the new browser lane; Clear browser data wipes them); ignored when browserCdp attaches to a browser of your own'),
   // Host-wide agent-browser flags. mcp/policy-relay.mjs applies them when it
   // spawns the agent-browser MCP server: flags on the command line and the rest
