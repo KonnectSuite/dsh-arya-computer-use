@@ -259,9 +259,10 @@ test('2.4.0 vault page: the dialog has a Browser lane field (own, shared, custom
   // card: the lane is named, and a shared-session entry says so
   assert.ok(client.includes("'data-arya-vault-lane': entry.browserSession"));
   assert.ok(client.includes("tr('vaultLaneSharedName').replace('{name}', entry.browserSession)"));
-  // strings, both languages
+  // strings, both languages (quotes are normalised: the dictionaries may escape an apostrophe as \')
+  const clientPlainQuotes = client.replace(/\\'/g, "'");
   for (const word of ['Browser lane', 'Use the shared browser session (no lane of its own)', 'Shared session ({name})', 'Default browser session', 'Every browser lane the agent\'s browser remembered is signed out.']) {
-    assert.ok(client.includes(word), 'missing en wording: ' + word);
+    assert.ok(clientPlainQuotes.includes(word), 'missing en wording: ' + word);
   }
   for (const word of ['浏览器通道', '默认浏览器会话', '共享会话（{name}）']) assert.ok(client.includes(word), 'missing zh wording: ' + word);
   assert.ok(client.includes("'data-arya-vault-lane-mode': entry.browserSessionSetting === '' ? 'shared'"), 'the page reads the raw setting the route sends');

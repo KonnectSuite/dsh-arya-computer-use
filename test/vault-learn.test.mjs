@@ -353,6 +353,7 @@ test('2.3.0 client: Remember me is a three-option radio group in Luigi\'s words;
   }
   assert.ok(client.includes("'data-arya-vault-remember-mark': entry.rememberMe === true ? 'yes' : 'no'"), 'card marker hook');
   assert.ok(client.includes('Tells the agent whether to tick the website'), 'helper text');
-  assert.ok(client.includes("row('browserRememberSessions', { icon: P.IconGlobeOutlineRegular, titleKey: 'browserRememberSessions', hintKey: 'browserRememberSessionsHint', caption: tr('browserRememberSessionsCaption')"), 'the persistence switch is on the settings page, with a visible helper line');
+  assert.ok(client.includes("row('browserRememberSessions', { icon: P.IconGlobeOutlineRegular, titleKey: 'browserRememberSessions', hintKey: 'browserRememberSessionsHint'"), 'the persistence switch is on the settings page');
+  assert.ok(client.includes("tr('browserRememberSessionsCaption')"), 'with a visible helper line (3.0: paused wording while Allowed websites is set or a browser is attached)');
   assert.ok(client.includes('h(BrowserDataControl)'), 'the Clear browser data control sits right under it');
 });

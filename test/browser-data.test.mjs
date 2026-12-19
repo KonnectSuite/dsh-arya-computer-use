@@ -53,7 +53,8 @@ test('2.3.0/2.4.0 clear browser data: the lane follows browserArgs — session n
   const index = readFileSync(join(ROOT, 'index.js'), 'utf8');
   assert.match(index, /browserRememberSessions: z\.boolean\(\)\.default\(true\)/);
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8');
-  assert.ok(client.includes("caption: tr('browserRememberSessionsCaption')"), 'a visible helper under the Remember switch');
+  assert.ok(client.includes("tr('browserRememberSessionsCaption')"), 'a visible helper under the Remember switch (paused wording replaces it while it cannot work — 3.0)');
+  assert.ok(client.includes("'data-arya-remember': rememberPausedReason"), 'the Remember switch reads as paused when Allowed websites is set or a browser is attached');
   assert.ok(client.includes('Remember browser sessions'));
   assert.ok(client.includes('Keeps you signed in between sessions'));
 });

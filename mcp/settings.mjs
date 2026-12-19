@@ -1,9 +1,33 @@
 // Settings for dsh-arya-computer-use. Derived from dsh-computer-use-win (MIT),
 // trimmed to the takeover/indicator fields this plugin uses, plus behavior
 // switches for the lanes (headedDefault, overlayDefault, driverLockEnabled,
-// pixelTools).
+// pixelTools) and the browser-lane knobs (3.0: downloads, output limits,
+// screenshot defaults, proxy, desktop session identity).
 
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+// The harness kills an MCP tool call at this ceiling (index.js registers both
+// lanes with toolCallTimeoutMs 315000). No wait the relay forwards may be
+// longer than that, or the host cuts the call with an answer that says nothing
+// about why; the relay clamps per-call waits to MAX_RELAY_WAIT_MS, leaving the
+// engine a moment to answer first.
+export const HARNESS_TOOL_TIMEOUT_MS = 315000;
+export const MAX_RELAY_WAIT_MS = 300000;
+
+// agent-browser 0.45.1 recommends a default call timeout below 30 s so its own
+// daemon IPC answers before it gives up; longer single waits belong on the call
+// (waitTimeoutMs), which the relay allows up to MAX_RELAY_WAIT_MS.
+export const MAX_BROWSER_DEFAULT_TIMEOUT_MS = 30000;
+
+// Where the browser lane saves every download by default: a folder of its own
+// inside the person's Downloads, never their Downloads folder itself. The
+// relay hands this to agent-browser as AGENT_BROWSER_DOWNLOAD_PATH and then
+// moves each finished file into <folder>\<session>\.
+export function defaultDownloadPath() {
+  return join(homedir(), 'Downloads', 'Arya Computer Use');
+}
 
 // The one JSON reader for every control-file read in this package (settings,
 // takeover state, activity, target, layout). The control files are documented as
@@ -15,6 +39,18 @@ export function readJsonFile(file) {
   return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
 }
 
+// 3.0: the everyday browser surface. Measured on agent-browser 0.45.1 (MCP
+// tools/list): core 36, debug 40 (adds upload, download, wait_for_download,
+// pdf, console, errors, clipboard_*, batch, diff_*, confirm/deny, record,
+// trace, profiler, inspect, a11y ...), tabs 14 (core already carries most of
+// them; the tabs profile adds tab_keep, window_new, frame_switch, frame_main),
+// so core,debug,tabs is 80 tools. `all` is 161 (every tool, including the
+// all-only ones: hover, focus, drag, dblclick, find, get_html/value/attr/
+// count/box/styles, is_*, scroll_into_view, wait_for_url/function...).
+export const DEFAULT_BROWSER_TOOLS = 'core,debug,tabs';
+export const BROWSER_TOOL_PROFILE_COUNTS = Object.freeze({ core: 36, network: 9, state: 27, debug: 40, tabs: 14, react: 8, mobile: 15, webmcp: 4, all: 161 });
+export const BROWSER_COMBINED_COUNTS = Object.freeze({ 'core,debug': 76, 'core,debug,tabs': 80 });
+
 export const DEFAULT_SETTINGS = Object.freeze({
   // 'source' paints the assistant's raw text stream on the user's desktop. The
   // default is the condensed lane; 'source' stays available for anyone who wants
@@ -25,15 +61,43 @@ export const DEFAULT_SETTINGS = Object.freeze({
   indicatorPosition: 'top', indicatorIdleMs: 800, stopShortcut: '',
   resumeToken: 0, previewToken: 0,
   // Desktop lane: headedDefault becomes --headed on the agent-desktop MCP
-  // server (server-wide, set at start); pixelTools exposes the two Vercel
-  // screen capture tools (on since 2.4.0; turning it off is the person's opt-out).
+  // server (server-wide, set at start); pixelTools exposes the Vercel screen
+  // capture tools (on since 2.4.0; turning it off is the person's opt-out and
+  // also drops the browser lane's other capture tools).
   headedDefault: false, overlayDefault: true, driverLockEnabled: true, pixelTools: true,
+  // 3.0 desktop identity: passed as AGENT_DESKTOP_SESSION / AGENT_DESKTOP_AGENT_ID
+  // (empty = the engine's own defaults); desktopTrace adds --trace <file>.
+  desktopSession: '', desktopAgentId: '', desktopTrace: false,
   // Browser lane: agent-browser MCP server flags (mcp/policy-relay.mjs).
-  browserTools: 'core', browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false, browserRememberSessions: true,
+  browserTools: DEFAULT_BROWSER_TOOLS, browserProfile: '', browserSession: '', browserStateFile: '', browserCdp: '', browserHeaded: false, browserRememberSessions: true,
   browserExecutablePath: '',
   browserAllowedDomains: '', browserIdleTimeout: '', browserNamespace: '', browserCaCert: '',
   browserUseSystemCa: false, browserDefaultTimeoutMs: 0, browserConfirmActions: '',
+  // 3.0 downloads: plugin-owned folder the browser lane saves into; empty = off.
+  browserDownloadPath: defaultDownloadPath(),
+  // 3.0 high-value upstream browser knobs (each maps to one AGENT_BROWSER_* variable).
+  browserMaxOutput: 0, browserContentBoundaries: true, browserAllowFileAccess: false,
+  browserScreenshotDir: '', browserScreenshotFormat: '', browserScreenshotQuality: 0,
+  browserProxy: '', browserProxyBypass: '', browserUserAgent: '', browserActionPolicy: '',
 });
+
+// Which settings are baked into a lane's process at start, so a save that
+// changes one of them needs that lane restarted to take effect. pixelTools is
+// not here: the relay reads it on every tools/list and tools/call.
+export const BROWSER_LANE_KEYS = Object.freeze([
+  'browserTools', 'browserProfile', 'browserSession', 'browserStateFile', 'browserCdp', 'browserHeaded',
+  'browserExecutablePath', 'browserAllowedDomains', 'browserIdleTimeout', 'browserNamespace', 'browserCaCert',
+  'browserUseSystemCa', 'browserDefaultTimeoutMs', 'browserConfirmActions', 'browserDownloadPath',
+  'browserMaxOutput', 'browserContentBoundaries', 'browserAllowFileAccess', 'browserScreenshotDir',
+  'browserScreenshotFormat', 'browserScreenshotQuality', 'browserProxy', 'browserProxyBypass', 'browserUserAgent',
+  'browserActionPolicy',
+]);
+export const DESKTOP_LANE_KEYS = Object.freeze(['headedDefault', 'desktopSession', 'desktopAgentId', 'desktopTrace']);
+export function laneSettingsChanged(lane, previous, next) {
+  const keys = lane === 'browser' ? BROWSER_LANE_KEYS : DESKTOP_LANE_KEYS;
+  const a = previous ?? {}, b = next ?? {};
+  return keys.some((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+}
 
 export const STOP_SHORTCUT_PATTERN = /^(?:(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(?:Win\+)?(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Enter|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Pause|CapsLock|NumLock|ScrollLock))?$/;
 
@@ -66,9 +130,10 @@ export const LEGACY_SETTINGS_KEYS = Object.freeze(['toolPreset', 'browserToolFla
 // returned so it can be reported. Values typed on the settings page (shortcut,
 // text, numbers) stay strict, so a mistyped one is still refused when saved.
 const SETTING_CHOICES = { indicatorPosition: ['top', 'bottom'] };
-const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserRememberSessions', 'browserUseSystemCa'];
+const SETTING_SWITCHES = ['progressOverlayEnabled', 'indicatorEnabled', 'remoteIndicatorVisible', 'progressOverlayLocked', 'headedDefault', 'overlayDefault', 'driverLockEnabled', 'pixelTools', 'browserHeaded', 'browserRememberSessions', 'browserUseSystemCa', 'browserContentBoundaries', 'browserAllowFileAccess', 'desktopTrace'];
 SETTING_CHOICES.progressOverlayPosition = ['top-right','top-left','bottom-right','bottom-left','custom'];
 SETTING_CHOICES.progressOverlayMode = ['source','summary'];
+SETTING_CHOICES.browserScreenshotFormat = ['', 'png', 'jpeg'];
 // 2.4.3: agent-browser accepts comma-combined tool profiles (`--tools core,debug`).
 // A saved value is a list of these names; normalizeToolProfile() gives its canonical
 // form, and anything else is stale (falls back to the default like a bad choice).
@@ -96,6 +161,9 @@ export function repairStaleSettings(input) {
   return { value, repaired };
 }
 
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\/|\\\\)/;
+const ABSOLUTE_OR_EMPTY = ['browserDownloadPath', 'browserScreenshotDir', 'browserActionPolicy'];
+
 export function normalizeSettings(input = {}) {
   const value = { ...DEFAULT_SETTINGS, ...Object.fromEntries(Object.entries(input).map(([key,value])=>[key,typeof value?.get === 'function' ? value.get() : value])) };
   for (const key of SETTING_SWITCHES) {
@@ -121,16 +189,25 @@ export function normalizeSettings(input = {}) {
   const toolsProfile = typeof value.browserTools === 'string' ? normalizeToolProfile(value.browserTools) : null;
   if (!toolsProfile) throw new Error('browserTools must be one of ' + BROWSER_TOOL_PROFILES.join(', ') + ' or several joined with commas (for example core,debug)');
   value.browserTools = toolsProfile;
-  for (const key of ['browserProfile', 'browserSession', 'browserStateFile', 'browserCdp', 'browserExecutablePath']) {
+  for (const key of ['browserProfile', 'browserSession', 'browserStateFile', 'browserCdp', 'browserExecutablePath', 'browserDownloadPath', 'browserScreenshotDir', 'browserActionPolicy', 'browserProxy', 'browserProxyBypass', 'browserUserAgent', 'desktopSession', 'desktopAgentId']) {
     if (typeof value[key] !== 'string') throw new Error(`${key} must be a string`);
     if (/[\r\n\x00-\x1f]/.test(value[key])) throw new Error(`${key} must be one line`);
     value[key] = value[key].trim();
   }
   if (value.browserSession && !/^[\p{L}\p{N}_-]+$/u.test(value.browserSession)) throw new Error('browserSession may contain letters, numbers, hyphens and underscores');
   if (value.browserCdp && !/^(?:\d{1,5}|https?:\/\/\S+|wss?:\/\/\S+)$/.test(value.browserCdp)) throw new Error('browserCdp must be a port, an http(s):// URL or a ws:// URL');
-  if (value.browserStateFile && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.browserStateFile)) throw new Error('browserStateFile must be an absolute path');
-  if (value.browserExecutablePath && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.browserExecutablePath)) throw new Error('browserExecutablePath must be an absolute path');
-  if (value.browserCaCert && !/^(?:[A-Za-z]:[\\/]|\/)/.test(value.browserCaCert)) throw new Error('browserCaCert must be an absolute path to a PEM file');
+  if (value.browserStateFile && !ABSOLUTE_PATH.test(value.browserStateFile)) throw new Error('browserStateFile must be an absolute path');
+  if (value.browserExecutablePath && !ABSOLUTE_PATH.test(value.browserExecutablePath)) throw new Error('browserExecutablePath must be an absolute path');
+  if (value.browserCaCert && !ABSOLUTE_PATH.test(value.browserCaCert)) throw new Error('browserCaCert must be an absolute path to a PEM file');
+  for (const key of ABSOLUTE_OR_EMPTY) {
+    if (value[key] && !ABSOLUTE_PATH.test(value[key])) throw new Error(`${key} must be an absolute path (or empty)`);
+  }
+  if (value.browserDownloadPath && value.browserDownloadPath.length > 400) throw new Error('browserDownloadPath is too long');
+  for (const key of ['browserProxy', 'browserProxyBypass', 'browserUserAgent']) {
+    if (value[key].length > 500) throw new Error(`${key} is too long`);
+  }
+  if (value.desktopSession && !/^[\p{L}\p{N}_-]{1,64}$/u.test(value.desktopSession)) throw new Error('desktopSession may contain letters, numbers, hyphens and underscores (up to 64)');
+  if (value.desktopAgentId && !/^[\p{L}\p{N}_.:-]{1,64}$/u.test(value.desktopAgentId)) throw new Error('desktopAgentId may contain letters, numbers, _ . : - (up to 64)');
   // agent-browser takes these as a comma-joined list / a single value; keep them
   // one-line and shape-checked so a bad value fails at save, not at daemon start.
   for (const key of ['browserAllowedDomains', 'browserIdleTimeout', 'browserNamespace', 'browserCaCert', 'browserConfirmActions']) {
@@ -146,8 +223,20 @@ export function normalizeSettings(input = {}) {
   for (const entry of value.browserConfirmActions.split(/[,\s]+/).filter(Boolean)) {
     if (!/^[A-Za-z0-9_:*.-]+$/.test(entry)) throw new Error(`browserConfirmActions: "${entry}" is not a policy action id`);
   }
-  if (!Number.isInteger(value.browserDefaultTimeoutMs) || value.browserDefaultTimeoutMs < 0 || value.browserDefaultTimeoutMs > 600000) throw new Error('browserDefaultTimeoutMs must be 0 (engine default) or 1000–600000');
+  // 3.0: a listed confirmation action is answered by agent_browser_confirm /
+  // agent_browser_deny, which only exist in the debug profile. Without them a
+  // held action has no way to proceed and is auto-denied after 60 s — so the
+  // profile gets `debug` added automatically instead of leaving that dead end.
+  if (value.browserConfirmActions.split(/[,\s]+/).filter(Boolean).length) {
+    const parts = value.browserTools.split(',');
+    if (!parts.includes('debug') && !parts.includes('all')) value.browserTools = [...parts, 'debug'].join(',');
+  }
+  if (!Number.isInteger(value.browserDefaultTimeoutMs) || value.browserDefaultTimeoutMs < 0) throw new Error('browserDefaultTimeoutMs must be 0 (engine default) or 1000–30000');
   if (value.browserDefaultTimeoutMs > 0 && value.browserDefaultTimeoutMs < 1000) throw new Error('browserDefaultTimeoutMs must be 0 (engine default) or at least 1000');
+  if (value.browserDefaultTimeoutMs > MAX_BROWSER_DEFAULT_TIMEOUT_MS) throw new Error(`browserDefaultTimeoutMs must be 0 (engine default 25000) or 1000–${MAX_BROWSER_DEFAULT_TIMEOUT_MS} — agent-browser recommends a default below 30000; pass a longer waitTimeoutMs on the single call that needs it`);
+  if (!Number.isInteger(value.browserMaxOutput) || value.browserMaxOutput < 0 || value.browserMaxOutput > 2000000) throw new Error('browserMaxOutput must be an integer between 0 and 2000000 (0 = engine default)');
+  if (!Number.isInteger(value.browserScreenshotQuality) || value.browserScreenshotQuality < 0 || value.browserScreenshotQuality > 100) throw new Error('browserScreenshotQuality must be an integer between 0 and 100 (0 = engine default)');
+  if (!SETTING_CHOICES.browserScreenshotFormat.includes(value.browserScreenshotFormat)) throw new Error('browserScreenshotFormat must be empty, png or jpeg');
   for (const key of ['resumeToken', 'previewToken', 'progressPreviewToken']) {
     if (!Number.isSafeInteger(value[key]) || value[key] < 0) throw new Error(`${key} must be a nonnegative integer`);
   }

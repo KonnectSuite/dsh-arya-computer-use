@@ -637,9 +637,12 @@ test('relay: desktop lane drops desktop_screenshot by default and refuses its ca
   let settings = { pixelTools: false };
   const relay = createPolicyRelay({ lane: 'desktop', child, getDenied: () => deniedTools('desktop', settings), write: (line) => out.push(JSON.parse(line)) });
   assert.deepEqual(deniedTools('desktop', {}), ['desktop_screenshot']);
-  assert.deepEqual(deniedTools('browser', {}), ['agent_browser_screenshot']);
+  assert.deepEqual(deniedTools('browser', {}), ['agent_browser_screenshot', 'agent_browser_record_start', 'agent_browser_diff_screenshot', 'agent_browser_pdf', 'agent_browser_inspect']);
   assert.deepEqual(deniedTools('desktop', { pixelTools: true }), []);
-  assert.deepEqual(PIXEL_TOOL_NAMES.browser, ['agent_browser_screenshot']);
+  assert.deepEqual(PIXEL_TOOL_NAMES.browser, ['agent_browser_screenshot', 'agent_browser_record_start', 'agent_browser_diff_screenshot', 'agent_browser_pdf', 'agent_browser_inspect']);
+  // 3.0: pixelTools off denies every browser capture surface, not only the screenshot tool
+  const browserOff = deniedTools('browser', { pixelTools: false });
+  for (const name of ['agent_browser_screenshot', 'agent_browser_record_start', 'agent_browser_diff_screenshot', 'agent_browser_pdf', 'agent_browser_inspect']) assert.ok(browserOff.includes(name), name + ' is denied when pixel tools are off');
   // 2.4.0: Pixel tools is on by default — the default settings deny nothing on either lane
   assert.deepEqual(deniedTools('desktop', DEFAULT_SETTINGS), []);
   assert.deepEqual(deniedTools('browser', DEFAULT_SETTINGS), []);
@@ -772,7 +775,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
     assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
   }
-  assert.equal(pkg.version, '2.4.3');
+  assert.equal(pkg.version, '3.0.0');
   assert.equal(pkg.bin, undefined);
   assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
   assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
@@ -787,7 +790,10 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(index.includes("via: 'mcpManager'"));
   assert.ok(index.includes("via: 'mcp-client-fallback'"));
   assert.ok(index.includes("toolLoading: lane.toolLoading,"));
-  assert.ok(index.includes("mcpRuntime.manager.restart('arya_desktop')"));
+  assert.ok(index.includes("const serverName = lane === 'browser' ? 'arya_browser' : 'arya_desktop';"), '3.0: the restart helper names both lanes');
+  assert.ok(index.includes('mcpRuntime.manager.restart(serverName)'), '3.0: saving a lane setting restarts that lane');
+  assert.ok(index.includes("laneSettingsChanged('browser', desired, nextSettings)"), '3.0: a browser env change restarts the browser lane');
+  assert.ok(index.includes("laneSettingsChanged('desktop', desired, nextSettings)"), '3.0: a desktop start-up change restarts the desktop lane');
   assert.ok(!index.includes('adapter-server'));
 
   // settings + client: pixelTools kept (labelled as screenshots), retired fields gone
@@ -796,8 +802,8 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(!settings.includes('toolPreset:'));
   assert.ok(!settings.includes('browserToolFlags:'));
   assert.ok(!settings.includes('screenshotDir:'));
-  assert.ok(client.includes("pixelTools: 'Pixel tools (screenshots)'"));
-  assert.ok(client.includes("pixelTools: '像素工具（截图）'"));
+  assert.ok(client.includes("pixelTools: 'Let Arya take screenshots'"));
+  assert.ok(client.includes("pixelTools: '允许 Arya 截图'"));
   assert.ok(client.includes('desktop_screenshot'));
   assert.ok(!client.includes('toolPreset'));
   assert.ok(!client.includes('screenshotDir'));
@@ -808,7 +814,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
 
   // relay: the deny-list names are Vercel's, the vault tools ride the browser lane, observation is read-only
   assert.ok(relay.includes("desktop: ['desktop_screenshot']"));
-  assert.ok(relay.includes("browser: ['agent_browser_screenshot']"));
+  assert.ok(relay.includes("browser: ['agent_browser_screenshot', 'agent_browser_record_start', 'agent_browser_diff_screenshot', 'agent_browser_pdf', 'agent_browser_inspect']"), '3.0: pixel tools off denies every browser capture surface');
   assert.ok(relay.includes("TOOL_DISABLED"));
   assert.ok(relay.includes("getDenied"));
   assert.ok(relay.includes("target.json"));

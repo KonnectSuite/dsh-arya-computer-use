@@ -31,10 +31,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { DEFAULT_SETTINGS, normalizeSettings, STOP_SHORTCUT_PATTERN, repairStaleSettings, readJsonFile } from './mcp/settings.mjs';
+import { DEFAULT_SETTINGS, DEFAULT_BROWSER_TOOLS, MAX_BROWSER_DEFAULT_TIMEOUT_MS, normalizeSettings, STOP_SHORTCUT_PATTERN, repairStaleSettings, readJsonFile, laneSettingsChanged, defaultDownloadPath } from './mcp/settings.mjs';
 import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
+import { readJsonBody } from './mcp/vault-http.mjs';
 import { createBrowserDataHandler, BROWSER_PATH } from './mcp/browser-data.mjs';
 import { listEntries, vaultFilePath } from './mcp/vault.mjs';
 
@@ -48,6 +49,7 @@ const CONSOLE_HIDER_SCRIPT = join(HERE, 'scripts', 'hide-consoles.ps1');
 const PROVIDER_NAME = 'arya-computer-use';
 const RANK = 350;
 const STATUS_PATH = '/plugins/arya/status';
+const LANES_PATH = '/plugins/arya/lanes';
 // Market index that lists this plugin. The market ships no default source, so the
 // plugin registers its own on first apply: users then see "Arya Computer Use" in
 // Plugins -> Arya Plugin Market without pasting a URL, and every tagged release
@@ -330,8 +332,11 @@ const fields = {
   headedDefault: z.boolean().default(false).description('Start the agent-desktop MCP server with --headed so Vercel\'s engine may use real keyboard and mouse input for every call (off: headless, background accessibility actions only). Applies when the desktop lane reconnects.'),
   overlayDefault: z.boolean().default(true).description('Follow the driven window: lets the takeover overlay frame and show the window the agent is driving'),
   driverLockEnabled: z.boolean().default(true).description('One conversation drives the desktop at a time'),
-  pixelTools: z.boolean().default(true).description('Expose the Vercel pixel tools that capture the screen: desktop_screenshot on the desktop lane and agent_browser_screenshot on the browser lane (on by default since 2.4.0; turn off for UIA accessibility / DOM only, no screenshots)'),
-  browserTools: z.string().default('core').description('agent-browser MCP tool profiles the browser lane serves (--tools): one of core, network, state, debug, tabs, react, mobile, webmcp, all — or several joined with commas, e.g. core,debug (64 tools in 0.45.1: adds batch, console, confirm/deny, upload, pdf)'),
+  pixelTools: z.boolean().default(true).description('Expose the Vercel pixel tools that capture the screen (on by default since 2.4.0): desktop_screenshot on the desktop lane and agent_browser_screenshot plus the other capture tools on the browser lane (record_start, diff_screenshot, pdf, inspect). Turn off for UIA accessibility / DOM only: every one of them is dropped from the tool lists and refused on call'),
+  desktopSession: z.string().default('').description('Desktop session name passed to agent-desktop as AGENT_DESKTOP_SESSION (empty = the engine default). Letters, numbers, hyphens, underscores, up to 64'),
+  desktopAgentId: z.string().default('').description('Agent id passed to agent-desktop as AGENT_DESKTOP_AGENT_ID (empty = the engine default)'),
+  desktopTrace: z.boolean().default(false).description('Write an agent-desktop trace file (--trace) to the plugin control folder for diagnosing failed runs; applies when the desktop lane restarts'),
+  browserTools: z.string().default(DEFAULT_BROWSER_TOOLS).description('agent-browser MCP tool profiles the browser lane serves (--tools): one of core, network, state, debug, tabs, react, mobile, webmcp, all — or several joined with commas. Default core,debug,tabs (80 tools in 0.45.1: adds upload, download, wait_for_download, pdf, console, errors, clipboard, batch, diff, confirm/deny, frame switching); all = 161 tools (adds hover, drag, find, get_html and the network/state/mobile/react profiles). Listed as presets on the settings page'),
   browserProfile: z.string().default('').description('Chrome profile name or directory the web lane reuses for sign-ins'),
   browserSession: z.string().default('').description('Default browser session: the browser lane for browsing that is not a saved sign-in (every saved sign-in has its own browser lane; an entry set to the shared session uses this one)'),
   browserStateFile: z.string().default('').description('Saved sign-in state file for the web lane'),
@@ -348,8 +353,19 @@ const fields = {
   browserNamespace: z.string().default('').description('Isolate this install\u2019s agent-browser daemon sockets and saved state from other installs'),
   browserCaCert: z.string().default('').description('Absolute path to a PEM CA certificate the web lane trusts for HTTPS (self-signed internal sites)'),
   browserUseSystemCa: z.boolean().default(false).description('Trust the operating system certificate store in the web lane'),
-  browserDefaultTimeoutMs: z.number().min(0).max(600000).default(0).description('Default per-call timeout for web lane tools in ms; 0 = agent-browser default of 120000'),
-  browserConfirmActions: z.string().default('').description('agent-browser policy actions that always need your approval, comma-separated (e.g. flow_write:deploy, plugin:vault:credential.read)'),
+  browserDefaultTimeoutMs: z.number().min(0).max(MAX_BROWSER_DEFAULT_TIMEOUT_MS).default(0).description('Default timeout for web lane tool calls in ms; 0 = agent-browser default of 25000. 1000–30000 (agent-browser recommends keeping the default below 30000); a longer single wait goes on the call as waitTimeoutMs, up to the host ceiling of 300000'),
+  browserConfirmActions: z.string().default('').description('agent-browser engine policy actions that are held for confirmation, comma-separated (e.g. eval, download, flow_write:deploy). This is enforced by the browser engine, not a prompt to you: the agent releases a held action with agent_browser_confirm or refuses it with agent_browser_deny (both in the debug profile, added automatically when this is set); an unanswered hold is auto-denied after 60 s'),
+  browserDownloadPath: z.string().default(defaultDownloadPath()).description('Folder the browser lane saves downloads into (AGENT_BROWSER_DOWNLOAD_PATH). After each finished download the plugin moves the file into <folder>\\<session>\\<name>, verifies it on disk and returns its real path in the tool result (arya.path). Empty turns managed downloads off. Ignored while a browser is attached over CDP'),
+  browserMaxOutput: z.number().min(0).max(2000000).default(0).description('Cap the characters a browser tool returns (AGENT_BROWSER_MAX_OUTPUT); 0 = the engine default'),
+  browserContentBoundaries: z.boolean().default(true).description('Wrap page content in untrusted-content boundary markers (AGENT_BROWSER_CONTENT_BOUNDARIES) so the model can tell page text from its own instructions'),
+  browserAllowFileAccess: z.boolean().default(false).description('Let web pages load local file:// addresses in the browser lane (AGENT_BROWSER_ALLOW_FILE_ACCESS; Chromium only)'),
+  browserScreenshotDir: z.string().default('').description('Default folder for browser screenshots (AGENT_BROWSER_SCREENSHOT_DIR); empty = the engine default'),
+  browserScreenshotFormat: z.union([z.const(''), z.const('png'), z.const('jpeg')]).default('').description('Default browser screenshot format (AGENT_BROWSER_SCREENSHOT_FORMAT); empty = png'),
+  browserScreenshotQuality: z.number().min(0).max(100).default(0).description('Default JPEG quality for browser screenshots, 1–100 (AGENT_BROWSER_SCREENSHOT_QUALITY); 0 = the engine default'),
+  browserProxy: z.string().default('').description('Proxy server for the browser lane (AGENT_BROWSER_PROXY), e.g. http://127.0.0.1:8080'),
+  browserProxyBypass: z.string().default('').description('Hosts that skip the proxy (AGENT_BROWSER_PROXY_BYPASS), comma-separated'),
+  browserUserAgent: z.string().default('').description('User-Agent string the browser lane sends (AGENT_BROWSER_USER_AGENT); empty = the browser default'),
+  browserActionPolicy: z.string().default('').description('Absolute path to an agent-browser JSON action policy file (AGENT_BROWSER_ACTION_POLICY)'),
 };
 export const SettingsConfig = z.object(fields);
 
@@ -498,21 +514,41 @@ export async function apply(ctx, config) {
 
   // Host-side activity lease: publishes activity.json (drives begin/end/
   // progress on the takeover helper) and enforces the driver lock.
-  installActivity(ctx, runtime.activityFile, { getSettings: () => desired });
+  installActivity(ctx, runtime.activityFile, { getSettings: () => desired, takeover });
 
+  // 3.0: every lane reads settings.json when it starts, so a save that changes
+  // a lane setting restarts THAT lane right away - no "after the next MCP
+  // restart" dead end. The last restart result and a pending fallback notice
+  // are reported on the status route.
+  const laneState = { restarts: { browser: null, desktop: null }, needsRestart: { browser: false, desktop: false } };
+  const restartLane = (lane, reason) => {
+    const serverName = lane === 'browser' ? 'arya_browser' : 'arya_desktop';
+    if (!(mcpRuntime.via === 'mcpManager' && mcpRuntime.manager && typeof mcpRuntime.manager.restart === 'function')) {
+      laneState.needsRestart[lane] = true;
+      return Promise.resolve({ ok: false, reason: 'fallback', message: 'Restart AryaCode to apply this lane setting.' });
+    }
+    laneState.restarts[lane] = { at: new Date().toISOString(), reason, pending: true };
+    return Promise.resolve().then(() => mcpRuntime.manager.restart(serverName)).then(() => {
+      laneState.restarts[lane] = { at: new Date().toISOString(), reason, ok: true };
+      laneState.needsRestart[lane] = false;
+      return { ok: true };
+    }, error => {
+      const message = error?.message ?? String(error);
+      laneState.restarts[lane] = { at: new Date().toISOString(), reason, ok: false, error: message };
+      ctx.logger.warn('dsh-arya-computer-use: could not restart the %s lane: %s', lane, message);
+      return { ok: false, error: message };
+    });
+  };
   const applySettings = next => {
     // Windows readers can briefly deny replacement. Keep desired unchanged on
     // a failed write so the next poll retries the pending settings.
     const nextSettings = normalizeSettings(next);
     atomicJson(runtime.configFile, nextSettings);
-    const headedChanged = nextSettings.headedDefault !== desired.headedDefault;
+    const browserChanged = laneSettingsChanged('browser', desired, nextSettings);
+    const desktopChanged = laneSettingsChanged('desktop', desired, nextSettings);
     desired = nextSettings;
-    // --headed is a server-start flag (D3). With the manager path the desktop
-    // lane is restarted so the new flag applies now; the fallback path needs
-    // AryaCode restarted instead.
-    if (headedChanged && mcpRuntime.via === 'mcpManager' && mcpRuntime.manager) {
-      Promise.resolve().then(() => mcpRuntime.manager.restart('arya_desktop')).catch(error => ctx.logger.warn('dsh-arya-computer-use: could not restart the desktop lane for the headed change: %s', error?.message ?? String(error)));
-    }
+    if (browserChanged) void restartLane('browser', 'settings-saved');
+    if (desktopChanged) void restartLane('desktop', 'settings-saved');
     return Promise.resolve();
   };
 
@@ -593,10 +629,31 @@ export async function apply(ctx, config) {
     try { return listEntries(vaultFilePath(), desired).map((entry) => entry.browserSession).filter((name) => typeof name === 'string' && name); } catch { return []; }
   };
   const browserDataHandler = createBrowserDataHandler({ getSettings: () => desired, getLanes: browserLaneNames });
+  // 3.0: the settings page's Restart buttons call this loopback, same-origin
+  // route (GET = the restart facts; POST {action:'restart', lane} = restart now).
+  function lanesHandler(req, res) {
+    if (!isLoopbackAddress(req?.socket?.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'loopback_only' });
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      return sendJson(res, 200, { ok: true, via: mcpRuntime.via, canRestart: Boolean(mcpRuntime.manager && typeof mcpRuntime.manager.restart === 'function'), restarts: laneState.restarts, needsRestart: laneState.needsRestart });
+    }
+    if (req.method !== 'POST') { res.writeHead(405, { Allow: 'GET, HEAD, POST' }); return res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' })); }
+    const origin = req.headers?.origin;
+    if (origin !== undefined) {
+      let same = false;
+      try { same = new URL(String(origin)).host === String(req.headers?.host ?? ''); } catch { same = false; }
+      if (!same) return sendJson(res, 403, { ok: false, error: 'origin_mismatch' });
+    }
+    readJsonBody(req, 4096).then(body => {
+      const lane = body?.lane === 'desktop' ? 'desktop' : body?.lane === 'browser' ? 'browser' : null;
+      if (!body || body.action !== 'restart' || !lane) return sendJson(res, 400, { ok: false, error: 'bad_request' });
+      return restartLane(lane, 'button').then(result => sendJson(res, 200, { lane, ...result }));
+    }).catch(error => sendJson(res, 400, { ok: false, error: String(error?.message ?? error) }));
+  }
   ctx.inject(['webServer'], web => {
     web.effect(() => web.webServer.register({ kind: 'exact', path: STATUS_PATH, handler: statusHandler }), 'arya-computer-use: status route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: VAULT_PATH, handler: vaultHandler }), 'arya-computer-use: vault route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: BROWSER_PATH, handler: browserDataHandler }), 'arya-computer-use: browser data route');
+    web.effect(() => web.webServer.register({ kind: 'exact', path: LANES_PATH, handler: lanesHandler }), 'arya-computer-use: lanes route');
   });
   function statusHandler(req, res) {
     if (!isLoopbackAddress(req?.socket?.remoteAddress)) return sendJson(res, 403, { error: 'loopback_only' });
@@ -646,6 +703,7 @@ export async function apply(ctx, config) {
       driver: activity?.active ? { sessionId: activity.sessionId, turn: activity.turn } : null,
       mcp: mcpStatus,
       lanes: { browser: laneFacts('info-browser.json'), desktop: laneFacts('info-desktop.json') },
+      lanesControl: { via: mcpRuntime.via, canRestart: Boolean(mcpRuntime.manager && typeof mcpRuntime.manager.restart === 'function'), restarts: laneState.restarts, needsRestart: laneState.needsRestart },
       engines: { versions: engineVersions, elevated: typeof process.windowsElevated === 'boolean' ? process.windowsElevated : null, lease, browsers: detectedBrowsers() },
       state: readJson(runtime.stateFile),
     });

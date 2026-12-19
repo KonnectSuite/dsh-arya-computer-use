@@ -69,6 +69,10 @@ export class TakeoverControl {
     this.targetFile=targetFile;
     this.progressPreviewToken=this.config.progressPreviewToken;
     this.activityFile=activityFile;this.seriesHeld=false;this.seriesIndicator=false;this.seriesKey=null;this.stoppedSeriesKey=null;this.blockedSeries=new Map();
+    // 3.0: callers (the host activity hook) subscribe here, so an Esc press
+    // stops the call that is running right now for the desktop AND the browser
+    // lane (fail() fires them with the stop message).
+    this.stopListeners = new Set();
     this.eventName = `Local\\DSH-ARYA-${randomUUID()}`; this.waiters = new Map(); this.nextId = 0;
     this.resumeToken = this.config.resumeToken; this.previewToken = this.config.previewToken; this.pauseMessage = STOPPED;
     this.disabledForTest = process.env.NODE_ENV === 'test' && process.env.ARYA_TEST_NO_TAKEOVER === '1';
@@ -171,8 +175,15 @@ export class TakeoverControl {
       if(!this.disabledForTest&&this.progressPreviewToken>0)await this.command('progress',{enabled:true,preview:true,settings:this.config,remoteIndicatorVisible:this.config.remoteIndicatorVisible,progress:PREVIEW_PROGRESS});
     }
   }
-  // A quiet lease (browser-lane calls) checks the stopped state and counts as an
-  // action in progress, but neither shows the indicator nor arms the stop keys.
+  // Subscribe to a stop (Esc or the custom shortcut). Returns the unsubscribe.
+  onStopped(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this.stopListeners.add(listener);
+    return () => { this.stopListeners.delete(listener); };
+  }
+  // A quiet lease checks the stopped state and counts as an action in progress
+  // without showing the indicator; 3.0 drives both lanes with the full lease
+  // (visible banner + progress panel, Esc stops the running call).
   async begin({ quiet = false } = {}) {
     await this.sync();
     if(this.seriesHeld&&this.blockedSeries.has(this.seriesKey))throw new Error(this.blockedSeries.get(this.seriesKey));
@@ -199,6 +210,7 @@ export class TakeoverControl {
     this.persist(String(error?.message ?? error));
     // This also covers a control-file or presentation failure while input runs.
     this.child?.stdin.write(JSON.stringify({command:'stop'})+'\n',()=>{});
+    for (const listener of [...this.stopListeners]) { try { listener(new Error(this.pauseMessage)); } catch { /* a listener must never break the stop */ } }
     this.onStop(new Error(this.pauseMessage));
   }
   async start() {

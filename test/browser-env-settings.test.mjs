@@ -107,7 +107,8 @@ test('2.4.3 tool profiles: comma-combined profiles are accepted and canonical (c
   assert.equal(normalizeToolProfile('core,nope'), null);
   assert.equal(normalizeToolProfile(''), null);
   assert.equal(normalizeSettings({ browserTools: 'core,debug' }).browserTools, 'core,debug');
-  assert.equal(normalizeSettings({}).browserTools, 'core');
+  assert.equal(normalizeSettings({}).browserTools, 'core,debug,tabs', '3.0 default is the everyday surface (80 tools measured on 0.45.1)');
+  assert.equal(normalizeSettings({ browserTools: 'core' }).browserTools, 'core');
   assert.throws(() => normalizeSettings({ browserTools: 'core,nope' }), /browserTools must be one of/);
   const bad = repairStaleSettings({ ...DEFAULT_SETTINGS, browserTools: 'everything' });
   assert.equal(bad.value.browserTools, undefined);
@@ -117,7 +118,9 @@ test('2.4.3 tool profiles: comma-combined profiles are accepted and canonical (c
   assert.deepEqual(sloppy.repaired, []);
   // the page and the host schema offer the combined option too
   const client = readFileSync('C:\\Tools\\_arya\\plugins-030\\dsh-arya-computer-use\\client.js', 'utf8');
-  assert.ok(client.includes("['core,debug', 64]"), 'the settings menu lists core,debug');
+  assert.ok(client.includes("id: 'core,debug,tabs', short: 'core,debug,tabs · 80'"), 'the settings menu lists the everyday preset (core,debug,tabs, 80 tools)');
+  assert.ok(client.includes("id: 'core,debug', short: 'core,debug · 76'"), 'the settings menu lists core,debug (76 tools measured)');
+  assert.ok(client.includes("id: 'all', short: 'all · 161'"), 'the settings menu lists everything (161 tools)');
   const index = readFileSync('C:\\Tools\\_arya\\plugins-030\\dsh-arya-computer-use\\index.js', 'utf8');
   assert.ok(index.includes('or several joined with commas'), 'the schema description says profiles can be combined');
 });

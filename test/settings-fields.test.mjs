@@ -33,7 +33,10 @@ test('2.3.1 settings fields: every field the settings page renders has a spec in
 
   // the exact field whose read threw in 2.3.0
   assert.match(specsSrc, /boolField\('browserRememberSessions'\)/, 'the Remember browser sessions switch is declared as a boolean field');
-  assert.ok(client.includes("model.field('browserRememberSessions').text === 'true'"), 'the Web lane tab reads it through the model');
+  // 3.0: the rebuilt page reads every field through fieldText()/on(), both built on model.field(name).text
+  assert.ok(client.includes("const fieldText = (name) => { try { return model.field(name).text; } catch { return ''; } };"), 'every field read goes through model.field(name).text');
+  assert.ok(client.includes("const on = (name) => fieldText(name) === 'true';"), 'switches read their boolean through the model');
+  assert.ok(client.includes("on('browserRememberSessions')"), 'the Web lane tab reads Remember browser sessions through the model');
   assert.ok(declared.has('browserRememberSessions'));
 });
 

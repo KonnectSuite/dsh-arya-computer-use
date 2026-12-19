@@ -3,11 +3,23 @@
 // adapter only knows individual calls, so the lease lives here. Publishes
 // activity.json (read by TakeoverControl for the overlay/indicator/Esc-kill)
 // and enforces the driver lock: one conversation drives the desktop at a time.
-import { atomicJson } from './takeover.mjs';
+import { atomicJson, STOPPED } from './takeover.mjs';
 
 export function isDesktopTool(name = '') {
   // The lanes are Vercel's own MCP servers: desktop tools are named desktop_*.
   return /^mcp__arya_desktop__desktop_[a-z_]+$/.test(name);
+}
+
+// 3.0: the browser lane is part of the same control surface - its agent_browser_*
+// tools and vault_fill (the one vault tool that drives that browser) count for
+// the driver lock, the takeover indicator, the progress panel and the Esc stop
+// exactly like desktop calls do. vault_list / vault_get / vault_learn are local
+// vault reads and proposals: they neither show the indicator nor hold the lock.
+export function isBrowserTool(name = '') {
+  return /^mcp__arya_browser__(?:agent_browser_[a-z_]+|vault_fill)$/.test(name);
+}
+export function isComputerUseTool(name = '') {
+  return isDesktopTool(name) || isBrowserTool(name);
 }
 
 export const ACTIVITY_IDLE_MS = 30000;
@@ -22,7 +34,7 @@ const callArguments = value => {
   if (typeof value === 'string') try { return JSON.parse(value); } catch { return {}; }
   return value && typeof value === 'object' ? value : {};
 };
-const shortName = name => String(name ?? '').replace(/^mcp__arya_desktop__/, '');
+const shortName = name => String(name ?? '').replace(/^mcp__arya_desktop__/, '').replace(/^mcp__arya_browser__agent_browser_/, '').replace(/^mcp__arya_browser__/, '');
 const cleanText = text => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 const tail = (text, limit) => text.length > limit ? '…' + text.slice(-(limit - 1)) : text;
 
@@ -52,6 +64,29 @@ const LABELS = {
   desktop_cursor_overlay_enable: 'enable engine overlay', desktop_cursor_overlay_disable: 'disable engine overlay',
   desktop_trace_show: 'show engine trace', desktop_trace_export: 'export engine trace',
   desktop_sandbox_install: 'install sandbox', desktop_sandbox_create: 'create sandbox', desktop_sandbox_start: 'start sandbox', desktop_sandbox_stop: 'stop sandbox', desktop_sandbox_status: 'read sandbox status', desktop_sandbox_list: 'list sandboxes', desktop_sandbox_rm: 'remove sandbox', desktop_sandbox_exec: 'run in the sandbox',
+  // 3.0: the browser lane (agent-browser 0.45.1 tools, by short name).
+  open: 'open a web page', read: 'read the web page', snapshot: 'look at the web page', click: 'click in the web page', dblclick: 'double-click in the web page',
+  fill: 'fill in the web page', type: 'type in the web page', press: 'send a key press to the page', keydown: 'hold a key in the page', keyup: 'release a key in the page',
+  keyboard_type: 'type with the keyboard', keyboard_insert_text: 'insert text in the page', select: 'choose an option in the page', check: 'tick a page checkbox', uncheck: 'untick a page checkbox',
+  scroll: 'scroll the web page', scroll_into_view: 'scroll to an element', hover: 'hover over the page', focus: 'focus a page element', drag: 'drag in the web page',
+  upload: 'upload a file to the web page', download: 'download a file from the web page', wait_for_download: 'wait for the download', pdf: 'save the page as PDF',
+  screenshot: 'take a page screenshot', eval: 'run a script in the page', close: 'close the browser', back: 'go back in the browser', forward: 'go forward in the browser', reload: 'reload the web page',
+  tab_new: 'open a new tab', tab_list: 'list the tabs', tab_switch: 'switch tabs', tab_close: 'close a tab', tab_keep: 'keep a tab', window_new: 'open a window', frame_switch: 'switch into a frame', frame_main: 'switch to the main frame',
+  wait_ms: 'wait', wait_for_selector: 'wait for an element', wait_for_text: 'wait for text', wait_for_url: 'wait for the address', wait_for_load: 'wait for the page to load', wait_for_function: 'wait for the page state',
+  get_text: 'read page text', get_html: 'read page HTML', get_value: 'read a field value', get_attr: 'read an attribute', get_url: 'read the page address', get_title: 'read the page title',
+  get_count: 'count page elements', get_box: 'measure a page element', get_styles: 'read element styles', is_visible: 'check if visible', is_enabled: 'check if enabled', is_checked: 'check if ticked',
+  find: 'find page elements', console: 'read the browser console', errors: 'read page errors', network_requests: 'read network requests', network_request: 'read a network request',
+  clipboard_read: 'read the clipboard', clipboard_write: 'write the clipboard', clipboard_copy: 'copy in the page', clipboard_paste: 'paste in the page',
+  batch: 'run a page batch', diff_snapshot: 'compare page snapshots', diff_screenshot: 'compare page screenshots', diff_url: 'compare page addresses',
+  confirm: 'confirm a held page action', deny: 'deny a held page action', dialog_status: 'read a page dialog', dialog_accept: 'accept a page dialog', dialog_dismiss: 'dismiss a page dialog',
+  tools_profiles: 'view tool profiles', a11y: 'read accessibility', trace_start: 'start a page trace', trace_stop: 'stop the page trace', record_start: 'record the page', record_stop: 'stop recording the page',
+  highlight: 'highlight a page element', inspect: 'inspect the page', mouse_move: 'move the pointer in the page', mouse_down: 'press the pointer in the page', mouse_up: 'release the pointer in the page', mouse_wheel: 'scroll the wheel in the page',
+  set_viewport: 'set the viewport', set_device: 'set the device', set_geo: 'set the location', set_offline: 'set offline mode', set_headers: 'set request headers', set_credentials: 'set credentials', set_media: 'set media mode',
+  storage_get: 'read site storage', storage_set: 'write site storage', storage_clear: 'clear site storage', cookies_get: 'read cookies', cookies_set: 'set cookies', cookies_clear: 'clear cookies',
+  state_save: 'save browser state', state_load: 'load browser state', state_list: 'list browser state', state_clear: 'clear browser state', state_show: 'show browser state',
+  auth_save: 'save a browser sign-in', auth_login: 'sign in in the browser', auth_list: 'list browser sign-ins', auth_show: 'show a browser sign-in', auth_delete: 'delete a browser sign-in',
+  flow_list: 'list page flows', flow_run: 'run a saved flow', flow_steps: 'read flow steps', flow_save: 'save a page flow',
+  vault_list: 'read saved sign-ins', vault_get: 'read a saved sign-in', vault_fill: 'fill a saved sign-in', vault_learn: 'propose sign-in notes',
   // DSH's own tools that often run inside a computer-use turn.
   read_image: 'view screenshot', web_search: 'search web', web_fetch: 'read web page',
 };
@@ -98,7 +133,7 @@ function addAction(progress, label) {
   return action;
 }
 
-export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs = PROGRESS_LINGER_MS, getSettings = () => ({}) } = {}) {
+export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs = PROGRESS_LINGER_MS, getSettings = () => ({}), takeover = null } = {}) {
   let owner, lingering, closed = false, needsPublish = true;
   // A turn's text that arrived before its first computer-use call (usually the
   // model deciding to use the desktop). Kept in memory only, per running turn,
@@ -119,10 +154,12 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
     atomicJson(file, {
       active: !!owner, sessionId: owner?.id ?? null, turn: owner?.turn ?? null, indicator: !!owner,
       expiresAt: owner ? Date.now() + 5000 : 0,
-      // Desktop calls in flight right now (desktop tools only; a browser-lane
-      // call never counts). TakeoverControl arms the overlay on pending > 0 and
-      // ends it when pending falls back to 0.
+      // Computer-use calls in flight right now - desktop AND browser (3.0:
+      // the browser lane is visible and stoppable like the desktop lane).
+      // TakeoverControl arms the overlay on pending > 0 and ends it when
+      // pending falls back to 0.
       pending: owner ? owner.pending : 0,
+      lane: owner?.lane ?? null,
       ...(shown && getSettings().progressOverlayEnabled !== false ? { progress: shown.progress } : {}),
       ...(!owner && lingering ? { lingerUntil: lingering.until } : {}),
     });
@@ -145,7 +182,8 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
   ctx.on('tools/execute', async (exec, next) => {
     const session = exec.agent?.session;
     const turn = exec.agent?.phase?.kind === 'running' ? exec.agent.phase.turn : undefined;
-    if (!isDesktopTool(exec.name)) {
+    const computerTool = isComputerUseTool(exec.name);
+    if (!computerTool) {
       // Another DSH tool inside a computer-use turn gets a line in the step
       // history when it has a plain-language name; nothing else changes.
       const label = owner && session?.id === owner.id && turn === owner.turn ? actionLabel(exec.name, callArguments(exec.arguments)) : '';
@@ -167,7 +205,7 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
       if (owner && owner.id !== session.id) {
         // Driver lock: one conversation drives the desktop at a time.
         if (getSettings().driverLockEnabled !== false) {
-          throw new Error('COMPUTER_USE_BUSY: Another conversation is driving the desktop. Wait for that operation series to finish, ask the user to stop it (Esc), or turn off the driver lock in Computer Use settings before retrying.');
+          throw new Error('COMPUTER_USE_BUSY: Another conversation is driving the computer (desktop or browser). Wait for that operation series to finish, ask the user to stop it (Esc), or turn off the driver lock in Computer Use settings before retrying.');
         }
         owner = undefined; // driver lock off: the newest conversation takes over
       }
@@ -178,14 +216,47 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
       const current = owner;
       if (current.turn !== turn) { current.turn = turn; current.desktop = false; current.progress = startOwner(session, turn); }
       const args = callArguments(exec.arguments), tool = shortName(exec.name);
-      current.desktop = true;
+      current.desktop = isDesktopTool(exec.name);
+      current.lane = current.desktop ? 'desktop' : 'browser';
       const action = addAction(current.progress, actionLabel(tool, args) || tool);
       current.pending++;
       current.progress.status = 'acting';
       current.progress.tool = tool;
       publish();
+      // 3.0: the takeover lease (Esc stop + indicator + progress) for both
+      // lanes. The lease is taken after the first publish so the takeover sees
+      // this turn's own series key and can auto-resume a new request after an
+      // earlier stop; a series the person stopped is refused here.
+      let leased = false, stopPromise = null, releaseStop = null;
+      if (takeover && computerTool) {
+        try {
+          await takeover.begin({ quiet: false });
+          leased = true;
+        } catch (error) {
+          action.state = 'error';
+          current.pending--;
+          current.lastActive = Date.now();
+          if (current.pending === 0) { current.progress.status = 'waiting'; current.progress.tool = ''; current.progress.action = ''; }
+          publish();
+          throw error;
+        }
+        if (typeof takeover.onStopped === 'function') {
+          stopPromise = new Promise((resolve) => {
+            releaseStop = takeover.onStopped((error) => {
+              const message = error?.message && error.message !== 'Error' ? error.message : STOPPED;
+              resolve({ __aryaStopped: true, message });
+            });
+          });
+        }
+      }
       try {
-        const result = readableAbort(exec, await next());
+        let result;
+        if (stopPromise) {
+          const raced = await Promise.race([next(), stopPromise]);
+          if (raced && raced.__aryaStopped) {
+            result = { isError: true, content: [{ type: 'text', text: 'Error: ' + raced.message }], error: new Error(raced.message) };
+          } else result = readableAbort(exec, raced);
+        } else result = readableAbort(exec, await next());
         action.state = result?.isError ? 'error' : 'done';
         current.progress.lastAction = { tool, status: result?.isError ? 'error' : 'returned' };
         return result;
@@ -194,6 +265,8 @@ export function installActivity(ctx, file, { idleMs = ACTIVITY_IDLE_MS, lingerMs
         current.progress.lastAction = { tool, status: 'error' };
         throw error;
       } finally {
+        try { releaseStop?.(); } catch { /* already gone */ }
+        if (leased && takeover) { try { await takeover.end({ quiet: false }); } catch { /* helper gone */ } }
         current.pending--;
         current.lastActive = Date.now();
         if (current.pending === 0) { current.progress.status = 'waiting'; current.progress.tool = ''; current.progress.action = ''; }

@@ -29,12 +29,13 @@
 //    this relay actually started and how many tools were listed.
 
 import { spawn } from 'node:child_process';
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, platform, arch } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { DEFAULT_SETTINGS, readJsonFile } from './settings.mjs';
+import { DEFAULT_SETTINGS, MAX_RELAY_WAIT_MS, readJsonFile } from './settings.mjs';
+import { createDownloadManager, DOWNLOAD_TOOLS, parseEnvelope } from './downloads.mjs';
 import { isVaultTool, callVaultTool, vaultToolsFor } from './vault-relay.mjs';
 import { listEntries, vaultFilePath } from './vault.mjs';
 
@@ -44,10 +45,14 @@ export const LANES = ['desktop', 'browser'];
 
 /* ------------------------------------------------------------ pixel policy */
 
-// The two Vercel tools that turn the screen into pixels, one per lane.
+// The Vercel tools that turn the screen or page into pixels. With pixelTools
+// off every one of them is dropped from the tool lists and refused on call:
+// not only the two screenshot tools but every other capture surface the debug
+// profile carries (video recording, screenshot diff, PDF print, DevTools
+// inspect), so "pixel tools off" really means nothing is captured.
 export const PIXEL_TOOL_NAMES = Object.freeze({
   desktop: ['desktop_screenshot'],
-  browser: ['agent_browser_screenshot'],
+  browser: ['agent_browser_screenshot', 'agent_browser_record_start', 'agent_browser_diff_screenshot', 'agent_browser_pdf', 'agent_browser_inspect'],
 });
 
 // 2.4.1 (Windows): the one extra Chrome launch argument the browser lane adds
@@ -64,7 +69,7 @@ export function deniedTools(lane, settings = {}) {
 export function pixelRefusal(lane, name) {
   const message = lane === 'desktop'
     ? `${name} captures the screen as pixels and pixel tools are off: the desktop lane is UIA-only. Turn on Pixel tools in Settings -> Plugins -> Computer Use to allow screenshots. Nothing ran.`
-    : `${name} captures the page as pixels and pixel tools are off. Turn on Pixel tools in Settings -> Plugins -> Computer Use to allow screenshots. Nothing ran.`;
+    : `${name} captures the page as pixels and pixel tools are off (screenshots, recording, PDF print and page inspection are all capture surfaces). Turn on Pixel tools in Settings -> Plugins -> Computer Use to allow them. Nothing ran.`;
   const payload = { ok: false, error: 'TOOL_DISABLED', tool: name, lane, message };
   return { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, isError: true };
 }
@@ -349,6 +354,30 @@ export function browserEnv(settings = {}, base = process.env) {
   if (domains.length) env.AGENT_BROWSER_ALLOWED_DOMAINS = domains.join(',');
   const timeout = Number(settings.browserDefaultTimeoutMs);
   if (Number.isFinite(timeout) && timeout >= 1000) env.AGENT_BROWSER_DEFAULT_TIMEOUT = String(Math.round(timeout));
+  // 3.0: downloads — native Windows separators (a forward-slash path measured
+  // as "Download was canceled" on 0.45.1) and never while attached over CDP
+  // (the engine rejects a download path there).
+  const downloadPath = text(settings.browserDownloadPath);
+  if (downloadPath && !cdp) env.AGENT_BROWSER_DOWNLOAD_PATH = platform() === 'win32' ? downloadPath.replace(/\//g, '\\') : downloadPath;
+  // 3.0: high-value upstream knobs, one AGENT_BROWSER_* variable each.
+  const maxOutput = Number(settings.browserMaxOutput);
+  if (Number.isInteger(maxOutput) && maxOutput > 0) env.AGENT_BROWSER_MAX_OUTPUT = String(maxOutput);
+  if (settings.browserContentBoundaries === true) env.AGENT_BROWSER_CONTENT_BOUNDARIES = '1';
+  if (settings.browserAllowFileAccess === true) env.AGENT_BROWSER_ALLOW_FILE_ACCESS = '1';
+  const shotDir = text(settings.browserScreenshotDir);
+  if (shotDir) env.AGENT_BROWSER_SCREENSHOT_DIR = platform() === 'win32' ? shotDir.replace(/\//g, '\\') : shotDir;
+  const shotFormat = text(settings.browserScreenshotFormat);
+  if (shotFormat) env.AGENT_BROWSER_SCREENSHOT_FORMAT = shotFormat;
+  const shotQuality = Number(settings.browserScreenshotQuality);
+  if (Number.isInteger(shotQuality) && shotQuality > 0) env.AGENT_BROWSER_SCREENSHOT_QUALITY = String(shotQuality);
+  const proxy = text(settings.browserProxy);
+  if (proxy) env.AGENT_BROWSER_PROXY = proxy;
+  const proxyBypass = text(settings.browserProxyBypass);
+  if (proxyBypass) env.AGENT_BROWSER_PROXY_BYPASS = proxyBypass;
+  const userAgent = text(settings.browserUserAgent);
+  if (userAgent) env.AGENT_BROWSER_USER_AGENT = userAgent;
+  const actionPolicy = text(settings.browserActionPolicy);
+  if (actionPolicy) env.AGENT_BROWSER_ACTION_POLICY = actionPolicy;
   return env;
 }
 
@@ -455,7 +484,8 @@ export function annotateHeaded(result) {
 //   observe  { file, enabled? } desktop only: write the overlay target file
 //   onFacts  optional (facts) => void after a tools/list response
 //   write    where host-bound lines go (default process.stdout)
-export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, restore = null, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null } = {}) {
+export const MAX_PENDING_CALLS = 1024;
+export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, restore = null, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null, downloads = null, audit = null, maxWaitMs = MAX_RELAY_WAIT_MS } = {}) {
   const pendingVault = new Map();
   const pendingList = new Set();
   const pendingCalls = new Map();
@@ -570,7 +600,26 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       const call = pendingCalls.get(msg.id);
       pendingCalls.delete(msg.id);
       observeResult(call.name, call.args, msg);
-      if (lane === 'desktop' && msg.result && annotateHeaded(msg.result)) { write(JSON.stringify(msg)); return; }
+      const finishWith = (result, settled) => {
+        if (typeof audit === 'function') {
+          try {
+            audit({ ts: new Date().toISOString(), lane, tool: call.name, ok: !(result && result.isError === true), durationMs: Date.now() - call.at, session: typeof call.args?.session === 'string' ? call.args.session : null, ...(settled ? { download: { path: settled.path, bytes: settled.bytes, name: settled.name, session: settled.session } } : {}) });
+          } catch { /* audit is best effort */ }
+        }
+        const annotated = result && lane === 'desktop' ? annotateHeaded(result) : false;
+        if (result !== msg.result || annotated) write(JSON.stringify({ ...msg, result }));
+        else write(line);
+      };
+      // 3.0 downloads: wait for the file on disk before answering, whatever
+      // the vendor envelope said (see mcp/downloads.mjs).
+      if (call.dl && downloads) {
+        Promise.resolve(downloads.finish({ name: call.name, args: call.args, result: msg.result, token: call.dl }))
+          .then((out) => finishWith(out?.result ?? msg.result, out?.settled ?? null))
+          .catch(() => finishWith(msg.result, null));
+        return;
+      }
+      finishWith(msg.result, null);
+      return;
     }
     write(line);
   }
@@ -595,6 +644,14 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: pixelRefusal(lane, name) }));
         return;
       }
+      // 3.0: no single wait may outlast the harness's 315 s call ceiling. A
+      // longer waitTimeoutMs / timeoutMs from the model is clamped to the
+      // relay ceiling so the engine answers (or times out) first instead of
+      // the host cutting the call with an answer that explains nothing.
+      for (const key of ['waitTimeoutMs', 'timeoutMs']) {
+        const value = Number(args?.[key]);
+        if (Number.isFinite(value) && value > maxWaitMs) { args = { ...args, [key]: maxWaitMs }; msg.params.arguments = args; rewritten = true; }
+      }
       const mapped = mapRefArgs(name, args);
       if (mapped) { args = mapped; msg.params.arguments = mapped; rewritten = true; }
       // 2.4.0 Remember browser sessions, per lane. agent-browser 0.45.1 keeps a
@@ -611,8 +668,8 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         try { on = typeof restore === 'function' ? Boolean(restore()) : Boolean(restore); } catch { on = false; }
         if (on) { args = { ...args, restore: true }; msg.params.arguments = args; rewritten = true; }
       }
-      pendingCalls.set(msg.id, { name, args });
-      if (pendingCalls.size > 256) pendingCalls.delete(pendingCalls.keys().next().value);
+      pendingCalls.set(msg.id, { name, args, at: Date.now(), dl: downloads ? downloads.begin(name, args) : null });
+      if (pendingCalls.size > MAX_PENDING_CALLS) pendingCalls.delete(pendingCalls.keys().next().value);
     }
     if (msg.method === 'tools/list' && msg.id !== undefined) {
       pendingList.add(msg.id);
@@ -687,6 +744,16 @@ function publishFacts(file, facts) {
   }
 }
 
+// 3.0 persistent audit trail: one JSONL line per tool call (desktop and
+// browser lanes), bounded to the current and one previous 2 MB file.
+export function appendAudit(file, entry) {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    try { if (statSync(file).size > 2 * 1024 * 1024) renameSync(file, join(dirname(file), 'audit.prev.jsonl')); } catch { /* no file yet */ }
+    appendFileSync(file, JSON.stringify(entry) + '\n');
+  } catch { /* audit is best effort: never fail a call for it */ }
+}
+
 async function main() {
   const laneArg = (process.argv[2] || process.env.ARYA_RELAY_LANE || 'desktop').toLowerCase();
   const lane = laneArg === 'browser' ? 'browser' : 'desktop';
@@ -712,11 +779,21 @@ async function main() {
     // D3: the headed switch is a server-start flag; every call shares it.
     const flags = ['mcp', ...(settings.headedDefault === true ? ['--headed'] : [])];
     env = { ...process.env };
+    // 3.0: optional desktop session identity (agent-desktop 1.4.1 reads both
+    // AGENT_DESKTOP_SESSION and AGENT_DESKTOP_AGENT_ID) and an optional trace
+    // file written into our control folder.
+    if (text(settings.desktopSession)) env.AGENT_DESKTOP_SESSION = text(settings.desktopSession);
+    if (text(settings.desktopAgentId)) env.AGENT_DESKTOP_AGENT_ID = text(settings.desktopAgentId);
+    const traceFile = join(control, 'desktop-trace.jsonl');
+    if (settings.desktopTrace === true) flags.push('--trace', traceFile);
     child = spawn(native, flags, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
     base = {
       lane, server: 'agent-desktop mcp', native, nativeMode,
       headed: settings.headedDefault === true, flags: flags.slice(1),
       pixelTools: settings.pixelTools === true,
+      desktopSession: text(settings.desktopSession) || null,
+      desktopAgentId: text(settings.desktopAgentId) || null,
+      trace: settings.desktopTrace === true ? traceFile : null,
     };
   } else {
     const args = browserArgs(settings);
@@ -739,6 +816,7 @@ async function main() {
       env: Object.keys(env).filter((k) => k.startsWith('AGENT_BROWSER_')),
       executablePath: text(settings.browserExecutablePath) || null,
       pixelTools: settings.pixelTools === true,
+      downloadPath: text(settings.browserDownloadPath) && !text(settings.browserCdp) ? (platform() === 'win32' ? text(settings.browserDownloadPath).replace(/\//g, '\\') : text(settings.browserDownloadPath)) : null,
     };
   }
 
@@ -752,10 +830,20 @@ async function main() {
     process.exit(code ?? (signal ? 1 : 0));
   });
 
+  // 3.0: the download folder for this lane (never while attached over CDP).
+  const downloadDirNow = () => {
+    const current = readSettings();
+    const dir = text(current.browserDownloadPath);
+    if (!dir || text(current.browserCdp)) return null;
+    return platform() === 'win32' ? dir.replace(/\//g, '\\') : dir;
+  };
+  if (lane === 'browser' && downloadDirNow()) { try { mkdirSync(downloadDirNow(), { recursive: true }); } catch { /* best effort */ } }
   const relay = createPolicyRelay({
     lane,
     child,
     getDenied: () => deniedTools(lane, readSettings()),
+    downloads: lane === 'browser' ? createDownloadManager({ dir: downloadDirNow, sessionDefault: () => text(readSettings().browserSession) || 'default' }) : null,
+    audit: (entry) => { try { if (entry?.tool) appendAudit(join(control, 'audit.jsonl'), entry); } catch { /* best effort */ } },
     vault: lane === 'browser',
     vaultOptions: lane === 'browser' ? { getSettings: readSettings } : {},
     restore: lane === 'browser' ? () => rememberRestoreEnabled(readSettings()) : null,
