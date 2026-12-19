@@ -74,7 +74,7 @@ export const HELP_TOOL_DEFINITION = Object.freeze({
 // turns Yes off until a fresh one is taken, and a timeout is never a yes.
 export const APPROVAL_TOOL_NAME = 'agent_browser_request_approval';
 export const APPROVAL_TOOL_WIRE = 'mcp__arya_browser__agent_browser_request_approval';
-export const APPROVAL_FRESH_MS = 15000;
+export const APPROVAL_FRESH_MS = 90000;
 
 export const APPROVAL_TOOL_DEFINITION = Object.freeze({
   name: APPROVAL_TOOL_NAME,

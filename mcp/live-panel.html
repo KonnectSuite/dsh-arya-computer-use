@@ -98,7 +98,7 @@
   let state = null, lease = null, seq = 0, lastFrameAt = 0, promptId = null, promptEndsAt = 0, controlled = false;
   let token = null;
   let frameW = 0, frameH = 0; // page size in CSS px reported with the frame
-  let promptKind = null, pictureAt = null, freshMs = 15000, lastRefreshAt = 0;
+  let promptKind = null, pictureAt = null, freshMs = 90000, lastRefreshAt = 0;
 
   function post(path, body) {
     return fetch('/plugins/arya/live' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false }));
@@ -133,7 +133,7 @@
     const p = state?.prompt;
     if (p) {
       promptId = p.id; promptEndsAt = p.expiresAt; promptKind = p.kind || 'request_user_help';
-      pictureAt = p.pictureAt || null; freshMs = p.freshMs || 15000;
+      pictureAt = p.pictureAt || null; freshMs = p.freshMs || 90000;
       const approval = promptKind === 'approval';
       $('prompt').classList.remove('hidden');
       $('why').textContent = approval ? 'Approval needed' : (REASONS[p.reason] || 'Needs you');
@@ -183,7 +183,7 @@
       freshEl.textContent = 'Snapshots are off — text-only approval. Yes — do it approves this one action only.' + targetTxt;
       return;
     }
-    const limit = freshMs || 15000;
+    const limit = freshMs || 90000;
     const age = pictureAt ? (Date.now() - pictureAt) : Infinity;
     const stale = !pictureAt || age > limit;
     yes.disabled = stale;

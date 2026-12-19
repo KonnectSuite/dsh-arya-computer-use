@@ -3159,7 +3159,7 @@ window.__ModuleLoader__.load({
         why && h('div', { className: 'why' }, why),
         h('div', { className: 'ttl' }, title),
         !settled && (args.detail || args.changes) && h('div', { className: 'det' }, String(args.detail || args.changes).slice(0, 500)),
-        !settled && h(LiveFrame, { title: 'Take control of the browser', minHeight: 560, maxHeight: 940 }),
+        !settled && h(LiveFrame, { title: 'Take control of the browser', minHeight: 560, maxHeight: 1400 }),
         !settled && h('div', { className: 'det', role: 'note' }, approvalAsk ? 'Choose Yes — do it or No — cancel in the card below. One yes covers this one action only; silence or a timeout is never a yes.' : 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'),
         settled && outcomeLine && h('div', { className: 'outcome', 'data-arya-help-outcome': 'true' }, outcomeLine),
         settled && resultText && outcomeLine !== resultText && h('div', { className: 'det', style: { opacity: .68, fontSize: '12px', overflowWrap: 'anywhere' } }, resultText.slice(0, 400)));
