@@ -3085,19 +3085,35 @@ window.__ModuleLoader__.load({
     // The live panel, sized by what it reports (no clipped chrome, no inner scrollbar).
     function LiveFrame({ title, minHeight, maxHeight }) {
       const ref = React.useRef(null);
+      // The panel reports its height every second (postMessage) and, same-origin, the
+      // frame can also measure the card directly. Height lives in state: a direct
+      // style write was reset to the initial 560px on the next chat re-render (the
+      // deep-dive timer ticks every second), which left an inner scrollbar clipping the header.
+      const [box, setBox] = React.useState(null);
       React.useEffect(() => {
+        const clampH = (raw) => { const hgt = Number(raw); if (!Number.isFinite(hgt) || hgt <= 0) return null; return Math.max(minHeight || 300, Math.min(maxHeight || 980, Math.round(hgt))); };
+        const apply = (raw) => { const v = clampH(raw); if (v !== null) setBox((prev) => (prev === v ? prev : v)); };
         const onMsg = (e) => {
-          if (!ref.current || !e.data || e.data.type !== 'arya-live-height') return;
-          if (e.source !== ref.current.contentWindow) return;
-          const hgt = Number(e.data.height);
-          if (!Number.isFinite(hgt)) return;
-          ref.current.style.height = Math.max(minHeight || 300, Math.min(maxHeight || 980, Math.round(hgt))) + 'px';
+          if (!e.data || e.data.type !== 'arya-live-height') return;
+          if (ref.current && e.source && ref.current.contentWindow && e.source !== ref.current.contentWindow) return;
+          apply(e.data.height);
+        };
+        const measure = () => {
+          try {
+            const doc = ref.current && ref.current.contentDocument;
+            if (!doc) return;
+            const card = doc.getElementById('card');
+            const hgt = card ? card.getBoundingClientRect().height : (doc.body ? doc.body.scrollHeight : 0);
+            if (hgt > 0) apply(hgt + 6);
+          } catch { /* cross-origin: postMessage only */ }
         };
         window.addEventListener('message', onMsg);
-        return () => window.removeEventListener('message', onMsg);
+        const timer = setInterval(measure, 500);
+        return () => { window.removeEventListener('message', onMsg); clearInterval(timer); };
       }, [minHeight, maxHeight]);
-      return h('iframe', { ref, title, src: LIVE + '/panel', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: (minHeight || 520) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
+      return h('iframe', { ref, title, src: LIVE + '/panel', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: ((box || minHeight || 520)) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
     }
+
     function outcomeFromText(text) {
       const s = String(text || '');
       if (/^Finished:/i.test(s)) { const m = s.match(/had control for about (\d+) min/i); return m ? ('You had control · ' + m[1] + ' min · then Arya continued') : 'Finished — Arya continued'; }

@@ -63,6 +63,11 @@ test('rework: the settled help row shows who had control instead of "Request end
 test('rework: the live panel iframe is auto-sized from the panel (no clipped chrome)', () => {
   assert.ok(client.includes("e.data.type !== 'arya-live-height'"));
   assert.ok(client.includes('function LiveFrame('));
+  // the frame height lives in state and is also measured from the same-origin card: a direct style write was
+  // reset to the initial 560px on every chat re-render, leaving an inner scrollbar that clipped the header
+  assert.ok(client.includes('React.useState(null)'), 'LiveFrame keeps its measured height in state');
+  assert.ok(client.includes('contentDocument'), 'LiveFrame measures the same-origin panel card directly');
+  assert.ok(client.includes('maxHeight: 1400'), 'the help card may grow tall enough for the approval prompt (no inner scroll)');
   assert.ok(panel.includes('function reportHeight()'));
   assert.ok(panel.includes("type: 'arya-live-height'"));
   assert.ok(panel.includes('flex-wrap:wrap; gap:6px 10px'));
