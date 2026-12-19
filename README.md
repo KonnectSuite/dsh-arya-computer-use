@@ -12,7 +12,7 @@ Computer use for DeepSeek Harness / AryaCode, built on Vercel's own MCP servers 
 password vault and a takeover UI: the driven window is framed, the progress panel shows each
 action, and a global **Esc** stops it.
 
-**3.0.0 unlocks both lanes:** the browser lane serves the everyday tool surface by default (80 tools,
+**3.0.0 unlocks both lanes:** the browser lane serves the everyday tool surface by default (80 browser tools plus the 4 vault tools = 84,
 with all 161 one preset away), downloads are plugin-owned and verified on disk, browser calls are
 visible and stoppable like desktop calls, a saved lane setting restarts its lane by itself, every
 limit is below the harness ceiling, and the settings page is rebuilt around the knobs. Every
@@ -28,7 +28,7 @@ setting and rule is listed in [docs/3.0.0.md](docs/3.0.0.md).
   `desktop_batch`, …) and **80 browser tools in the default `core,debug,tabs` profile**
   (`agent_browser_open`, `agent_browser_snapshot`, `agent_browser_fill`, `agent_browser_download`,
   `agent_browser_batch`, `agent_browser_console`, `agent_browser_tabs_*`, …), plus the plugin's
-  four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`).
+  four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`) — **80 browser + 4 vault = 84 tools** listed to Arya in the default profile.
 - **The tool surface is unlocked (3.0.0).** Up to 2.4.3 the browser lane listed `core` only (36
   tools), which left upload, download, wait_for_download, pdf, console, errors, clipboard, batch,
   diff, confirm/deny, frame switching, hover, drag, find and get_html unreachable without hunting
@@ -169,12 +169,12 @@ into a profile.
 ## Usage
 
 1. After install, open **Settings -> Plugins -> Computer Use**. The header chips show both lanes at
-   a glance — **Desktop apps — Ready · 75** and **Browser — Ready · 80** on a healthy install — and
+   a glance — **Desktop apps — Ready · 75 tools** (or **Desktop apps — Ready (not elevated) · 75 tools** when AryaCode is not running as administrator) and **Browser — Ready · 80 browser + 4 vault = 84 tools** on a healthy install — and
    **Status** has the full facts (engine versions, tool counts, applied environment).
 2. **Pixel tools** is on: the agent can use `agent_browser_screenshot` or `desktop_screenshot` when
    it needs to see the page or window. Turn on **Real mouse and keyboard** only when an app needs
    physical input; saving restarts the desktop lane with `--headed`. Leave **Tools Arya can use** on
-   **Everyday (recommended) — core,debug,tabs · 80**; switch to **Everything — all · 161** when a
+   **Everyday (recommended) — 80 tools · core,debug,tabs** (plus the 4 vault tools); switch to **Everything — 161 tools · all** when a
    task needs hover, drag, find, get_html or the network/state/mobile profiles. Both are listed in
    the menu with their measured tool counts and token cost.
 3. Ask the agent in chat to operate an application or a web page. Vercel's own tools do the work;
@@ -198,18 +198,19 @@ into a profile.
   while a stop is in force; a notice when the host could not restart a lane.
 - **Safety at a glance:** screenshots on/off, real mouse & keyboard on/off, one driver on/off,
   websites listed or any, action holds some/none, tool profile with its count.
-- **Desktop apps:** Real mouse and keyboard · Follow the driven window · One conversation drives
-  at a time (with a one-line consequence caption each); Screen capture (Pixel tools); Stop and
+- **Desktop apps:** Use the real mouse and keyboard · Outline the app Arya is working in · One conversation drives
+  at a time (with a one-line consequence caption each); Screen capture (Let Arya take screenshots); Stop and
   resume (Esc — always works — and the custom stop shortcut); Advanced desktop options (Desktop
-  session name, Agent id, Write a trace file, Restart desktop lane).
+  session name, Desktop agent id, Write a desktop trace file, Restart desktop lane).
 - **Browser:** Safety and limits first (Allowed websites, Remember browser sessions — shown paused
-  with the reason while an allowlist or CDP is in place, Actions needing confirmation); Browser
+  with the reason while an allowlist or CDP is in place, Engine holds for confirmation); Browser
   behaviour (Show the browser window, Download folder with Browse, Clear browser data); Tools Arya
-  can use (preset menu with measured counts and the token note); Advanced browser options (browser
-  executable, Chrome profile, default session, Connect to my browser, saved sign-in state,
-  namespace, idle timeout, custom CA certificate, trust the system store, default call timeout, max
-  output, untrusted-content boundaries, local file access, screenshot folder/format/JPEG quality,
-  proxy and bypass, user agent, action policy file, Restart browser lane).
+  can use — its one row is **Tool set** — a preset menu with plain names, measured counts and the
+  token note; Advanced browser options (Browser executable path, Chrome profile, default session,
+  Connect to my browser, Saved sign-in state, namespace, idle timeout, custom CA certificate, trust
+  the system store, default call timeout, max output per call, Mark page content as untrusted,
+  Allow local file addresses, screenshot folder/format/Screenshot JPEG quality, proxy and bypass,
+  User-Agent override, action policy file, Restart browser lane).
 - **On-screen indicator & panel:** indicator banner, remote visibility, position, linger, text,
   agent name, preview; progress panel on/off, lock, mode, lock shortcut, geometry, open panel.
 - **Password vault** and **Status** as described in [docs/vault.md](docs/vault.md).
@@ -301,23 +302,23 @@ hand. [docs/3.0.0.md](docs/3.0.0.md) has the full one-row-per-knob reference.
 
 | Setting | Default | What it does | Variable / argument |
 | --- | --- | --- | --- |
-| Pixel tools (screenshots) — `pixelTools` | on | On: `desktop_screenshot` and the browser capture tools are listed and work. Off: every capture surface is dropped and refused (`TOOL_DISABLED`) — desktop `desktop_screenshot`; browser `agent_browser_screenshot`, `agent_browser_record_start`, `agent_browser_diff_screenshot`, `agent_browser_pdf`, `agent_browser_inspect`. Applies to the next call. | relay-side |
-| Real mouse and keyboard — `headedDefault` | off | On: the desktop MCP server starts with `--headed` (every call may use physical input). Saving a change restarts the desktop lane. | `--headed` |
-| Follow the driven window — `overlayDefault` | on | Lets the takeover overlay frame and show the window the agent is driving. | relay-side |
+| Let Arya take screenshots — `pixelTools` | on | On: `desktop_screenshot` and the browser capture tools are listed and work. Off: every capture surface is dropped and refused (`TOOL_DISABLED`) — desktop `desktop_screenshot`; browser `agent_browser_screenshot`, `agent_browser_record_start`, `agent_browser_diff_screenshot`, `agent_browser_pdf`, `agent_browser_inspect`. Applies to the next call. | relay-side |
+| Use the real mouse and keyboard — `headedDefault` | off | On: the desktop MCP server starts with `--headed` (every call may use physical input). Saving a change restarts the desktop lane. | `--headed` |
+| Outline the app Arya is working in — `overlayDefault` | on | Lets the takeover overlay frame and show the window the agent is driving. | relay-side |
 | One conversation drives at a time — `driverLockEnabled` | on | Driver lock over both lanes — desktop and browser. | relay-side |
 | Custom stop shortcut — `stopShortcut` | empty | A second shortcut that stops a run like Esc. Esc is always shown as Esc. | takeover helper |
 | Desktop session name — `desktopSession` | empty | Names the desktop session passed to agent-desktop. | `AGENT_DESKTOP_SESSION` |
-| Agent id — `desktopAgentId` | empty | Agent id passed to agent-desktop. | `AGENT_DESKTOP_AGENT_ID` |
-| Write a trace file — `desktopTrace` | off | Writes an agent-desktop `--trace` file into the plugin control folder. | `--trace` |
+| Desktop agent id — `desktopAgentId` | empty | Agent id passed to agent-desktop. | `AGENT_DESKTOP_AGENT_ID` |
+| Write a desktop trace file — `desktopTrace` | off | Writes an agent-desktop `--trace` file into the plugin control folder. | `--trace <control>\desktop-trace.jsonl` |
 
 **Browser lane**
 
 | Setting | Default | What it does | Variable |
 | --- | --- | --- | --- |
-| Tools Arya can use — `browserTools` | `core,debug,tabs` (80) | agent-browser profiles (`--tools`): Everyday 80, Everything `all` 161, Core 36, `core,debug` 76, debug 40, tabs 14, network 9, state 27, react 8, mobile 15, webmcp 4, or any combination. `debug` is added automatically when Actions needing confirmation is set. Saving a change restarts the browser lane. | `--tools` |
+| Tool set — `browserTools` (card title: Tools Arya can use) | `core,debug,tabs` (80 browser + 4 vault = 84) | agent-browser profiles (`--tools`), plain name first: Everyday (recommended) 80 · core,debug,tabs, Everything 161 · all, Core only 36 · core, Core + debugging 76 · core,debug, Debugging only 40, Tabs only 14, Network only 9, Saved state only 27, React inspection only 8, Mobile and devices only 15, WebMCP only 4, or any combination. `debug` is added automatically when Engine holds for confirmation is set. Saving a change restarts the browser lane. | `--tools` |
 | Allowed websites — `browserAllowedDomains` | empty | Domain patterns the lane may open, comma-separated. Pauses Remember browser sessions while set. Saving restarts the browser lane. | `AGENT_BROWSER_ALLOWED_DOMAINS` |
 | Remember browser sessions — `browserRememberSessions` | on | Keeps each lane signed in: saves and restores its cookies and local storage by session name (`restore: true` on open / tab_new). Shown paused while an allowlist or CDP attach is in place. | relay-side |
-| Actions needing confirmation — `browserConfirmActions` | empty | Engine policy actions held for confirmation; released with `agent_browser_confirm` or refused with `agent_browser_deny`; auto-denied after 60 s. `debug` is added automatically. | `AGENT_BROWSER_CONFIRM_ACTIONS` |
+| Engine holds for confirmation (advanced) — `browserConfirmActions` | empty | Engine policy actions held for confirmation; released with `agent_browser_confirm` or refused with `agent_browser_deny`; auto-denied after 60 s. `debug` is added automatically. | `AGENT_BROWSER_CONFIRM_ACTIONS` |
 | Show the browser window — `browserHeaded` | off | Visible browser instead of headless. | `AGENT_BROWSER_HEADED=1` |
 | Download folder — `browserDownloadPath` | `<home>\Downloads\Arya Computer Use` | Managed downloads: each finished file is moved into `<folder>\<session>\<name>`, verified on disk and its real path returned as `arya.path`. Empty = off; ignored over CDP. | `AGENT_BROWSER_DOWNLOAD_PATH` |
 | Browser executable, Chrome profile, default session, saved sign-in state, Connect to my browser | empty | The browser to launch, the profile to reuse, the default session (`--session`), a state file, a CDP endpoint to attach to. | `AGENT_BROWSER_EXECUTABLE_PATH`, `_PROFILE`, `_STATE`, `_CDP` |
@@ -344,7 +345,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 3.0.0 suite has **146 cases**: `test/downloads.test.mjs` (13: the managed tools, extension
+The 3.0.0 suite has **153 cases** (146 + 7 added by the post-review rework, `test/rework-3.0.test.mjs`): `test/downloads.test.mjs` (13: the managed tools, extension
 sniffing, safe names and collision suffixes, envelope reading, the three measured download cases,
 same-name and outside-folder files, nothing-new passthrough, the relay end to end, wait clamping,
 native download path), `test/browser-lane-control.test.mjs` (8: classification, overlay wording for
@@ -361,7 +362,7 @@ settings-page lockstep). `test/downloads-live-shapes.test.mjs` adds 6 cases shap
 
 See [CHANGELOG.md](CHANGELOG.md). **3.0.0** unlocks the browser and desktop lanes: managed
 downloads verified on disk with the real path returned; the default browser surface is
-`core,debug,tabs` (80 tools) with `all` (161) and every profile selectable and listed with its
+`core,debug,tabs` (80 browser tools + 4 vault = 84 listed) with `all` (161) and every profile selectable and listed with its
 measured count; browser calls take the takeover lease, the driver lock and the Esc stop path; a
 saved lane setting restarts its lane automatically with Restart buttons and a truthful fallback
 notice; timeouts are clamped below the harness ceiling (300 000 ms wait inside a 315 000 ms

@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
         webToolsGroup: '暴露哪些工具',
         webBrowserGroup: '使用哪个浏览器',
         webNetworkGroup: '网络与信任',
-        browserTools: 'Arya 可用的工具',
+        browserTools: '工具集',
         browserToolsHint: '浏览器通道提供哪些 agent-browser 工具档位（0.45.1 实测）：默认「日常」core,debug,tabs = 80 个（增加上传、下载、等待下载、PDF、控制台、页面错误、剪贴板、批量、对比、确认/拒绝、框架切换）；「全部」all = 161 个（另有悬停、拖动、查找、get_html、网络、状态、手机模拟、React）；「核心」core = 36 个。保存后浏览器通道会重启。',
         browserProfile: 'Chrome 配置',
         browserProfileHint: '配置名称（如 Default）或目录路径，让网页通道复用你的登录状态。',
@@ -191,7 +191,9 @@ window.__ModuleLoader__.load({
         statusUnavailable: '状态不可用。',
         statusRefresh: '刷新',
         vaultTitle: '密码保险库',
-        vaultIntro: '已保存的登录信息，代理可在你指定的网站上使用。密码用你的 Windows 账户（DPAPI）加密，不会显示在此页面或模型面前：vault_list 不返回密码，vault_fill 对主机不匹配的页面一律拒绝。写在“供代理使用”里的内容——何时使用这条登录、如何登录——就是代理挑选登录信息并按你的步骤操作的依据。',
+        vaultIntro: 'Arya 可以在你指定的网站上使用这些已保存的登录信息。密码在这台电脑上加密保存，不会显示给 Arya，也不会显示在这个页面上。',
+        vaultHow: '保险库如何工作',
+        vaultIntroDetail: '密码在这台电脑上用你的 Windows 账户（DPAPI）加密。Arya 能调用的保险库工具是 vault_list、vault_get、vault_fill 和 vault_learn：vault_list 从不返回密码，vault_fill 会拒绝与保存站点地址不一致的页面。在“供 Arya 使用”里写的内容——何时使用这条登录、如何登录——就是 Arya 挑选登录信息并按你的步骤操作的依据。',
         vaultAddHint: '点击按钮后才会发送。',
         vaultEmpty: '添加一条登录信息，代理就能在需要登录的网站上使用它，而不必向你索要密码。',
         vaultSite: '站点',
@@ -232,7 +234,7 @@ window.__ModuleLoader__.load({
         vaultHidePassword: '隐藏密码',
         vaultAddSub: '保存后密码会被加密，之后不会再显示。',
         vaultEditSub: '密码留空则保留已保存的密码。',
-        vaultPasswordHint: '用你的 Windows 账户（DPAPI）加密。',
+        vaultPasswordHint: '在这台电脑上用你的 Windows 账户加密保存。',
         vaultSaveAdd: '保存登录信息',
         vaultAgentTitle: '供代理使用',
         vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。',
@@ -408,7 +410,7 @@ window.__ModuleLoader__.load({
         elevatedNo: '未提权（需以管理员身份重启 AryaCode）',
         elevatedUnknown: '未知',
         statusLease: '驱动锁目录',
-        leaseYes: '存在',
+        leaseYes: '已安装',
         leaseNo: '缺失（以管理员身份启动 AryaCode 后会自动创建）',
         statusEngines: '引擎自检',
         engineOk: '正常',
@@ -516,11 +518,22 @@ window.__ModuleLoader__.load({
         pixelToolsCaption: '默认开启：截图可能包含屏幕上的任何可见内容。关闭：不进行任何屏幕、页面或视频捕获。',
         headedDefaultCaption: '关闭：仅后台控件操作。开启：指针会真实移动，窗口会获得焦点。',
         driverLockCaption: '同时覆盖桌面应用和浏览器。',
-        browserToolsSummary: '日常（80 个）覆盖下载、上传、控制台、剪贴板、标签页和框架。全部（161 个）另有悬停、拖动、查找、get_html/value/attr，以及网络、状态、手机模拟和 React 档位。',
+        browserToolsSummary: '日常 = 核心 + 调试 + 标签页（80 个浏览器工具），覆盖下载、上传、控制台、剪贴板、标签页和框架。全部（161 个浏览器工具）另有悬停、拖动、查找、get_html/value/attr，以及网络、状态、手机模拟和 React 档位。只要核心 + 调试、不要标签页档位，是 76 个。',
         toolsCostNote: '档位越大，每次请求附带的工具说明越多（日常约 1.6 万 token，全部约 2.7 万）。',
         toolsPresetEveryday: '日常（推荐）',
         toolsPresetAll: '全部',
         toolsPresetCore: '仅核心',
+        toolsPresetCoreDebug: '核心 + 调试',
+        toolsPresetDebug: '仅调试',
+        toolsPresetTabs: '仅标签页',
+        toolsPresetNetwork: '仅网络',
+        toolsPresetState: '仅保存的状态',
+        toolsPresetReact: '仅 React 检查',
+        toolsPresetMobile: '仅移动设备',
+        toolsPresetWebmcp: '仅 WebMCP',
+        toolsSplit: '{b} 个浏览器 + {v} 个保险库 = {t} 个工具',
+        toolsNowLine: '现在向 Arya 列出的工具：{p} — {c}。',
+        readyNotElevated: '就绪（未提权）',
         browserRememberPausedDomains: '已暂停——设置了「允许的网站」时不可用（引擎不允许恢复会话与网站允许列表同时使用）。',
         browserRememberPausedCdp: '已暂停——通过 CDP 附加的浏览器保留自己的登录状态。',
         browserDownloadPath: '下载文件夹',
@@ -675,7 +688,7 @@ window.__ModuleLoader__.load({
         webToolsGroup: 'Which tools',
         webBrowserGroup: 'Which browser',
         webNetworkGroup: 'Network and trust',
-        browserTools: 'Tools Arya can use',
+        browserTools: 'Tool set',
         browserToolsHint: 'Which agent-browser tool profiles the browser lane serves (measured on 0.45.1): Everyday core,debug,tabs = 80 tools (adds upload, download, wait_for_download, pdf, console, errors, clipboard, batch, diff, confirm/deny, frame switching); Everything all = 161 tools (also hover, drag, find, get_html, network, state, mobile, react); Core = 36. Saving restarts the browser lane.',
         browserProfile: 'Chrome profile',
         browserProfileHint: 'A profile name such as Default, or a directory path, so the web lane reuses your sign-ins.',
@@ -750,7 +763,9 @@ window.__ModuleLoader__.load({
         statusUnavailable: 'Status unavailable.',
         statusRefresh: 'Refresh',
         vaultTitle: 'Password vault',
-        vaultIntro: 'Saved sign-ins the agent may use on the sites you name. Passwords are encrypted with your Windows account (DPAPI) and never shown to this page or to the model: vault_list returns no password and vault_fill refuses any page whose host does not match the entry site. What you write under "For your agent" - when to use the login and how to sign in - is what the agent reads to pick the right login and follow your steps.',
+        vaultIntro: 'Saved sign-ins Arya may use on the sites you name. Passwords are scrambled on this PC and never shown to Arya or to this page.',
+        vaultHow: 'How the vault works',
+        vaultIntroDetail: 'Passwords are encrypted on this PC with your Windows account (DPAPI). The vault tools Arya can call are vault_list, vault_get, vault_fill and vault_learn: vault_list never returns a password, and vault_fill refuses any page whose address does not match the site the sign-in is for. What you write under \"For your agent\" - when to use the login and how to sign in - is what Arya reads to pick the right login and follow your steps.',
         vaultAddHint: 'Nothing is sent until you press the button.',
         vaultEmpty: 'Add a sign-in to let the agent log in to a site instead of asking you for a password.',
         vaultSite: 'Site',
@@ -791,7 +806,7 @@ window.__ModuleLoader__.load({
         vaultHidePassword: 'Hide password',
         vaultAddSub: 'The password is encrypted when saved and never shown again.',
         vaultEditSub: 'Leave the password blank to keep the saved one.',
-        vaultPasswordHint: 'Encrypted with your Windows account (DPAPI).',
+        vaultPasswordHint: 'Encrypted on this PC with your Windows account.',
         vaultSaveAdd: 'Save sign-in',
         vaultAgentTitle: 'For your agent',
         vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.',
@@ -967,7 +982,7 @@ window.__ModuleLoader__.load({
         elevatedNo: 'not elevated — restart AryaCode as administrator',
         elevatedUnknown: 'unknown',
         statusLease: 'Lease root',
-        leaseYes: 'present',
+        leaseYes: 'installed',
         leaseNo: 'missing — start AryaCode as administrator and it is created',
         statusEngines: 'Engine self-check',
         engineOk: 'ok',
@@ -1075,11 +1090,22 @@ window.__ModuleLoader__.load({
         pixelToolsCaption: 'On by default: a screenshot can include anything visible on your screen. Off: no screen, page or video capture at all.',
         headedDefaultCaption: 'Off: background controls only. On: the pointer really moves and windows take focus.',
         driverLockCaption: 'Covers both lanes: desktop apps and the browser.',
-        browserToolsSummary: 'Everyday (80 tools) covers downloads, uploads, console, clipboard, tabs and frames. Everything (161) adds hover, drag, find, get_html/value/attr, and the network, state, mobile and react profiles.',
+        browserToolsSummary: 'Everyday is Core + debugging + tabs (80 browser tools) and covers downloads, uploads, console, clipboard, tabs and frames. Everything (161 browser tools) adds hover, drag, find, get_html/value/attr, and the network, state, mobile and react profiles. Core + debugging without the tabs profile is 76.',
         toolsCostNote: 'A bigger set sends more tool descriptions with every request (Everyday about 16k tokens, Everything about 27k).',
         toolsPresetEveryday: 'Everyday (recommended)',
         toolsPresetAll: 'Everything',
         toolsPresetCore: 'Core only',
+        toolsPresetCoreDebug: 'Core + debugging',
+        toolsPresetDebug: 'Debugging only',
+        toolsPresetTabs: 'Tabs only',
+        toolsPresetNetwork: 'Network only',
+        toolsPresetState: 'Saved state only',
+        toolsPresetReact: 'React inspection only',
+        toolsPresetMobile: 'Mobile and devices only',
+        toolsPresetWebmcp: 'WebMCP only',
+        toolsSplit: '{b} browser + {v} vault = {t} tools',
+        toolsNowLine: 'Listed to Arya now: {p} — {c}.',
+        readyNotElevated: 'Ready (not elevated)',
         browserRememberPausedDomains: 'Paused — not available while Allowed websites is set (the engine cannot restore a session together with a website allowlist).',
         browserRememberPausedCdp: 'Paused — a browser attached over CDP keeps its own sign-ins.',
         browserDownloadPath: 'Download folder',
@@ -1344,7 +1370,7 @@ window.__ModuleLoader__.load({
       [data-arya-settings] .arya-info svg *{fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round}
       [data-arya-settings] .arya-field{flex-direction:column;gap:5px}
       [data-arya-settings] .arya-field .arya-item-main{width:100%;gap:4px}
-      [data-arya-settings] .arya-input{background:var(--arya-control);color:var(--arya-fg);border:.5px solid var(--arya-line-strong);border-radius:var(--dsw-radius-sm,8px);padding:5px 8px;font:inherit;font-size:13px;min-width:0;width:100%}
+      [data-arya-settings] .arya-input{box-sizing:border-box;background:var(--arya-control);color:var(--arya-fg);border:.5px solid var(--arya-line-strong);border-radius:var(--dsw-radius-sm,8px);padding:5px 8px;font:inherit;font-size:13px;min-width:0;width:100%}
       [data-arya-settings] .arya-caption{font-size:12px;color:var(--arya-subtle)}
       [data-arya-settings] .arya-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 0 2px}
       [data-arya-settings] .arya-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;border:0.5px solid var(--arya-line);background:var(--arya-sunken);font-size:12px;line-height:1.5;color:var(--arya-fg)}
@@ -1547,10 +1573,10 @@ window.__ModuleLoader__.load({
           : h(React.Fragment, null,
             statCard('lane-browser', browser && browser.native ? 'done' : 'warning', 'statusLaneBrowser', [
               fact('f-engine', 'factEngine', 'agent-browser ' + (versions['agent-browser'] || '?')),
-              browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + browser.toolCount + ' ' + tr('toolsUnit') : '')) : null,
+              browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + toolWords(browser.toolCount, vaultToolsOf(browser)) : '')) : null,
               browser ? fact('f-native', 'factNative', modeName(browser.nativeMode)) : null,
             ]),
-            statCard('lane-desktop', desktop && desktop.nativeMode !== 'shim' ? 'done' : 'warning', 'statusLaneDesktop', [
+            statCard('lane-desktop', desktop && desktop.nativeMode !== 'shim' && engines.elevated !== false ? 'done' : 'warning', 'statusLaneDesktop', [
               fact('f-engine', 'factEngine', 'agent-desktop ' + (versions['agent-desktop'] || '?')),
               desktop ? fact('f-tools', 'factTools', (desktop.toolCount != null ? desktop.toolCount + ' / ' + (desktop.toolsTotal != null ? desktop.toolsTotal : '?') : '?') + (desktop.via ? ' · ' + desktop.via : '') + (desktop.pixelTools === false ? ' · ' + tr('pixelToolsFactOff') : '')) : null,
             ], [engines.elevated === true ? chip('success', tr('elevatedYes')) : engines.elevated === false ? chip('danger', tr('elevatedNo')) : chip('quiet', tr('elevatedUnknown')),
@@ -1610,7 +1636,10 @@ window.__ModuleLoader__.load({
       [data-arya-vault] .v-search{position:relative;display:flex;align-items:center}
       [data-arya-vault] .v-search svg{position:absolute;left:9px;width:14px;height:14px;color:var(--v-subtle);pointer-events:none}
       [data-arya-vault] .v-search .v-input{width:240px;height:32px;padding-left:28px;font-size:12.5px}
-      [data-arya-vault] .v-intro{margin:8px 0 14px;font-size:12.5px;line-height:1.5;color:var(--v-muted);max-width:78ch}
+       [data-arya-vault] .v-intro{margin:8px 0 14px;font-size:12.5px;line-height:1.5;color:var(--v-muted);max-width:78ch}
+       [data-arya-vault] .v-how{margin:-8px 0 14px;font-size:12.5px;line-height:1.5;color:var(--v-muted);max-width:78ch}
+       [data-arya-vault] .v-how summary{cursor:pointer;width:fit-content;color:var(--v-fg)}
+       [data-arya-vault] .v-how p{margin:6px 0 0}
       [data-arya-vault] .v-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:0.5px solid var(--v-line-strong);background:transparent;color:var(--v-fg);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
       [data-arya-vault] .v-btn:hover{background:var(--v-hover)}
       [data-arya-vault] .v-btn:focus-visible{outline:2px solid color-mix(in srgb,var(--v-accent) 70%,transparent);outline-offset:2px}
@@ -2515,6 +2544,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'import', 'data-arya-vault-import-open': 'header', disabled: busy, onClick: openImport }, importIcon(), tr('vaultImport')),
             h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'add', 'data-arya-vault-add': 'header', disabled: busy, onClick: openAdd }, plusIcon(), tr('vaultAdd')))),
         h('p', { className: 'v-intro' }, tr('vaultIntro')),
+        h('details', { className: 'v-how', 'data-arya-vault-how': 'true' }, h('summary', null, tr('vaultHow')), h('p', null, tr('vaultIntroDetail'))),
         noticeBar,
         body,
         dialog, exportSheet, exportAllSheet, importSheet, approvalSheet);
@@ -2591,6 +2621,10 @@ window.__ModuleLoader__.load({
       }
       return parts.reduce((n, x) => n + (PROFILE_COUNTS[x] || 0), 0);
     };
+    const vaultToolsOf = (info) => (info && info.vaultTools != null && Number.isFinite(Number(info.vaultTools)) ? Number(info.vaultTools) : 0);
+    const toolWords = (engine, vault) => (vault > 0
+      ? tr('toolsSplit').replace('{b}', String(engine)).replace('{v}', String(vault)).replace('{t}', String(engine + vault))
+      : String(engine) + ' ' + tr('toolsUnit'));
     function SettingsPage(props) {
       const { model, savePatch, picker, as = 'section', idPrefix = 'arya' } = props;
       const shell = useShell(props, model);
@@ -2666,10 +2700,12 @@ window.__ModuleLoader__.load({
       const laneChip = (id, labelKey) => {
         const info = status && status.lanes ? status.lanes[id] : null;
         const ready = id === 'browser' ? Boolean(info && info.native) : Boolean(info && info.nativeMode && info.nativeMode !== 'shim');
+        const degraded = ready && id === 'desktop' && Boolean(status && status.engines && status.engines.elevated === false);
         const tools = info && info.toolCount != null ? info.toolCount : null;
-        return h('span', { key: id, className: 'arya-chip', 'data-arya-lane-status': id + ':' + (ready ? 'ready' : 'issue') },
-          h(P.StateDot, { state: ready ? 'done' : 'warning' }),
-          h('span', null, tr(labelKey) + ' — ' + (ready ? tr('safetyReady') : tr('notConnected')) + (tools != null ? ' · ' + tools + ' ' + tr('toolsUnit') : '')));
+        const stateWord = !ready ? tr('notConnected') : degraded ? tr('readyNotElevated') : tr('safetyReady');
+        return h('span', { key: id, className: 'arya-chip', 'data-arya-lane-status': id + ':' + (!ready ? 'issue' : degraded ? 'degraded' : 'ready') },
+          h(P.StateDot, { state: ready && !degraded ? 'done' : 'warning' }),
+          h('span', null, tr(labelKey) + ' — ' + stateWord + (tools != null ? ' · ' + toolWords(tools, vaultToolsOf(info)) : '')));
       };
       const leftover = status && status.lanesControl && status.lanesControl.needsRestart;
       const headerStrip = h('div', { className: 'arya-summary', 'data-arya-header-status': true },
@@ -2682,6 +2718,7 @@ window.__ModuleLoader__.load({
       const allowedSet = fieldText('browserAllowedDomains').trim() !== '';
       const holdsSet = fieldText('browserConfirmActions').trim() !== '';
       const profileNow = fieldText('browserTools') || 'core,debug,tabs';
+      const statusVaultTools = vaultToolsOf(status && status.lanes ? status.lanes.browser : null);
       const glance = (labelKey, valueKey) => h('span', { key: labelKey, className: 'arya-chip' }, tr(labelKey) + ': ' + tr(valueKey));
       const glanceCard = card('glance', 'cardAtGlance', [
         h('div', { key: 'glance', className: 'arya-span arya-summary', 'data-arya-glance': true },
@@ -2690,7 +2727,7 @@ window.__ModuleLoader__.load({
           glance('safetyOneDriver', on('driverLockEnabled') ? 'safetyOn' : 'safetyOff'),
           h('span', { key: 'sites', className: 'arya-chip' }, tr('safetySites') + ': ' + tr(allowedSet ? 'safetyListed' : 'safetyAny')),
           h('span', { key: 'holds', className: 'arya-chip' }, tr('safetyHolds') + ': ' + tr(holdsSet ? 'safetySome' : 'safetyNone')),
-          h('span', { key: 'tools', className: 'arya-chip' }, tr('safetyTools') + ': ' + profileNow + ' · ' + toolCountOf(profileNow) + ' ' + tr('toolsUnit'))),
+          h('span', { key: 'tools', className: 'arya-chip' }, tr('safetyTools') + ': ' + profileNow + ' · ' + toolWords(toolCountOf(profileNow), statusVaultTools))),
       ], null, P.IconChecklistOutlineRegular);
       // ---- Remember browser sessions must read as paused while the engine
       // cannot honour it (Allowed websites set, or a browser attached over CDP).
@@ -2701,17 +2738,17 @@ window.__ModuleLoader__.load({
           caption: rememberPausedReason ? tr(rememberPausedReason === 'cdp' ? 'browserRememberPausedCdp' : 'browserRememberPausedDomains') : tr('browserRememberSessionsCaption'),
           control: h(P.Switch, { checked: rememberChecked, label: tr('browserRememberSessions'), disabled: !writable || Boolean(rememberPausedReason), onChange: (next) => model.edit('browserRememberSessions', String(next)) }) }));
       const profilePresets = [
-        { id: 'core,debug,tabs', short: 'core,debug,tabs · 80', label: tr('toolsPresetEveryday') + ' — core,debug,tabs · 80 ' + tr('toolsUnit') },
-        { id: 'all', short: 'all · 161', label: tr('toolsPresetAll') + ' — all · 161 ' + tr('toolsUnit') },
-        { id: 'core', short: 'core · 36', label: tr('toolsPresetCore') + ' — core · 36 ' + tr('toolsUnit') },
-        { id: 'core,debug', short: 'core,debug · 76', label: 'core,debug · 76 ' + tr('toolsUnit') },
-        { id: 'debug', short: 'debug · 40', label: 'debug · 40 ' + tr('toolsUnit') },
-        { id: 'tabs', short: 'tabs · 14', label: 'tabs · 14 ' + tr('toolsUnit') },
-        { id: 'network', short: 'network · 9', label: 'network · 9 ' + tr('toolsUnit') },
-        { id: 'state', short: 'state · 27', label: 'state · 27 ' + tr('toolsUnit') },
-        { id: 'react', short: 'react · 8', label: 'react · 8 ' + tr('toolsUnit') },
-        { id: 'mobile', short: 'mobile · 15', label: 'mobile · 15 ' + tr('toolsUnit') },
-        { id: 'webmcp', short: 'webmcp · 4', label: 'webmcp · 4 ' + tr('toolsUnit') },
+        { id: 'core,debug,tabs', short: 'core,debug,tabs · 80', label: tr('toolsPresetEveryday') + ' — 80 ' + tr('toolsUnit') + ' · core,debug,tabs' },
+        { id: 'all', short: 'all · 161', label: tr('toolsPresetAll') + ' — 161 ' + tr('toolsUnit') + ' · all' },
+        { id: 'core', short: 'core · 36', label: tr('toolsPresetCore') + ' — 36 ' + tr('toolsUnit') + ' · core' },
+        { id: 'core,debug', short: 'core,debug · 76', label: tr('toolsPresetCoreDebug') + ' — 76 ' + tr('toolsUnit') + ' · core,debug' },
+        { id: 'debug', short: 'debug · 40', label: tr('toolsPresetDebug') + ' — 40 ' + tr('toolsUnit') + ' · debug' },
+        { id: 'tabs', short: 'tabs · 14', label: tr('toolsPresetTabs') + ' — 14 ' + tr('toolsUnit') + ' · tabs' },
+        { id: 'network', short: 'network · 9', label: tr('toolsPresetNetwork') + ' — 9 ' + tr('toolsUnit') + ' · network' },
+        { id: 'state', short: 'state · 27', label: tr('toolsPresetState') + ' — 27 ' + tr('toolsUnit') + ' · state' },
+        { id: 'react', short: 'react · 8', label: tr('toolsPresetReact') + ' — 8 ' + tr('toolsUnit') + ' · react' },
+        { id: 'mobile', short: 'mobile · 15', label: tr('toolsPresetMobile') + ' — 15 ' + tr('toolsUnit') + ' · mobile' },
+        { id: 'webmcp', short: 'webmcp · 4', label: tr('toolsPresetWebmcp') + ' — 4 ' + tr('toolsUnit') + ' · webmcp' },
       ];
       const canRestart = Boolean(status && status.lanesControl && status.lanesControl.canRestart);
       const restartRow = (lane, labelKey) => h('div', { key: 'restart-' + lane, className: 'arya-span arya-restart', 'data-arya-restart-row': lane },
@@ -2777,7 +2814,7 @@ window.__ModuleLoader__.load({
             ], null, P.IconGlobeOutlineRegular),
             card('browser-tools', 'cardBrowserTools', [
               h(MenuField, { name: 'browserTools', model, shell, titleKey: 'browserTools', hintKey: 'browserToolsHint', items: profilePresets }),
-              h('p', { key: 'tools-note', className: 'arya-span', style: { ...descStyle, margin: 0 } }, tr('browserToolsSummary') + ' ' + tr('toolsCostNote') + ' (' + profileNow + ' · ' + toolCountOf(profileNow) + ' ' + tr('toolsUnit') + ')'),
+              h('p', { key: 'tools-note', className: 'arya-span', style: { ...descStyle, margin: 0 } }, tr('browserToolsSummary') + ' ' + tr('toolsCostNote') + ' ' + tr('toolsNowLine').replace('{p}', profileNow).replace('{c}', toolWords(toolCountOf(profileNow), statusVaultTools))),
             ], null, P.IconChecklistOutlineRegular),
             card('browser-advanced', 'cardBrowserAdvanced', [
               h(ExecutableField, { name: 'browserExecutablePath', model, shell, picker, browsers, idp: idPrefix }),

@@ -98,7 +98,7 @@ test('2.4.3 idleTimeoutMs: durations to whole milliseconds, a bare number is ms,
   assert.equal('AGENT_BROWSER_IDLE_TIMEOUT_MS' in browserEnv({ browserIdleTimeout: 'soon' }, {}), false);
 });
 
-test('2.4.3 tool profiles: comma-combined profiles are accepted and canonical (core,debug = 64 tools in 0.45.1)', () => {
+test('2.4.3 tool profiles: comma-combined profiles are accepted and canonical (core,debug = 76 tools in 0.45.1; measured 2026-12-19)', () => {
   assert.deepEqual([...BROWSER_TOOL_PROFILES], ['core', 'network', 'state', 'debug', 'tabs', 'react', 'mobile', 'webmcp', 'all']);
   assert.equal(normalizeToolProfile('core'), 'core');
   assert.equal(normalizeToolProfile('core,debug'), 'core,debug');

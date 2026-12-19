@@ -11,7 +11,7 @@
 harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一个密码保险库和一套接管界面：被驱动的窗口会被
 框出，进度面板显示每个动作，全局 **Esc** 可随时停止。
 
-**3.0.0 解开了两条通道：** 浏览器通道默认就提供日常工具面（80 个工具，全部 161 个一个预设即可切换）；
+**3.0.0 解开了两条通道：** 浏览器通道默认就提供日常工具面（80 个浏览器工具 + 4 个保险库工具 = 84 个，全部 161 个一个预设即可切换）；
 下载由插件自己管理并在磁盘上核实；浏览器调用和桌面调用一样可见、可停止；保存通道设置时自动重启该通道；
 所有时限都在宿主上限之内；设置页围绕旋钮重新设计。全部设置、档位与限制见 [docs/3.0.0.md](docs/3.0.0.md)
 （英文）。
@@ -122,11 +122,11 @@ AryaCode 插件从 GitHub 和上面的插件索引分发。本插件**不再从 
 ## 使用
 
 1. 安装后打开 **设置 → 插件 → Computer Use**。顶部两个通道状态条一眼可见——健康的安装显示
-   **桌面应用 — 就绪 · 75** 和 **浏览器 — 就绪 · 80**；**状态** 页有完整事实（引擎版本、工具数、实际生效的环境）。
+   **桌面应用 — 就绪 · 75 个工具**（未以管理员身份运行 AryaCode 时显示 **就绪（未提权）· 75 个工具**）和 **浏览器 — 就绪 · 80 个浏览器 + 4 个保险库 = 84 个工具**；**状态** 页有完整事实（引擎版本、工具数、实际生效的环境）。
 2. **像素工具** 默认开启：agent 需要看页面或窗口时可以用 `agent_browser_screenshot` 或 `desktop_screenshot`。
    只有应用需要物理输入时才打开 **真实鼠标和键盘**；保存后桌面通道以 `--headed` 重启。**Arya 可用的工具**
-   保持 **日常（推荐）— core,debug,tabs · 80**；任务需要悬停、拖动、查找、get_html 或网络/状态/手机档位时
-   切到 **全部 — all · 161**。菜单里每个档位都标有实测工具数和 token 说明。
+   保持 **日常（推荐）— 80 个工具 · core,debug,tabs**（另加 4 个保险库工具）；任务需要悬停、拖动、查找、get_html 或网络/状态/手机档位时
+   切到 **全部 — 161 个工具 · all**。菜单里每个档位都标有实测工具数和 token 说明。
 3. 在对话里让 agent 操作某个应用或网页。干活的是 Vercel 自己的工具；被驱动的窗口被框出，进度面板显示每个
    步骤，**Esc** 停止本轮——桌面和浏览器都一样。
 4. 下载进入 **下载文件夹**（默认 `下载\Arya Computer Use`，每个浏览器会话一个子文件夹）。工具结果里带着
@@ -189,14 +189,14 @@ AryaCode 插件从 GitHub 和上面的插件索引分发。本插件**不再从 
 | 同一时间一个会话驱动 — `driverLockEnabled` | 开 | 驱动锁，同时覆盖桌面和浏览器两条通道。 | 中继侧 |
 | 自定义停止快捷键 — `stopShortcut` | 空 | 像 Esc 一样停止本轮；Esc 始终以 Esc 显示。 | 接管助手 |
 | 桌面会话名 — `desktopSession` | 空 | 传给 agent-desktop 的桌面会话名。 | `AGENT_DESKTOP_SESSION` |
-| Agent id — `desktopAgentId` | 空 | 传给 agent-desktop 的 agent id。 | `AGENT_DESKTOP_AGENT_ID` |
-| 写跟踪文件 — `desktopTrace` | 关 | 在插件控制文件夹写入 agent-desktop `--trace` 文件。 | `--trace` |
+| 桌面代理 ID — `desktopAgentId` | 空 | 传给 agent-desktop 的 agent id。 | `AGENT_DESKTOP_AGENT_ID` |
+| 写入桌面跟踪文件 — `desktopTrace` | 关 | 在插件控制文件夹写入 agent-desktop `--trace` 文件。 | `--trace <control>\desktop-trace.jsonl` |
 
 **浏览器通道**
 
 | 设置 | 默认 | 作用 | 变量 |
 | --- | --- | --- | --- |
-| Arya 可用的工具 — `browserTools` | `core,debug,tabs`（80） | agent-browser 档位（`--tools`）：日常 80、全部 `all` 161、仅核心 36、`core,debug` 76、debug 40、tabs 14、network 9、state 27、react 8、mobile 15、webmcp 4，或任意组合。设置了需要确认的动作时自动加入 `debug`。保存即重启浏览器通道。 | `--tools` |
+| 工具集 — `browserTools`（卡片标题：Arya 可用的工具） | `core,debug,tabs`（80 个浏览器 + 4 个保险库 = 84） | agent-browser 档位（`--tools`）：日常 80、全部 `all` 161、仅核心 36、`core,debug` 76、debug 40、tabs 14、network 9、state 27、react 8、mobile 15、webmcp 4，或任意组合。设置了需要确认的动作时自动加入 `debug`。保存即重启浏览器通道。 | `--tools` |
 | 允许的网站 — `browserAllowedDomains` | 空 | 通道允许打开的域名模式，逗号分隔。设置后「记住浏览器会话」暂停。保存即重启浏览器通道。 | `AGENT_BROWSER_ALLOWED_DOMAINS` |
 | 记住浏览器会话 — `browserRememberSessions` | 开 | 每条通道按会话名保存并恢复自己的 cookie 和本地存储（打开 / 新标签时 `restore: true`）。允许列表或 CDP 生效时显示为暂停。 | 中继侧 |
 | 需要确认的动作 — `browserConfirmActions` | 空 | 被引擎扣留等待确认的策略动作；用 `agent_browser_confirm` 放行或 `agent_browser_deny` 拒绝；60 秒无人应答自动拒绝。自动加入 `debug`。 | `AGENT_BROWSER_CONFIRM_ACTIONS` |
@@ -227,7 +227,7 @@ npm pack             # 打出可安装的 tarball
 ```
 
 `npm test` 使用 Node 自带的测试运行器；DPAPI 相关用例在 Windows 上运行，其他平台跳过。3.0.0 测试套件共
-**146 个用例**：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
+**153 个用例**（146 个 + 评审后返工新增的 `test/rework-3.0.test.mjs` 7 个）：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
 三个实测下载场景、同名与文件夹外文件、无新文件时不改动引擎回答、中继端到端、等待钳制、原生下载路径）、
 `test/browser-lane-control.test.mjs`（8：工具分类、全部浏览器短名的面板措辞、可见租约与 `lane: "browser"`、
 Esc 结束浏览器调用、跨通道驱动锁、关闭驱动锁时接管、被拒租约不计数、真实 `TakeoverControl.onStopped` 接线）、
@@ -238,7 +238,7 @@ Esc 结束浏览器调用、跨通道驱动锁、关闭驱动锁时接管、被�
 ## 变更日志
 
 见 [CHANGELOG.md](CHANGELOG.md)。**3.0.0** 解锁浏览器和桌面通道：托管下载并在磁盘上核实后返回真实路径；
-浏览器默认工具面 `core,debug,tabs`（80 个），`all`（161 个）和每个档位都可选并标出实测数量；浏览器调用
+浏览器默认工具面 `core,debug,tabs`（80 个浏览器工具 + 4 个保险库工具 = 84 个），`all`（161 个）和每个档位都可选并标出实测数量；浏览器调用
 纳入接管租约、驱动锁和 Esc 停止；保存通道设置自动重启该通道，另有重启按钮和诚实的回退提示；超时钳制在宿主
 上限内（315 000 ms 掐断之内等待最多 300 000 ms，默认超时上限 30 000 ms），在途调用表加上限，桌面通道新增
 会话 / agent id / 跟踪，关闭像素工具即拒绝所有捕获类工具，确认动作永远有 confirm/deny 可用；新增十四个旋钮；
