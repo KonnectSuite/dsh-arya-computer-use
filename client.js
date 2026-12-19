@@ -2977,7 +2977,7 @@ window.__ModuleLoader__.load({
       const stateKey = status === 'failed' ? 'failedAction' : status === 'stopped' ? 'stoppedAction' : status;
       return h('details', { className: 'arya-activity', 'data-arya-action': true },
         h('style', null, activityCss),
-        isBrowserTool(toolName) && phase !== 'result' && h('iframe', { title: 'Live browser view', src: '/plugins/arya/live/panel', 'data-arya-live-view': 'true', allow: 'clipboard-read; clipboard-write', style: { width: '100%', maxWidth: '680px', aspectRatio: '16 / 10', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } }),
+        isBrowserTool(toolName) && phase !== 'result' && h('iframe', { title: 'Live browser view', src: '/plugins/arya/live/panel', 'data-arya-live-view': 'true', allow: 'clipboard-read; clipboard-write', style: { width: '100%', maxWidth: '680px', height: '520px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } }),
         h('summary', null,
           mouseIcon(),
           h('span', { className: 'arya-activity-label' }, status === 'working' ? t('working') : actionText(call, t)),
@@ -3003,7 +3003,8 @@ window.__ModuleLoader__.load({
         why && h('div', { className: 'why' }, why),
         h('div', { className: 'ttl' }, title.slice(0, 400)),
         !settled && args.detail && h('div', { className: 'det' }, String(args.detail).slice(0, 500)),
-        !settled && h('iframe', { title: 'Take control of the browser', src: '/plugins/arya/live/panel', allow: 'clipboard-read; clipboard-write' }),
+        !settled && !args.prompt && !args.reason && h('div', { className: 'det', style: { opacity: .55, fontSize: '11px', wordBreak: 'break-all' } }, 'args? ' + (() => { try { return JSON.stringify({ keys: Object.keys(block || {}), call: block?.call ? Object.keys(block.call) : null, a: typeof block?.arguments, ca: typeof block?.call?.arguments, raw: String(block?.call?.arguments ?? block?.arguments ?? '').slice(0, 200) }); } catch { return '?'; } })()),
+        !settled && h('iframe', { title: 'Take control of the browser', src: '/plugins/arya/live/panel', allow: 'clipboard-read; clipboard-write', style: { width: '100%', maxWidth: '680px', height: '640px', border: '1px solid var(--dsw-alias-border-l2, #8883)', borderRadius: '8px', background: '#0e0f11' } }),
         !settled && h('div', { className: 'det', role: 'note' }, 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'));
     }
     function reduceSeries(state, event) {
