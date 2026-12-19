@@ -548,7 +548,14 @@ export async function apply(ctx, config) {
   // (the engine never sees it) and stays open while the person works.
   ctx.on('tools/execute', async (exec, next) => {
     const toolName = String(exec?.name ?? '');
-    if (toolName === HELP_TOOL_WIRE) return liveHub.handleHelpCall(exec);
+    if (toolName === HELP_TOOL_WIRE) {
+      // The harness validates a tool result's `value` as lossless JSON (ToolOutputError:
+      // "value is not lossless JSON" when it is missing), so answer with the same
+      // success shape the MCP layer produces: content blocks plus the canonical value.
+      const answer = await liveHub.handleHelpCall(exec);
+      const blocks = Array.isArray(answer?.content) ? answer.content : [];
+      return { isError: false, content: blocks, value: { content: blocks, isError: false } };
+    }
     const refused = liveHub.holdRefusal(exec?.agent?.session?.id ?? exec?.session?.id ?? null);
     if (refused) return { isError: true, content: [{ type: 'text', text: 'Error: ' + refused }], error: new Error(refused) };
     const browserCall = isComputerUseBrowserTool(toolName);
