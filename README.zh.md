@@ -37,7 +37,7 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
   `name (2).ext`），按文件头几个字节补全缺失的扩展名，在磁盘上核实，然后把真实路径以 `arya.path` 放回
   工具结果——因为本机上引擎的 JSON 信封可能在文件已经写对时仍报 `"Download was canceled"`（实测）。
   引擎自己的结论保留在 `vendor` 下，不一致时附 `note`。技能教 agent 用这两个工具和返回的路径，绝不用
-  手写 curl 或 `Invoke-WebRequest`。把设置留空即关闭托管下载；通过 CDP 附加到自己的浏览器时不使用。
+  手写 curl 或 `Invoke-WebRequest`。把设置留空即关闭托管下载；通过 CDP 附加到自己的浏览器时不使用。2026-12-19 已用真实中继和 agent-browser 0.45.1（Chrome 158）实测：点击 + 等待把 `quarterly-report.pdf`（148 字节）落到会话文件夹，无扩展名的链接补全为 `statement.pdf`，再下一次落为 `quarterly-report (2).pdf`，结果都带 `arya.verified: true`，引擎自己的结论保留在 `vendor` 下。
 - **政策中继（`mcp/policy-relay.mjs`）。** 每个 Vercel 服务器前面一个很小的中继，JSON-RPC 原样转发，只做
   几件事：(a) **像素工具**关闭时，从工具列表移除所有捕获类工具并以固定的 `TOOL_DISABLED` 拒绝调用——桌面
   `desktop_screenshot`；浏览器 `agent_browser_screenshot`、`agent_browser_record_start`、
@@ -227,13 +227,13 @@ npm pack             # 打出可安装的 tarball
 ```
 
 `npm test` 使用 Node 自带的测试运行器；DPAPI 相关用例在 Windows 上运行，其他平台跳过。3.0.0 测试套件共
-**140 个用例**：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
+**146 个用例**：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
 三个实测下载场景、同名与文件夹外文件、无新文件时不改动引擎回答、中继端到端、等待钳制、原生下载路径）、
 `test/browser-lane-control.test.mjs`（8：工具分类、全部浏览器短名的面板措辞、可见租约与 `lane: "browser"`、
 Esc 结束浏览器调用、跨通道驱动锁、关闭驱动锁时接管、被拒租约不计数、真实 `TakeoverControl.onStopped` 接线）、
 `test/settings-3.0.test.mjs`（7：新默认值、保存时校验、超时上限、确认动作→debug 规则、`laneSettingsChanged`、
 环境映射、宿主 schema 与中英文字典且无残留术语）、`test/tool-profiles.test.mjs`（2：实测数量与可选档位、预设
-菜单），加上 2.4.x、2.3.x、2.2.x、2.1.0 和 2.0.0 的原有测试。
+菜单），另有 `test/downloads-live-shapes.test.mjs`（6：来自真实引擎实测的包装信封及改写、忽略引擎自带的 CRX 下载、点击即保存并由之后的等待立即认领、缺 `path` 时中继补全目标、MCP 参数错误立即返回、无扩展名文件补全为 `.pdf`），加上 2.4.x、2.3.x、2.2.x、2.1.0 和 2.0.0 的原有测试。
 
 ## 变更日志
 

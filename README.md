@@ -50,7 +50,7 @@ setting and rule is listed in [docs/3.0.0.md](docs/3.0.0.md).
   vendor's own verdict is kept under `vendor` and a `note` explains any disagreement. The skill
   teaches the agent to use these tools and the returned path, never a hand-rolled curl or
   `Invoke-WebRequest`. Empty the setting to turn managed downloads off; it is not used while
-  attached to your own browser over CDP.
+  attached to your own browser over CDP. Verified live 2026-12-19 through the real relay with agent-browser 0.45.1 (Chrome 158): click + wait filed `quarterly-report.pdf` (148 bytes) in the session folder, an extensionless link became `statement.pdf`, and a repeat landed as `quarterly-report (2).pdf`, each with `arya.verified: true` while the engine's own verdict was kept under `vendor`.
 - **Policy relay (`mcp/policy-relay.mjs`).** One small relay in front of each Vercel server. It
   relays MCP JSON-RPC verbatim except: (a) while **Pixel tools** is off it drops every capture
   surface from the tool lists and refuses calls to them with a fixed `TOOL_DISABLED` error —
@@ -344,7 +344,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 3.0.0 suite has **140 cases**: `test/downloads.test.mjs` (13: the managed tools, extension
+The 3.0.0 suite has **146 cases**: `test/downloads.test.mjs` (13: the managed tools, extension
 sniffing, safe names and collision suffixes, envelope reading, the three measured download cases,
 same-name and outside-folder files, nothing-new passthrough, the relay end to end, wait clamping,
 native download path), `test/browser-lane-control.test.mjs` (8: classification, overlay wording for
@@ -355,7 +355,7 @@ confirm → debug rule, `laneSettingsChanged`, the env mapping, host schema + bo
 no leftover jargon), `test/tool-profiles.test.mjs` (2: measured counts and selectable profiles, the
 preset menu), on top of the 2.4.x, 2.3.x, 2.2.x, 2.1.0 and 2.0.0 cases (environment settings,
 restore gate, real browser launch, SSO lanes, vault dialog save, vault guides/backup/learn,
-settings-page lockstep).
+settings-page lockstep). `test/downloads-live-shapes.test.mjs` adds 6 cases shaped from a live run of the real engine (agent-browser 0.45.1, Chrome 158, throwaway harness through the real relay): the wrapped vendor envelope and its rewrite, the engine's own CRX download ignored, a click that saves a file reporting it on its own result and being claimed at once by a later wait, the relay naming a destination when `path` is missing, an MCP argument error returning at once, and an extensionless file repaired to `.pdf`.
 
 ## Changelog
 
