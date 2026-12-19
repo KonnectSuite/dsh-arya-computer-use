@@ -417,7 +417,7 @@ export function createLiveHub(options = {}) {
     lease.lastSeen = now();
     lease.expiresAt = Math.min(now() + ttl, lease.since + 15 * 60 * 1000);
     state.lease = lease;
-    if (state.prompt && (state.prompt.sessionId === sessionId || sessionId == null)) { state.prompt.controlled = true; state.prompt.controlSince ??= now(); }
+    if (state.prompt && (state.prompt.sessionId === sessionId || sessionId == null)) { state.prompt.controlled = true; state.prompt.controlSince ??= now(); state.prompt.extend?.(ttl); }
     audit({ type: current ? 'lease.refresh' : 'lease.take', sessionId: lease.sessionId, expiresAt: lease.expiresAt });
     broadcast('lease', leasePublic());
     return { ok: true, lease: { ...leasePublic(), token: lease.token } };
@@ -461,6 +461,7 @@ export function createLiveHub(options = {}) {
     lease.lastSeen = now();
     lease.expiresAt = Math.min(now() + holdTtl(), lease.since + 15 * 60 * 1000);
     lease.inputs = (lease.inputs ?? 0) + 1;
+    if (state.prompt && state.prompt.controlled && (state.prompt.sessionId === sessionId || state.prompt.sessionId == null)) state.prompt.extend?.(holdTtl());
     return { ok: true };
   }
 
@@ -486,6 +487,19 @@ export function createLiveHub(options = {}) {
     };
     return new Promise((resolvePromise) => {
       let settled = false;
+      let timer = null;
+      // While the person holds the browser for this request, the clock waits for
+      // them: taking control (and each input while in control) pushes the deadline
+      // out by the hold timeout. When they stop, it runs out and is a timeout again.
+      rec.extend = (extraMs) => {
+        if (settled) return;
+        clearTimeout(timer);
+        rec.expiresAt = Math.max(rec.expiresAt, now() + extraMs);
+        timer = setTimeout(() => rec.resolve('timeout'), Math.max(0, rec.expiresAt - now()));
+        timer.unref?.();
+        audit({ type: 'prompt.extend', id: rec.id, sessionId, expiresAt: rec.expiresAt });
+        broadcast('prompt', promptPublic());
+      };
       rec.resolve = (answer, note) => {
         if (settled) return; settled = true;
         clearTimeout(timer);
@@ -506,7 +520,7 @@ export function createLiveHub(options = {}) {
         const snap = captureSnapshot('request_user_help', { sessionId, caption: rec.title });
         if (snap && state.prompt === rec) { rec.snapId = snap.id; broadcast('prompt', promptPublic()); }
       }).catch(() => {});
-      const timer = setTimeout(() => rec.resolve('timeout'), seconds * 1000);
+      timer = setTimeout(() => rec.resolve('timeout'), seconds * 1000);
       timer.unref?.();
     });
   }
