@@ -37,7 +37,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { DEFAULT_SETTINGS, MAX_RELAY_WAIT_MS, readJsonFile } from './settings.mjs';
 import { createDownloadManager, DOWNLOAD_TOOLS, parseEnvelope, sanitizeName, unwrapEnvelope } from './downloads.mjs';
 import { isVaultTool, callVaultTool, vaultToolsFor } from './vault-relay.mjs';
-import { HELP_TOOL_DEFINITION } from './live-hub.mjs';
+import { HELP_TOOL_DEFINITION, APPROVAL_TOOL_DEFINITION } from './live-hub.mjs';
 import { listEntries, vaultFilePath } from './vault.mjs';
 
 const require = createRequire(import.meta.url);
@@ -603,6 +603,8 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           // in tools/execute (the engine never sees one); it is listed here so the
           // model can call it.
           if (!result.tools.some((entry) => entry?.name === HELP_TOOL_DEFINITION.name)) { result.tools.push(HELP_TOOL_DEFINITION); added++; }
+          // 3.1 rework: our own approval prompt (`agent_browser_request_approval`) - the host answers it in tools/execute with the picture + Yes — do it / No — cancel card.
+          if (!result.tools.some((entry) => entry?.name === APPROVAL_TOOL_DEFINITION.name)) { result.tools.push(APPROVAL_TOOL_DEFINITION); added++; }
         }
         listingTotal += engineOffered;
         listingKept += result.tools.length - added;

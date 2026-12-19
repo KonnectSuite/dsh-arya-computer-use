@@ -66,6 +66,35 @@ export const HELP_TOOL_DEFINITION = Object.freeze({
   },
 });
 
+// 3.1 rework: the plugin's OWN approval prompt. The person said the native
+// approval card is not something we can rely on for a picture, so the browser
+// lane asks for approval through this blocking call: the card shows the live
+// page / snapshot with the target highlighted and exactly two choices,
+// "Yes — do it" then "No — cancel". One yes covers one action, a stale picture
+// turns Yes off until a fresh one is taken, and a timeout is never a yes.
+export const APPROVAL_TOOL_NAME = 'agent_browser_request_approval';
+export const APPROVAL_TOOL_WIRE = 'mcp__arya_browser__agent_browser_request_approval';
+export const APPROVAL_FRESH_MS = 15000;
+
+export const APPROVAL_TOOL_DEFINITION = Object.freeze({
+  name: APPROVAL_TOOL_NAME,
+  title: 'Ask the person to approve one action before doing it',
+  description: 'Ask the person to approve ONE action before you do it (submit, buy, send, delete, publish, change a setting). The call blocks while your chat shows the person the live page and a picture of what the action is about, with the target highlighted where you give its position, one plain sentence of what will change, and exactly two buttons: "Yes — do it" and "No — cancel". It returns Approved: only when they press Yes — do it on a fresh picture; that approval covers only the one action you described, so ask again before any other action. Declined: means they pressed No — cancel. Timed out means nobody answered and nothing was approved — silence is never a yes; do not do the action. Put nothing secret in any field.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', description: 'One plain sentence: the single action you want to do, e.g. "Click Submit order on the order page"' },
+      changes: { type: 'string', description: 'One plain sentence: what will change if the person says yes' },
+      targetLabel: { type: 'string', description: 'Optional short name of the element the action concerns, e.g. "Submit order button"' },
+      targetX: { type: 'number', description: 'Optional x of the target on the page, in CSS pixels' },
+      targetY: { type: 'number', description: 'Optional y of the target on the page, in CSS pixels' },
+      timeoutSeconds: { type: 'number', description: 'How long to wait for the person, 30–240 seconds (default 180)' },
+    },
+    required: ['action'],
+  },
+});
+
 /* ------------------------------------------------------------- pure helpers */
 
 const oneLine = (value, max) => String(value ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, max);
@@ -506,22 +535,37 @@ export function createLiveHub(options = {}) {
 
   /* -------------------------------------------------------------- prompts */
 
+  // Exact labels and order for an approval: Yes — do it first, then No — cancel.
+  function promptChoices(p) {
+    if (p.kind === 'approval') return [{ value: 'yes', label: 'Yes — do it', primary: true }, { value: 'no', label: 'No — cancel' }];
+    return [{ value: 'done', label: 'I\u2019m done' }, { value: 'cancel', label: 'Skip' }];
+  }
   function promptPublic() {
     const p = state.prompt;
     if (!p) return null;
-    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? `${LIVE_PREFIX}/snap/${p.snapId}` : null };
+    const sn = p.snapId ? getSnapshot(p.snapId) : null;
+    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? `${LIVE_PREFIX}/snap/${p.snapId}` : null, pictureAt: sn ? sn.takenAt : null, freshMs: p.freshMs ?? APPROVAL_FRESH_MS, target: p.target ?? null, choices: promptChoices(p) };
   }
 
-  function raiseHelp({ sessionId = null, reason, title, detail, timeoutSeconds } = {}) {
+  function raiseHelp({ sessionId = null, reason, title, detail, timeoutSeconds, kind = 'request_user_help', target = null, freshMs } = {}) {
     if (state.prompt) {
-      return Promise.resolve({ answer: 'cancel', note: 'Another request is already waiting for the user.' });
+      return Promise.resolve({ answer: kind === 'approval' ? 'no' : 'cancel', note: 'Another request is already waiting for the user.' });
     }
     const s = getSettings() || {};
     const seconds = clampNumber(timeoutSeconds ?? s.helpTimeoutSec, MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, DEFAULT_HELP_TIMEOUT_SEC);
+    const approval = kind === 'approval';
+    let targetOut = null;
+    if (target && typeof target === 'object') {
+      const x = Number(target.x), y = Number(target.y);
+      const label = oneLine(target.label, 80);
+      if (Number.isFinite(x) && Number.isFinite(y)) targetOut = { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, label };
+      else if (label) targetOut = { label };
+    }
     const rec = {
-      id: 'h' + randomBytes(8).toString('hex'), kind: 'request_user_help', sessionId,
-      reason: normalizeReason(reason), title: oneLine(title, 200) || 'The agent needs your help',
-      detail: oneLine(detail, 500), createdAt: now(), expiresAt: now() + seconds * 1000,
+      id: (approval ? 'a' : 'h') + randomBytes(8).toString('hex'), kind: approval ? 'approval' : 'request_user_help', sessionId,
+      reason: approval ? 'approval' : normalizeReason(reason), title: oneLine(title, 200) || (approval ? 'Approve an action' : 'The agent needs your help'),
+      detail: oneLine(detail, 500), target: targetOut, freshMs: approval ? clampNumber(freshMs, 3000, 120000, APPROVAL_FRESH_MS) : null,
+      createdAt: now(), expiresAt: now() + seconds * 1000,
       snapId: null, controlled: false, controlSince: null,
     };
     return new Promise((resolvePromise) => {
@@ -546,7 +590,7 @@ export function createLiveHub(options = {}) {
         const controlledMs = rec.controlSince ? Math.max(0, now() - rec.controlSince) : 0;
         // A prompt that ends while the person still holds the browser hands it back.
         if (state.lease && state.lease.sessionId === rec.sessionId) releaseLease(null, undefined);
-        const outcome = { id: rec.id, sessionId, reason: rec.reason, title: rec.title, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs, endedAt: now() };
+        const outcome = { id: rec.id, sessionId, kind: rec.kind, reason: rec.reason, title: rec.title, answer, seconds: Math.round((now() - rec.createdAt) / 1000), controlledMs, endedAt: now() };
         state.lastHelp = outcome;
         audit({ type: 'prompt.resolve', id: rec.id, sessionId, answer, seconds: outcome.seconds, controlledMs });
         broadcast('help', { ...outcome, line: helpOutcomeLine(outcome) });
@@ -559,7 +603,7 @@ export function createLiveHub(options = {}) {
       // Snapshot for the card: from the live frame when fresh, else the CLI.
       Promise.resolve().then(() => {
         if (state.prompt !== rec) return;
-        const snap = captureSnapshot('request_user_help', { sessionId, caption: rec.title });
+        const snap = captureSnapshot(rec.kind === 'approval' ? 'approval' : 'request_user_help', { sessionId, caption: rec.title });
         if (snap && state.prompt === rec) { rec.snapId = snap.id; broadcast('prompt', promptPublic()); }
       }).catch(() => {});
       timer = setTimeout(() => rec.resolve('timeout'), seconds * 1000);
@@ -567,13 +611,49 @@ export function createLiveHub(options = {}) {
     });
   }
 
+  // Take a fresh picture for the prompt that is waiting, and broadcast it. The
+  // approval question stays open: a refreshed picture is asked again, never
+  // taken as a yes.
+  function refreshPromptSnapshot(id) {
+    const p = state.prompt;
+    if (!p || (id && p.id !== String(id))) return { ok: false, error: 'no_such_prompt' };
+    const snap = captureSnapshot(p.kind === 'approval' ? 'approval' : 'request_user_help', { sessionId: p.sessionId, caption: p.title });
+    if (!snap) return { ok: false, error: getSettings().snapshotsEnabled === false || getSettings().pixelTools === false ? 'screenshots_off' : 'capture_failed' };
+    if (state.prompt !== p) return { ok: false, error: 'no_such_prompt' };
+    p.snapId = snap.id;
+    audit({ type: 'prompt.snapshot', id: p.id, snapId: snap.id });
+    broadcast('prompt', promptPublic());
+    return { ok: true, prompt: promptPublic() };
+  }
+
   function answerPrompt(id, answer, note) {
     const p = state.prompt;
     if (!p || p.id !== String(id ?? '')) return { ok: false, error: 'no_such_prompt' };
+    const cleanNote = typeof note === 'string' ? oneLine(note, 300) : '';
+    if (p.kind === 'approval') {
+      // Only the two buttons are answers. 'yes' needs a fresh picture when
+      // snapshots are on: a stale picture turns Yes off and the question is
+      // asked again after a fresh picture is taken. A timeout never comes here.
+      if (answer !== 'yes' && answer !== 'no') return { ok: false, error: 'bad_answer' };
+      if (answer === 'yes') {
+        const s = getSettings() || {};
+        const snapshotsOn = s.snapshotsEnabled !== false && s.pixelTools !== false;
+        if (snapshotsOn) {
+          const sn = p.snapId ? getSnapshot(p.snapId) : null;
+          const age = sn ? now() - Number(sn.takenAt || 0) : Infinity;
+          const freshMs = p.freshMs ?? APPROVAL_FRESH_MS;
+          if (!sn || age > freshMs) {
+            audit({ type: 'approval.stale', id: p.id, ageMs: Number.isFinite(age) ? age : null, freshMs });
+            return { ok: false, error: 'stale_picture', ageMs: Number.isFinite(age) ? age : null, freshMs };
+          }
+        }
+      }
+      p.resolve(answer, cleanNote);
+      return { ok: true, answer };
+    }
     // Only a person's answer ends a prompt. Timeout is a separate path and is
     // never an approval; an unknown answer changes nothing.
     if (answer !== 'done' && answer !== 'cancel') return { ok: false, error: 'bad_answer' };
-    const cleanNote = typeof note === 'string' ? oneLine(note, 300) : '';
     p.resolve(answer, cleanNote);
     return { ok: true, answer };
   }
@@ -593,6 +673,25 @@ export function createLiveHub(options = {}) {
     } else {
       text = `Timed out waiting for the person ("${title}"). Nobody answered and nothing was approved — do not treat silence as a yes. Ask again only if still needed.`;
     }
+    return { content: [{ type: 'text', text }], isError: false };
+  }
+
+  // Our own approval prompt: the browser lane calls agent_browser_request_approval
+  // before an action it should not take alone. The host answers the call itself.
+  async function handleApprovalCall(exec) {
+    const args = parseArgs(exec?.arguments);
+    if (getSettings().liveViewEnabled !== false && state.stream.wanted === false) startStream();
+    const action = oneLine(args.action ?? args.prompt ?? args.title ?? 'Approve an action', 200);
+    const changes = oneLine(args.changes ?? args.detail ?? '', 300);
+    const targetLabel = oneLine(args.targetLabel ?? '', 80);
+    const tx = Number(args.targetX), ty = Number(args.targetY);
+    const target = (Number.isFinite(tx) && Number.isFinite(ty)) ? { x: tx, y: ty, label: targetLabel } : (targetLabel ? { label: targetLabel } : null);
+    const detail = changes || (targetLabel ? 'Target: ' + targetLabel : '');
+    const res = await raiseHelp({ sessionId: sessionIdOf(exec), kind: 'approval', reason: 'approval', title: action, detail, timeoutSeconds: args.timeoutSeconds, target });
+    let text;
+    if (res.answer === 'yes') text = `Approved: the person pressed "Yes — do it" for "${action}". This approval covers only that one action: do it now, then call agent_browser_snapshot to check the result.`;
+    else if (res.answer === 'no') text = `Declined: the person pressed "No — cancel" for "${action}". Nothing was approved — do not do it.`;
+    else text = `Timed out waiting for the person ("${action}"). Nobody answered and nothing was approved — do not treat silence as a yes. Do not do it; ask again only if still needed.`;
     return { content: [{ type: 'text', text }], isError: false };
   }
 
@@ -781,6 +880,8 @@ export function createLiveHub(options = {}) {
       if (sub === '/input') return json(res, 200, forwardInput(sess, body?.token, body?.event ?? body?.message));
       if (sub === '/prompt-answer') return json(res, 200, answerPrompt(body?.id, body?.answer, body?.note));
       if (sub === '/snapshot') {
+        const waiting = state.prompt && (!body?.promptId || state.prompt.id === String(body.promptId)) ? state.prompt : null;
+        if (waiting) { const r = refreshPromptSnapshot(waiting.id); return json(res, r.ok ? 200 : 409, r); }
         const rec = captureSnapshot('manual', { sessionId: sess, caption: body?.caption ?? '' });
         return json(res, rec ? 200 : 409, rec ? { ok: true, snapshot: publicSnap(rec) } : { ok: false, error: getSettings().snapshotsEnabled === false || getSettings().pixelTools === false ? 'screenshots_off' : 'capture_failed' });
       }
@@ -801,7 +902,7 @@ export function createLiveHub(options = {}) {
     startStream, stopStream, noteBrowserStep, afterBrowserStep, afterDesktopStep,
     captureSnapshot, captureDesktopSnapshot, getSnapshot, snapForCall,
     takeControl, releaseLease, leaseActive, leasePublic, holdRefusal, forwardInput,
-    raiseHelp, answerPrompt, handleHelpCall,
+    raiseHelp, answerPrompt, handleHelpCall, handleApprovalCall, refreshPromptSnapshot,
     noteApproval, noteQuestion,
     publicState,
     close,
@@ -826,6 +927,11 @@ export function sessionIdOf(exec) {
 export function helpOutcomeLine(rec) {
   if (!rec) return '';
   const mins = rec.controlledMs > 0 ? Math.max(1, Math.round(rec.controlledMs / 60000)) : 0;
+  if (rec.kind === 'approval') {
+    if (rec.answer === 'yes') return 'Approved — Yes, do it';
+    if (rec.answer === 'no') return 'Declined — nothing was approved';
+    return 'Timed out — nothing was approved';
+  }
   if (rec.answer === 'done') return mins > 0 ? `You had control · ${mins} min · then Arya continued` : 'Finished — Arya continued';
   if (rec.answer === 'cancel') return 'Skipped — nothing was approved';
   return 'Timed out — nothing was approved';

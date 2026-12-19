@@ -38,6 +38,13 @@
   .prompt p { margin:4px 0 8px; overflow-wrap:anywhere; }
   .prompt .snap { width:100%; max-height:240px; object-fit:contain; background:#0e0f11; border-radius:8px; border:1px solid var(--line); display:block; margin:8px 0; }
   .prompt .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .prompt .blocked { font-size:12px; font-weight:600; margin:2px 0 4px; color:var(--danger); }
+  .prompt .changes { font-size:13px; margin:4px 0 6px; padding:6px 8px; border-left:3px solid var(--accent); background:var(--bg); border-radius:4px; overflow-wrap:anywhere; }
+  .prompt .fresh { font-size:12px; color:var(--muted); flex-basis:100%; overflow-wrap:anywhere; }
+  .prompt .fresh.stale { color:var(--danger); font-weight:600; }
+  .btn.yes { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:700; }
+  .targethl { position:absolute; border:2px solid #ffd60a; border-radius:8px; box-shadow:0 0 0 4px rgba(255,214,10,.30); pointer-events:none; }
+  .targethl span { position:absolute; left:-2px; top:-22px; background:#ffd60a; color:#1b1c1f; font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; white-space:nowrap; }
   .hidden { display:none !important; }
   textarea { flex:1; min-width:120px; font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   @media (max-width: 560px) { .chip { display:none; } .titles { flex-basis:100px; } header { gap:6px 8px; } }
@@ -54,6 +61,7 @@
   <div class="viewport" id="viewport" tabindex="0" aria-label="Page the browser lane is on. While you are in control, clicks and typing go to the page.">
     <img id="frame" alt="Screen of the page Arya is working on" class="hidden" draggable="false">
     <div class="empty" id="empty">No picture yet.</div>
+    <div class="targethl hidden" id="targethl"><span id="targlabel">Target</span></div>
   </div>
   <div class="bar">
     <button class="btn primary" id="take">Take control</button>
@@ -64,13 +72,19 @@
   <div class="prompt hidden" id="prompt" role="alert">
     <span class="why" id="why">Needs you</span>
     <h3 id="ptitle"></h3>
+    <div class="blocked hidden" id="pblocked">Arya is blocked — waiting for your approval before it continues.</div>
     <p id="pdetail" class="hidden"></p>
+    <div class="changes hidden" id="pchanges"></div>
     <img class="snap hidden" id="psnap" alt="Picture of the page when the agent asked">
     <div class="row">
       <button class="btn primary" id="p-take">Take control</button>
       <button class="btn" id="p-done">I'm done</button>
       <button class="btn" id="p-cancel">Skip</button>
+      <button class="btn yes hidden" id="p-yes">Yes — do it</button>
+      <button class="btn hidden" id="p-no">No — cancel</button>
+      <button class="btn small hidden" id="p-refresh">Take a fresh picture</button>
       <span class="muted" id="pcount"></span>
+      <span class="fresh hidden" id="pfresh"></span>
     </div>
     <div class="row" style="margin-top:8px"><textarea id="pnote" rows="1" placeholder="Add a note (optional)"></textarea></div>
   </div>
@@ -84,6 +98,7 @@
   let state = null, lease = null, seq = 0, lastFrameAt = 0, promptId = null, promptEndsAt = 0, controlled = false;
   let token = null;
   let frameW = 0, frameH = 0; // page size in CSS px reported with the frame
+  let promptKind = null, pictureAt = null, freshMs = 15000, lastRefreshAt = 0;
 
   function post(path, body) {
     return fetch('/plugins/arya/live' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false }));
@@ -95,7 +110,7 @@
       if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'arya-live-height', height: h }, '*');
     } catch (e) { /* no parent */ }
   }
-  window.addEventListener('resize', reportHeight);
+  window.addEventListener('resize', () => { reportHeight(); try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ } });
   window.addEventListener('load', reportHeight);
 
   function render() {
@@ -117,21 +132,72 @@
     $('age').textContent = lastFrameAt ? ('Updated ' + hhmmss(lastFrameAt)) : '';
     const p = state?.prompt;
     if (p) {
-      promptId = p.id; promptEndsAt = p.expiresAt;
+      promptId = p.id; promptEndsAt = p.expiresAt; promptKind = p.kind || 'request_user_help';
+      pictureAt = p.pictureAt || null; freshMs = p.freshMs || 15000;
+      const approval = promptKind === 'approval';
       $('prompt').classList.remove('hidden');
-      $('why').textContent = REASONS[p.reason] || 'Needs you';
+      $('why').textContent = approval ? 'Approval needed' : (REASONS[p.reason] || 'Needs you');
       $('ptitle').textContent = p.title || '';
-      $('pdetail').textContent = p.detail || ''; $('pdetail').classList.toggle('hidden', !p.detail);
+      $('pdetail').textContent = (p.detail && !approval) ? p.detail : ''; $('pdetail').classList.toggle('hidden', !p.detail || approval);
+      $('pblocked').classList.toggle('hidden', !approval);
+      $('pchanges').classList.toggle('hidden', !(approval && p.detail));
+      if (approval && p.detail) $('pchanges').textContent = 'What will change: ' + p.detail;
       if (p.snapUrl) { $('psnap').src = p.snapUrl + '?t=' + (p.snapId || ''); $('psnap').classList.remove('hidden'); }
+      for (const id of ['p-take', 'p-done', 'p-cancel', 'pnote']) $(id).classList.toggle('hidden', approval);
+      for (const id of ['p-yes', 'p-no']) $(id).classList.toggle('hidden', !approval);
       $('p-take').textContent = st ? "You're in control" : 'Take control';
       $('p-take').disabled = st;
-    } else { promptId = null; $('prompt').classList.add('hidden'); }
+      if (approval) tickApproval(); else { $('pfresh').classList.add('hidden'); placeTarget(null); }
+    } else { promptId = null; promptKind = null; $('prompt').classList.add('hidden'); placeTarget(null); }
     reportHeight();
+  }
+
+  // ---- our own approval prompt: target ring, freshness caption, stale Yes off ----
+  function placeTarget(p) {
+    const el = $('targethl');
+    if (!p || p.kind !== 'approval' || !p.target || !Number.isFinite(Number(p.target.x)) || !Number.isFinite(Number(p.target.y))) { el.classList.add('hidden'); return; }
+    const img = $('frame'), r = img.getBoundingClientRect(), vr = $('viewport').getBoundingClientRect();
+    const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+    if (!nw || !nh) { el.classList.add('hidden'); return; }
+    const pw = frameW > 0 ? frameW : nw, ph = frameH > 0 ? frameH : nh;
+    const scale = Math.min(r.width / nw, r.height / nh);
+    const ox = r.left + (r.width - nw * scale) / 2, oy = r.top + (r.height - nh * scale) / 2;
+    const cx = ox + (Number(p.target.x) / pw) * nw * scale, cy = oy + (Number(p.target.y) / ph) * nh * scale;
+    const w = 56, h = 30;
+    el.style.left = Math.max(0, cx - vr.left - w / 2) + 'px';
+    el.style.top = Math.max(0, cy - vr.top - h / 2) + 'px';
+    el.style.width = w + 'px'; el.style.height = h + 'px';
+    $('targlabel').textContent = p.target.label || 'Target';
+    el.classList.remove('hidden');
+  }
+  function tickApproval() {
+    const p = state?.prompt;
+    if (!p || p.kind !== 'approval') return;
+    const snapshotsOn = !state || !state.capabilities || state.capabilities.snapshots !== false;
+    const freshEl = $('pfresh'), yes = $('p-yes'), refresh = $('p-refresh');
+    freshEl.classList.remove('hidden');
+    placeTarget(p);
+    const targetTxt = p.target && p.target.label ? (' · Target: ' + p.target.label) : '';
+    if (!snapshotsOn) {
+      yes.disabled = false; refresh.classList.add('hidden'); freshEl.classList.remove('stale');
+      freshEl.textContent = 'Snapshots are off — text-only approval. Yes — do it approves this one action only.' + targetTxt;
+      return;
+    }
+    const limit = freshMs || 15000;
+    const age = pictureAt ? (Date.now() - pictureAt) : Infinity;
+    const stale = !pictureAt || age > limit;
+    yes.disabled = stale;
+    refresh.classList.toggle('hidden', !stale);
+    freshEl.classList.toggle('stale', stale);
+    if (!pictureAt) freshEl.textContent = 'No picture yet — taking one…' + targetTxt;
+    else if (stale) freshEl.textContent = 'Picture from ' + hhmmss(pictureAt) + ' is stale (' + Math.round(age / 1000) + ' s old) — Yes is off. Take a fresh picture to approve.' + targetTxt;
+    else freshEl.textContent = 'Picture from ' + hhmmss(pictureAt) + ' · fresh (' + Math.round(age / 1000) + ' s ago)' + targetTxt;
   }
   function countdown() {
     if (!promptId) return;
     const left = Math.max(0, Math.round((promptEndsAt - Date.now()) / 1000));
     $('pcount').textContent = left > 0 ? ('Ends in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' — silence is not a yes') : 'Ending…';
+    if (promptKind === 'approval') tickApproval();
   }
   setInterval(countdown, 500);
   setInterval(reportHeight, 1000);
@@ -144,6 +210,7 @@
     $('frame').src = 'data:image/jpeg;base64,' + f.data;
     $('frame').classList.remove('hidden'); $('empty').classList.add('hidden');
     $('chip').textContent = 'Live'; if (state) state.live.connected = true;
+    try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ }
     reportHeight();
   }
 
@@ -173,6 +240,22 @@
   $('p-take').addEventListener('click', async () => { const r = await post('/control', { action: 'take', session }); if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = r.lease.token || null; render(); $('viewport').focus(); } });
   $('p-done').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'done', note: $('pnote').value || '' }); $('pnote').value = ''; });
   $('p-cancel').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'cancel' }); });
+  async function refreshPicture() {
+    if (!promptId) return;
+    if (Date.now() - lastRefreshAt < 1200) return;
+    lastRefreshAt = Date.now();
+    const r = await post('/snapshot', { session, promptId });
+    if (r && r.ok && r.prompt) { if (state) state.prompt = r.prompt; render(); }
+  }
+  $('p-yes').addEventListener('click', async () => {
+    if (!promptId) return;
+    $('p-yes').disabled = true;
+    const r = await post('/prompt-answer', { id: promptId, answer: 'yes' });
+    if (r && r.error === 'stale_picture') { await refreshPicture(); return; } // stale: fresh picture taken, the question is asked again for a new click
+    if (!r || !r.ok) { $('p-yes').disabled = false; }
+  });
+  $('p-no').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'no' }); });
+  $('p-refresh').addEventListener('click', refreshPicture);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !controlled) return;
     if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;

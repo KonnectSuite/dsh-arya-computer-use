@@ -3101,6 +3101,8 @@ window.__ModuleLoader__.load({
     function outcomeFromText(text) {
       const s = String(text || '');
       if (/^Finished:/i.test(s)) { const m = s.match(/had control for about (\d+) min/i); return m ? ('You had control · ' + m[1] + ' min · then Arya continued') : 'Finished — Arya continued'; }
+      if (/^Approved:/i.test(s)) return 'Approved — Yes, do it';
+      if (/^Declined:/i.test(s)) return 'Declined — nothing was approved';
       if (/^Cancelled:/i.test(s)) return 'Skipped — nothing was approved';
       if (/^Timed out/i.test(s)) return 'Timed out — nothing was approved';
       return '';
@@ -3127,7 +3129,7 @@ window.__ModuleLoader__.load({
     // 3.1: the request-user-help call row. It carries the live panel (same-origin
     // iframe on our loopback route): the page, the reason, Take control, I'm done
     // and Skip. When the request settles, the row keeps the agent-visible answer.
-    const HELP_REASON_TEXT = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approve this change', choice: 'Arya has a question', other: 'Needs you' };
+    const HELP_REASON_TEXT = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approval needed — Arya is blocked until you answer', choice: 'Arya has a question', other: 'Needs you' };
     function helpArgsOf(block) {
       const candidates = [block?.call?.arguments, block?.arguments, block?.args, block?.input, block?.call?.input, block?.call?.args, block?.parameters, block?.call?.parameters, block?.argumentsJson];
       for (const raw of candidates) {
@@ -3148,16 +3150,17 @@ window.__ModuleLoader__.load({
         return () => { alive = false; };
       }, [settled]);
       const outcomeLine = settled ? ((outcome && outcome.line) || outcomeFromText(resultText)) : '';
-      const ourTitle = String(args.prompt || args.title || '').slice(0, 300);
+      const approvalAsk = !settled && Boolean(args.action) && args.reason === 'approval';
+      const ourTitle = String(args.prompt || args.title || args.action || '').slice(0, 300);
       const title = settled ? (ourTitle || outcomeLine || 'A request for your help') : (ourTitle || 'Arya needs your help');
       const why = settled ? '' : (HELP_REASON_TEXT[args.reason] || 'Needs you');
       return h('div', { className: 'arya-help', 'data-arya-help': settled ? 'settled' : 'open', style: { border: '1px solid var(--dsw-alias-border-l2, #8885)', borderRadius: '12px', padding: '10px 12px', margin: '8px 0', maxWidth: '680px', boxSizing: 'border-box', overflow: 'hidden' } },
         h('style', null, '.arya-help{min-width:0}.arya-help .why{font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#9a6700)}.arya-help .ttl{font-weight:600;margin:2px 0 6px;overflow-wrap:anywhere}.arya-help .det{font-size:13px;opacity:.85;margin:4px 0}.arya-help .outcome{font-size:13px;font-weight:600;margin:4px 0;color:var(--dsw-alias-state-success-primary,#1a7f37)}.arya-help iframe{display:block;width:100%;max-width:100%;border:1px solid var(--dsw-alias-border-l2,#8883);border-radius:8px;background:#0e0f11}' + LIVE_FIT_CSS),
         why && h('div', { className: 'why' }, why),
         h('div', { className: 'ttl' }, title),
-        !settled && args.detail && h('div', { className: 'det' }, String(args.detail).slice(0, 500)),
+        !settled && (args.detail || args.changes) && h('div', { className: 'det' }, String(args.detail || args.changes).slice(0, 500)),
         !settled && h(LiveFrame, { title: 'Take control of the browser', minHeight: 560, maxHeight: 940 }),
-        !settled && h('div', { className: 'det', role: 'note' }, 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'),
+        !settled && h('div', { className: 'det', role: 'note' }, approvalAsk ? 'Choose Yes — do it or No — cancel in the card below. One yes covers this one action only; silence or a timeout is never a yes.' : 'Take control, finish on the page, then press I\u2019m done. Silence is never a yes.'),
         settled && outcomeLine && h('div', { className: 'outcome', 'data-arya-help-outcome': 'true' }, outcomeLine),
         settled && resultText && outcomeLine !== resultText && h('div', { className: 'det', style: { opacity: .68, fontSize: '12px', overflowWrap: 'anywhere' } }, resultText.slice(0, 400)));
     }
@@ -3188,6 +3191,8 @@ window.__ModuleLoader__.load({
       const keys = [...Object.keys(actionKeys).map((name) => 'mcp__arya_desktop__' + name), ...Object.keys(browserActionKeys).map((name) => 'mcp__arya_browser__agent_browser_' + name)];
       ctx.slots.inject('tool.call.toolview', function* () { for (const key of keys) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, MouseToolRow); });
       ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__agent_browser_request_user_help', locale: NS }, HelpToolRow));
+      // 3.1 rework: our own approval prompt (agent_browser_request_approval) uses the same first-class chat card.
+      ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__agent_browser_request_approval', locale: NS }, HelpToolRow));
       // 3.1: the picture inside the harness's own approval card (tool-permission approval).
       ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({ name: 'conversation.approval.detail', priority: -1 }, ApprovalPicture));
       // 3.1: confirm-actions question card ("Approve this change", 2 options) -> the

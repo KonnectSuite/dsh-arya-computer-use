@@ -322,7 +322,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { cursor: 'page2' } }) + '\n');
   relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'agent_browser_get_url', inputSchema: { type: 'object' } }, { name: 'agent_browser_screenshot', inputSchema: { type: 'object' } }] } }) + '\n');
   assert.equal(out.length, 2);
-  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn', 'agent_browser_request_user_help']);
+  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn', 'agent_browser_request_user_help', 'agent_browser_request_approval']);
   const fillSchema = out[1].result.tools.find((tool) => tool.name === 'vault_fill').inputSchema;
   assert.deepEqual(fillSchema.required, ['id']);
   assert.ok(fillSchema.properties.submit.type === 'boolean');
@@ -331,7 +331,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   assert.equal(relay.facts().toolsDenied.length, 1);
   assert.equal(relay.facts().toolCount, 2); // Vercel's own tools listed after the deny filter: open + get_url
   assert.equal(relay.facts().toolsTotal, 4);
-  assert.equal(relay.facts().vaultTools, 5); // 4 vault tools + the 3.1 request_user_help tool
+  assert.equal(relay.facts().vaultTools, 6); // 4 vault tools + the 3.1 request_user_help + request_approval tools
 
   // A later single-page listing still yields exactly one of each.
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }) + '\n');

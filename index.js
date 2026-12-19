@@ -35,7 +35,7 @@ import { DEFAULT_SETTINGS, DEFAULT_BROWSER_TOOLS, MAX_BROWSER_DEFAULT_TIMEOUT_MS
 import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
 import { isBrowserTool as isComputerUseBrowserTool } from './mcp/activity.mjs';
-import { createLiveHub, LIVE_PREFIX, HELP_TOOL_WIRE } from './mcp/live-hub.mjs';
+import { createLiveHub, LIVE_PREFIX, HELP_TOOL_WIRE, APPROVAL_TOOL_WIRE } from './mcp/live-hub.mjs';
 import { browserEnv } from './mcp/policy-relay.mjs';
 import { runAgentBrowser } from './mcp/browser-data.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
@@ -559,12 +559,12 @@ export async function apply(ctx, config) {
   // (the engine never sees it) and stays open while the person works.
   ctx.on('tools/execute', async (exec, next) => {
     const toolName = String(exec?.name ?? '');
-    if (toolName === HELP_TOOL_WIRE) {
+    if (toolName === HELP_TOOL_WIRE || toolName === APPROVAL_TOOL_WIRE) {
       // The harness validates a tool result's `value` against the tool output schema
       // and snapshots it as lossless JSON (ToolOutputError "value is not lossless JSON"
       // when it is missing). An MCP tool's canonical value is the normative result
       // { content, structuredContent? } - no isError inside value (additionalProperties:false).
-      const answer = await liveHub.handleHelpCall(exec);
+      const answer = toolName === APPROVAL_TOOL_WIRE ? await liveHub.handleApprovalCall(exec) : await liveHub.handleHelpCall(exec);
       const blocks = Array.isArray(answer?.content) ? answer.content : [];
       return { isError: false, content: blocks, value: { content: blocks } };
     }

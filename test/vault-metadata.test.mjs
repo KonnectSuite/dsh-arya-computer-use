@@ -267,7 +267,7 @@ test('2.2.0 catalogue: vault_list\u2019s description carries "Saved sign-ins: la
     relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
     relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'agent_browser_open', inputSchema: { type: 'object' } }] } }) + '\n');
     const names = out[0].result.tools.map((t) => t.name);
-    assert.deepEqual(names, ['agent_browser_open', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn', 'agent_browser_request_user_help']);
+    assert.deepEqual(names, ['agent_browser_open', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn', 'agent_browser_request_user_help', 'agent_browser_request_approval']);
     const listed = out[0].result.tools.find((t) => t.name === 'vault_list');
     assert.ok(listed.description.endsWith('\n\n' + line), 'the description ends with the catalogue line');
     assert.equal(listed.description, vaultToolsFor(file).find((t) => t.name === 'vault_list').description);
