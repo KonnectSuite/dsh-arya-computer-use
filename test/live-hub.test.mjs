@@ -203,6 +203,34 @@ test('a timeout is never a yes, and only a real answer resolves a prompt', async
   assert.equal(hub.publicState('s1').prompt, null);
 });
 
+test('taking control keeps the help request open while the person works; when they stop it times out again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let clock = 1_000_000;
+  const { hub } = makeHub({ helpTimeoutSec: 30, userHoldTimeoutSec: 60, snapshotsEnabled: false }, { now: () => clock });
+  const call = hub.handleHelpCall({ name: HELP_TOOL_WIRE, agent: { session: { id: 's1' } }, arguments: { reason: 'login', prompt: 'Sign in' } });
+  const id = hub.publicState('s1').prompt.id;
+  clock += 20_000;
+  const take = hub.takeControl('s1');
+  assert.equal(take.ok, true);
+  const extended = hub.publicState('s1').prompt.expiresAt;
+  assert.ok(extended >= clock + 60_000, 'taking control pushed the deadline out by the hold timeout');
+  t.mock.timers.tick(30_000);
+  assert.ok(hub.publicState('s1').prompt, 'the original 30 s deadline no longer ends a request in the person hands');
+  // each input while in control pushes it out again
+  hub._test.setWs({ readyState: 1, send: () => {} });
+  hub._test.setFrame({ seq: 1, data: pngish, meta: { deviceWidth: 100, deviceHeight: 80 }, at: Date.now() });
+  clock += 50_000;
+  assert.equal(hub.forwardInput('s1', take.lease.token, { type: 'input_mouse', eventType: 'mouseMoved', x: 5, y: 5 }).ok, true);
+  assert.ok(hub.publicState('s1').prompt.expiresAt > extended);
+  t.mock.timers.tick(59_999);
+  assert.ok(hub.publicState('s1').prompt);
+  t.mock.timers.tick(2);
+  const result = await call;
+  assert.match(result.content[0].text, /^Timed out waiting for the person/);
+  assert.equal(hub.publicState('s1').prompt, null);
+  assert.equal(hub.answerPrompt(id, 'done').ok, false);
+});
+
 test('help timeout is clamped to 30..240 s and a second prompt never overlaps the first', async () => {
   const { hub } = makeHub({ snapshotsEnabled: false });
   assert.equal(MIN_HELP_TIMEOUT_SEC, 30);
