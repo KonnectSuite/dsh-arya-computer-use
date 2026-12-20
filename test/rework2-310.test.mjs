@@ -341,6 +341,10 @@ test('rework2 copy: the needs-you card and the in-control state say what the UX 
   assert.equal(client.includes("'data-arya-help-private'"), false, 'the outer duplicate private line is gone (the panel one is the card)');
   assert.ok(panel.includes("document.documentElement.classList.add('embedded')"), 'the panel knows when it is embedded in the chat card');
   assert.ok(panel.includes('.embedded .viewport { aspect-ratio: auto; height: 148px; }'), 'embedded: compact picture so the whole card fits one screen');
+  assert.ok(panel.includes('.embedded.has-prompt .viewport { height: 118px; }'), 'rework #2c: while a prompt is open the picture is shorter so the approval card fits one screen at 1280x819');
+  assert.ok(panel.includes('.embedded.has-prompt .prompt .snap { max-height: 52px; }'), 'rework #2c: the prompt picture thumbnail is shorter');
+  assert.ok(panel.includes("document.documentElement.classList.toggle('has-prompt', hasPrompt)"), 'rework #2c: the panel toggles has-prompt with the open prompt');
+  assert.ok(client.includes('Math.max(180, Math.min(maxHeight || 980, Math.round(hgt)))'), 'rework #2c: once the panel reports its height the frame uses it (no min-height blank area under the Agent working card)');
   assert.ok(client.includes('minHeight: 420, maxHeight: 1400'), 'the help card is sized by the panel content (420..1400)');
   assert.ok(client.includes("'data-arya-help-after'"));
   assert.ok(client.includes("'After you · '"));

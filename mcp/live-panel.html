@@ -73,6 +73,10 @@
   .embedded .prompt .row { gap: 6px; }
   .embedded .prompt .row + .row { margin-top: 4px !important; }
   .embedded .prompt .row textarea { padding: 4px 8px; }
+  /* Rework #2c — while a prompt is open the panel is shorter (118 px picture, 52 px picture thumbnail)
+     so the whole approval card (pill, site, ask, changes, picture, Yes/No, caption) fits one screen at 1280x819. */
+  .embedded.has-prompt .viewport { height: 118px; }
+  .embedded.has-prompt .prompt .snap { max-height: 52px; }
   textarea { flex:1; min-width:120px; font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   @media (max-width: 560px) { .chip { display:none; } .titles { flex-basis:100px; } header { gap:6px 8px; } }
 </style>
@@ -161,6 +165,7 @@
     const st = lease && lease.mode === 'user';
     const hasPrompt = Boolean(state?.prompt);
     controlled = st;
+    document.documentElement.classList.toggle('has-prompt', hasPrompt);
     $('pill').textContent = st ? "You're in control" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
     $('pill').className = 'pill ' + (st ? 'control' : hasPrompt ? 'needs' : connected ? 'working' : 'stopped');
     $('chip').textContent = connected ? 'Live' : ('Not live · Updated ' + hhmmss(lastFrameAt || live.frameAt));

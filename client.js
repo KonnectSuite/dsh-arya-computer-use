@@ -3106,7 +3106,7 @@ window.__ModuleLoader__.load({
       // deep-dive timer ticks every second), which left an inner scrollbar clipping the header.
       const [box, setBox] = React.useState(null);
       React.useEffect(() => {
-        const clampH = (raw) => { const hgt = Number(raw); if (!Number.isFinite(hgt) || hgt <= 0) return null; return Math.max(minHeight || 300, Math.min(maxHeight || 980, Math.round(hgt))); };
+        const clampH = (raw) => { const hgt = Number(raw); if (!Number.isFinite(hgt) || hgt <= 0) return null; return Math.max(180, Math.min(maxHeight || 980, Math.round(hgt))); };
         const apply = (raw) => { const v = clampH(raw); if (v !== null) setBox((prev) => (prev === v ? prev : v)); };
         const onMsg = (e) => {
           if (!e.data || e.data.type !== 'arya-live-height') return;
