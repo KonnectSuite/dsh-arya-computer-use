@@ -25,7 +25,7 @@
   .btn.small { padding:4px 9px; font-size:12px; }
   .btn:disabled { opacity:.5; cursor:not-allowed; }
   .viewport { position:relative; background:#0e0f11; aspect-ratio:16/10; display:grid; place-items:center; width:100%; overflow:hidden; outline:none; }
-  .viewport img { width:100%; height:100%; object-fit:contain; display:block; user-select:none; -webkit-user-drag:none; }
+  .viewport img { position:absolute; left:0; top:0; width:100%; height:auto; display:block; user-select:none; -webkit-user-drag:none; }
   .viewport.incontrol { outline:3px solid var(--accent); outline-offset:-3px; cursor:default; }
   .viewport .empty { color:#c9c9cf; font-size:13px; padding:24px; text-align:center; }
   .clickmark { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; border:2px solid #ff3b30; pointer-events:none; opacity:.9; }
@@ -73,10 +73,18 @@
   .embedded .prompt .row { gap: 6px; }
   .embedded .prompt .row + .row { margin-top: 4px !important; }
   .embedded .prompt .row textarea { padding: 4px 8px; }
-  /* Rework #2c — while a prompt is open the panel is shorter (118 px picture, 52 px picture thumbnail)
-     so the whole approval card (pill, site, ask, changes, picture, Yes/No, caption) fits one screen at 1280x819. */
-  .embedded.has-prompt .viewport { height: 118px; }
-  .embedded.has-prompt .prompt .snap { max-height: 52px; }
+  /* Rework #3 — the picture is the evidence (Luigi R-1): no fixed 118 px strip. The frame is drawn width-fit
+     from the top of the viewport (.viewport img above), so the height on the box is the height of page you see.
+     While a prompt is open the live picture gets a real height (200 px at 1280x819, 236 px at 1440x980); the
+     embedded card drops the duplicate inline pill/site row and the second thumbnail (the live picture is the
+     picture; the thumbnail only shows when there is no live frame); and while the person is in control the frame
+     shows the whole page (342 px / 360 px) so a sign-in is done on a real page, not a sliver. */
+  .embedded.has-prompt .viewport { height: 200px; }
+  .embedded.tall.has-prompt .viewport { height: 236px; }
+  .embedded .prompt .pphead { display: none; }
+  .embedded.has-frame .prompt .snap, .embedded.has-frame .prompt #psnapcap { display: none; }
+  .embedded.in-control .viewport { height: 342px; }
+  .embedded.tall.in-control .viewport { height: 360px; }
   textarea { flex:1; min-width:120px; font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   @media (max-width: 560px) { .chip { display:none; } .titles { flex-basis:100px; } header { gap:6px 8px; } }
 </style>
@@ -157,6 +165,14 @@
   }
   window.addEventListener('resize', () => { reportHeight(); try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ } });
   window.addEventListener('load', reportHeight);
+  // Rework #3: the host chat frame tells the panel its window size, so the picture height is responsive:
+  // 1280x819 -> 200 px band (342 px in control), 1440x980 -> 236 px band (360 px in control).
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== 'arya-live-host') return;
+    document.documentElement.classList.toggle('tall', Number(d.width) >= 1380 || Number(d.height) >= 900);
+    reportHeight();
+  });
 
   function render() {
     if (!session && state && state.prompt && state.prompt.sessionId) session = state.prompt.sessionId;
@@ -166,6 +182,8 @@
     const hasPrompt = Boolean(state?.prompt);
     controlled = st;
     document.documentElement.classList.toggle('has-prompt', hasPrompt);
+    document.documentElement.classList.toggle('in-control', Boolean(st));
+    document.documentElement.classList.toggle('has-frame', !$('frame').classList.contains('hidden'));
     $('pill').textContent = st ? "You're in control" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
     $('pill').className = 'pill ' + (st ? 'control' : hasPrompt ? 'needs' : connected ? 'working' : 'stopped');
     $('chip').textContent = connected ? 'Live' : ('Not live · Updated ' + hhmmss(lastFrameAt || live.frameAt));
@@ -214,20 +232,40 @@
   }
 
   // ---- our own approval prompt: target ring, freshness caption, stale Yes off ----
+  // Rework #3: one picture geometry for the ring, clicks and typing. The picture is drawn width-fit
+  // (img: position absolute, left 0, width 100%, height auto) so its own rect is the whole scaled page:
+  // page (x, y) shows at (x / pw * rect.width, y / ph * rect.height) from the viewport's top-left.
+  // An approval scrolls the picture up inside the viewport (style.top = -frameShift) just enough that the
+  // target sits inside the visible band — centred when the page is taller than the band. In control the
+  // band is as tall as the page and the shift is 0.
+  let frameShift = 0;
+  function setFrameShift(px) {
+    frameShift = Math.max(0, Math.round(Number(px) || 0));
+    const img = $('frame');
+    if (img && img.style) img.style.top = (-frameShift) + 'px';
+  }
+  function ringGeometry(p, r, vr, pw, ph, inControl) {
+    const tx = (Number(p.target.x) / pw) * r.width;
+    const ty = (Number(p.target.y) / ph) * r.height;
+    const room = Math.max(0, r.height - vr.height);
+    const shift = inControl ? 0 : Math.max(0, Math.min(room, ty - vr.height * 0.5));
+    const left = Math.max(0, Math.min(Math.max(0, vr.width - 56), tx - 28));
+    const top = Math.max(0, Math.min(Math.max(0, vr.height - 30), ty - shift - 15));
+    return { left, top, shift };
+  }
   function placeTarget(p) {
-    const el = $('targethl');
-    if (!p || p.kind !== 'approval' || !p.target || !Number.isFinite(Number(p.target.x)) || !Number.isFinite(Number(p.target.y))) { el.classList.add('hidden'); return; }
-    const img = $('frame'), r = img.getBoundingClientRect(), vr = $('viewport').getBoundingClientRect();
+    const el = $('targethl'), img = $('frame');
+    if (!p || p.kind !== 'approval' || !p.target || !Number.isFinite(Number(p.target.x)) || !Number.isFinite(Number(p.target.y))) { el.classList.add('hidden'); if (!controlled) setFrameShift(0); return; }
+    const vr = $('viewport').getBoundingClientRect();
+    const r = img.getBoundingClientRect();
     const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
-    if (!nw || !nh) { el.classList.add('hidden'); return; }
+    if (!nw || !nh || !r.width || !r.height || !vr.height) { el.classList.add('hidden'); return; }
     const pw = frameW > 0 ? frameW : nw, ph = frameH > 0 ? frameH : nh;
-    const scale = Math.min(r.width / nw, r.height / nh);
-    const ox = r.left + (r.width - nw * scale) / 2, oy = r.top + (r.height - nh * scale) / 2;
-    const cx = ox + (Number(p.target.x) / pw) * nw * scale, cy = oy + (Number(p.target.y) / ph) * nh * scale;
-    const w = 56, h = 30;
-    el.style.left = Math.max(0, cx - vr.left - w / 2) + 'px';
-    el.style.top = Math.max(0, cy - vr.top - h / 2) + 'px';
-    el.style.width = w + 'px'; el.style.height = h + 'px';
+    const g = ringGeometry(p, { width: r.width, height: r.height }, vr, pw, ph, controlled);
+    setFrameShift(g.shift);
+    el.style.left = g.left + 'px';
+    el.style.top = g.top + 'px';
+    el.style.width = '56px'; el.style.height = '30px';
     $('targlabel').textContent = p.target.label || 'Target';
     el.classList.remove('hidden');
   }
@@ -277,6 +315,7 @@
     if (Number(f.w) > 0 && Number(f.h) > 0) { frameW = Number(f.w); frameH = Number(f.h); }
     $('frame').src = 'data:image/jpeg;base64,' + f.data;
     $('frame').classList.remove('hidden'); $('empty').classList.add('hidden');
+    document.documentElement.classList.add('has-frame');
     $('chip').textContent = 'Live'; if (state) state.live.connected = true;
     try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ }
     reportHeight();
@@ -348,10 +387,9 @@
   });
 
   // ---- input forwarding while in control ----
-  // Coordinates: the <img> element spans the whole 16/10 box, and object-fit:contain
-  // letterboxes the frame inside it. The page is the frame's deviceWidth x deviceHeight
-  // (CSS px). So: position = (client - image origin) / displayScale * (page / naturalPixels).
-  // The frame can be capped in pixel width (STREAM_MAX_WIDTH), so page/natural may be > 1.
+  // Coordinates (rework #3): the picture is drawn width-fit from the top of the viewport (see mapPoint).
+  // The page is the frame's deviceWidth x deviceHeight (CSS px); the frame can be capped in pixel width
+  // (STREAM_MAX_WIDTH), so the scale comes from the picture's own rect against the page size.
   const viewport = $('viewport');
   let lastMove = 0, lastClickCount = 1;
   let chain = Promise.resolve();
@@ -361,15 +399,15 @@
     return chain;
   }
   function mapPoint(e) {
+    // Rework #3: the picture is drawn width-fit from the top (see placeTarget). Its own rect is the whole
+    // scaled page, so a click maps straight from that rect — no letterbox offset, no stream viewport.
+    // While in control the viewport is as tall as the page and frameShift is 0, so the rect is what is seen.
     const img = $('frame'), r = img.getBoundingClientRect();
     const nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
     if (!nw || !nh || !r.width || !r.height) return null;
     const pw = frameW > 0 ? frameW : nw, ph = frameH > 0 ? frameH : nh;
-    const scale = Math.min(r.width / nw, r.height / nh);
-    const dw = nw * scale, dh = nh * scale;
-    const ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
-    let x = ((e.clientX - ox) / scale) * (pw / nw);
-    let y = ((e.clientY - oy) / scale) * (ph / nh);
+    let x = ((e.clientX - r.left) / r.width) * pw;
+    let y = ((e.clientY - r.top) / r.height) * ph;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     x = Math.max(0, Math.min(pw, x)); y = Math.max(0, Math.min(ph, y));
     return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };

@@ -233,7 +233,7 @@ npm pack             # 打出可安装的 tarball
 ```
 
 `npm test` 使用 Node 自带的测试运行器；DPAPI 相关用例在 Windows 上运行，其他平台跳过。3.0.1 测试套件共
-3.0.1 有 **160 个用例**（3.0.0 的 153 个 + 3.0.1 浮层显示控制新增的 7 个）；**3.1.0 有 223 个**（另加 `test/live-hub.test.mjs` 31、`test/approval-prompt-310.test.mjs` 8、`test/rework-310.test.mjs` 11、`test/rework2-310.test.mjs` 13，共 63 个）：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
+3.0.1 有 **160 个用例**（3.0.0 的 153 个 + 3.0.1 浮层显示控制新增的 7 个）；**3.1.0 有 233 个**（另加 `test/live-hub.test.mjs` 31、`test/approval-prompt-310.test.mjs` 8、`test/rework-310.test.mjs` 11、`test/rework2-310.test.mjs` 13、`test/rework3-310.test.mjs` 10，共 73 个）：新增 `test/downloads.test.mjs`（13：托管工具、扩展名嗅探、安全文件名与重名后缀、信封读取、
 三个实测下载场景、同名与文件夹外文件、无新文件时不改动引擎回答、中继端到端、等待钳制、原生下载路径）、
 `test/browser-lane-control.test.mjs`（15：工具分类、全部浏览器短名的面板措辞、有头浏览器的可见租约与 `lane: "browser"`、
 无头默认（pending 0、indicator false、静默租约）、桌面调用始终可见、调用间切换 `browserHeaded`、`browserCdp` /

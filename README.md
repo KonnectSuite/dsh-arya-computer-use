@@ -368,7 +368,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 3.0.1 suite had **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`); **3.1.0 has 223** (the 160 plus 63 in `test/live-hub.test.mjs` (31), `test/approval-prompt-310.test.mjs` (8), `test/rework-310.test.mjs` (11) and `test/rework2-310.test.mjs` (13)): `test/downloads.test.mjs` (13: the managed tools, extension
+The 3.0.1 suite had **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`); **3.1.0 has 233** (the 160 plus 73 in `test/live-hub.test.mjs` (31), `test/approval-prompt-310.test.mjs` (8), `test/rework-310.test.mjs` (11) and `test/rework2-310.test.mjs` (13) and `test/rework3-310.test.mjs` (10)): `test/downloads.test.mjs` (13: the managed tools, extension
 sniffing, safe names and collision suffixes, envelope reading, the three measured download cases,
 same-name and outside-folder files, nothing-new passthrough, the relay end to end, wait clamping,
 native download path), `test/browser-lane-control.test.mjs` (15: classification, overlay wording for

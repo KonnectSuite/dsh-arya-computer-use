@@ -91,8 +91,9 @@ test('rework: the panel queues press before release and sends a move with each p
   assert.ok(panel.includes('viewport.focus()'));
 });
 
-// The old mapPoint trusted a viewport from the stream status (1264x625 frame vs a
-// 1280x720 status viewport put every click ~48 px low). Run the real function.
+// Rework #3: the picture is drawn width-fit from the top of the viewport (position absolute, left 0,
+// width 100%, height auto). Its own rect is the whole scaled page, so a click maps straight from that
+// rect - no letterbox offset, no stream viewport. Run the real function.
 function loadMapPoint(frameW, frameH, naturalW, naturalH, rect) {
   const a = panel.indexOf('  function mapPoint(e) {');
   const b = panel.indexOf('  function mark(e) {', a);
@@ -103,32 +104,27 @@ function loadMapPoint(frameW, frameH, naturalW, naturalH, rect) {
   return factory(frameW, frameH, () => fakeImg);
 }
 
-test('rework: a click maps from the frame picture to page coordinates despite letterboxing', () => {
-  const rect = { left: 0, top: 0, width: 640, height: 400 };
-  // frame 1264x625 shown in a 640x400 box: scale 0.506329, drawn 640 x 316.46, oy = 41.77
+test('rework #3: a click maps from the width-fit picture rect to page coordinates', () => {
+  // page 1264x625 drawn width-fit in a 650 px viewport: picture rect 650 x 321.4 at the viewport top
+  const rect = { left: 0, top: 0, width: 650, height: 650 * 625 / 1264 };
   const mapPoint = loadMapPoint(1264, 625, 1264, 625, rect);
-  const scale = 640 / 1264;
-  const oy = (400 - 625 * scale) / 2;
-  const p = mapPoint({ clientX: 200 * scale, clientY: oy + 100 * scale });
-  assert.ok(Math.abs(p.x - 200) < 0.02, 'x ' + p.x);
-  assert.ok(Math.abs(p.y - 100) < 0.02, 'y ' + p.y);
-  // the same page point in the letterboxed top bar clamps to the page edge, not negative
-  const top = mapPoint({ clientX: 10, clientY: 2 });
-  assert.ok(top.y >= 0 && top.y < 1);
-  // a status viewport of 1280x720 must not be used: a click at page (632, 312) is at the picture's middle
-  const mid = mapPoint({ clientX: 640 / 2, clientY: oy + (625 / 2) * scale });
+  const sx = rect.width / 1264, sy = rect.height / 625;
+  const p = mapPoint({ clientX: 200 * sx, clientY: 100 * sy });
+  assert.ok(Math.abs(p.x - 200) < 0.05, 'x ' + p.x);
+  assert.ok(Math.abs(p.y - 100) < 0.05, 'y ' + p.y);
+  // a status viewport of 1280x720 must not be used: the picture's middle is page (632, 312.5)
+  const mid = mapPoint({ clientX: 632 * sx, clientY: 312.5 * sy });
   assert.ok(Math.abs(mid.x - 632) < 0.5 && Math.abs(mid.y - 312.5) < 0.5, JSON.stringify(mid));
+  // a click below the picture clamps to the page bottom, not past it
+  const below = mapPoint({ clientX: 100 * sx, clientY: rect.height + 50 });
+  assert.ok(below.y >= 624 && below.y <= 625, String(below.y));
 });
 
-test('rework: a frame whose pixels were capped below the page size still maps to page coordinates', () => {
-  // page 1264x625 streamed at 632x312.5 natural pixels (half size), drawn in 640x400
-  const rect = { left: 20, top: 10, width: 640, height: 400 };
-  const nw = 632, nh = 312.5;
-  const mapPoint = loadMapPoint(1264, 625, nw, nh, rect);
-  const scale = Math.min(640 / nw, 400 / nh);
-  const ox = rect.left + (640 - nw * scale) / 2;
-  const oy = rect.top + (400 - nh * scale) / 2;
-  const p = mapPoint({ clientX: ox + 300 * scale, clientY: oy + 200 * scale });
+test('rework #3: a frame whose pixels were capped below the page size still maps to page coordinates', () => {
+  // page 1264x625 streamed at 632x312.5 natural pixels (half size), drawn width-fit: rect 640 x 316.46
+  const rect = { left: 20, top: 10, width: 640, height: 640 * 312.5 / 632 };
+  const mapPoint = loadMapPoint(1264, 625, 632, 312.5, rect);
+  const p = mapPoint({ clientX: rect.left + (600 / 1264) * 640, clientY: rect.top + (400 / 625) * rect.height });
   assert.ok(Math.abs(p.x - 600) < 0.05, 'x ' + p.x);
   assert.ok(Math.abs(p.y - 400) < 0.05, 'y ' + p.y);
 });

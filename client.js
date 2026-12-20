@@ -3126,6 +3126,22 @@ window.__ModuleLoader__.load({
         const timer = setInterval(measure, 500);
         return () => { window.removeEventListener('message', onMsg); clearInterval(timer); };
       }, [minHeight, maxHeight]);
+      // Rework #3: tell the panel the host window size so it can give the picture a responsive height:
+      // a 200 px band at 1280x819, 236 px at 1440x980, the whole page while the person is in control.
+      React.useEffect(() => {
+        const send = () => {
+          try {
+            const panelWin = ref.current && ref.current.contentWindow;
+            if (panelWin) panelWin.postMessage({ type: 'arya-live-host', width: window.innerWidth, height: window.innerHeight }, '*');
+          } catch { /* not mounted yet */ }
+        };
+        const frame = ref.current;
+        if (frame) frame.addEventListener('load', send);
+        send();
+        window.addEventListener('resize', send);
+        const timer = setInterval(send, 1000);
+        return () => { if (frame) frame.removeEventListener('load', send); window.removeEventListener('resize', send); clearInterval(timer); };
+      }, []);
       return h('iframe', { ref, title, src: liveTok ? liveAuthed(LIVE + '/panel', liveTok) : 'about:blank', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: ((box || minHeight || 520)) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
     }
 
