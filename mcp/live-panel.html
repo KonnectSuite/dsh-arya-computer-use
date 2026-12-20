@@ -459,7 +459,7 @@
   // ---- buttons ----
   async function takeControl() {
     const r = await post('/control', { action: 'take', session });
-    if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = r.token || null; render(); $('viewport').focus(); }
+    if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = (r.token || (r.lease && r.lease.token)) || null; render(); $('viewport').focus(); }
   }
   // Hand back to Arya: finishes the open request as done (the agent continues) or,
   // with no request open, releases the browser so the agent's next call can run.
@@ -614,7 +614,7 @@
   });
   try { viewport.focus({ preventScroll: true }); window.scrollTo(0, 0); } catch (e) { /* older engines */ }
   // Renew the lease token after an expiry so a fresh Take control always works.
-  setInterval(async () => { if (controlled && !token) { const r = await post('/control', { action: 'take', session }); if (r.ok) { token = r.token || null; } } }, 2000);
+  setInterval(async () => { if (controlled && !token) { const r = await post('/control', { action: 'take', session }); if (r.ok) { token = (r.token || (r.lease && r.lease.token)) || null; } } }, 2000);
 })();
 </script>
 </body>
