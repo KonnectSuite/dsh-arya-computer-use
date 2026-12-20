@@ -35,6 +35,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { browserNativeBinSync } from './policy-relay.mjs';
 import { isLoopbackAddress, readJsonBody } from './vault-http.mjs';
 
 export const BROWSER_PATH = '/plugins/arya/browser';
@@ -95,14 +96,29 @@ function cliShim() {
   }
 }
 
+// What runAgentBrowser will actually start. The native executable runs
+// directly with windowsHide:true so no console window can be created: the
+// JavaScript shim starts the native with windowsHide:false, and when this runs
+// inside the desktop host (a GUI-subsystem process with no console) that
+// allocates a fresh visible console for every CLI call - the black window
+// that flashed for the length of each live-view stream enable/disable or CLI
+// snapshot. The shim stays as a fallback for an install with no native binary.
+export function agentBrowserCommand(args) {
+  const native = browserNativeBinSync();
+  if (native) return { command: native, args: [...args], via: 'native' };
+  const shim = cliShim();
+  if (!shim) return null;
+  return { command: process.execPath, args: [shim, ...args], via: 'shim' };
+}
+
 // Run one agent-browser CLI command and parse its JSON answer. `--json` is put
 // after the command word, the form verified against 0.45.1 on Windows.
 export function runAgentBrowser(args, options = {}) {
-  const shim = cliShim();
-  if (!shim) return { ok: false, unavailable: true, json: null };
+  const launch = agentBrowserCommand(args);
+  if (!launch) return { ok: false, unavailable: true, json: null };
   let result;
   try {
-    result = spawnSync(process.execPath, [shim, ...args], {
+    result = spawnSync(launch.command, launch.args, {
       encoding: 'utf8', timeout: options.timeoutMs ?? CLI_TIMEOUT_MS, windowsHide: true, env: options.env ?? process.env,
     });
   } catch {

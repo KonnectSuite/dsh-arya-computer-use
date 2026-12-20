@@ -167,6 +167,20 @@ export async function nativeBin() {
   return null;
 }
 
+// Synchronous form of the same ladder for callers that cannot await.
+// mcp/browser-data.mjs runAgentBrowser runs spawnSync from the desktop host:
+// the native executable must be started directly with windowsHide:true. The
+// JavaScript shim starts the native with windowsHide:false, and from a
+// GUI-subsystem host (no console) that allocates a fresh visible console
+// window for every CLI call.
+export function browserNativeBinSync() {
+  const legacy = (() => { try { return legacyNativeBin(); } catch { return null; } })();
+  const bin = legacy || anchoredPlatformBin();
+  if (!bin) return null;
+  ensureExecutable(bin);
+  return bin;
+}
+
 // agent-desktop ships its natives inside its own bin/ folder (one per
 // platform-arch). Returns the one for this machine, or null.
 export function desktopNativeBin() {
