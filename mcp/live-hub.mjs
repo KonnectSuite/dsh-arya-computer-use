@@ -66,10 +66,26 @@ export const POINTER_ONLY_TOOLS = new Set(['scroll', 'mouse_move', 'mouse_down',
 export const TAB_INTENT_TOOLS = new Set(['tab', 'tabs', 'tab_new', 'tab_close', 'tab_switch', 'window_new']);
 export const TAB_INTENT_GRACE_MS = 8000;
 export const BLANK_RECOVER_CLI_TIMEOUT_MS = 8000;
+// Rework #8 follow-up: never switch away at once. A page may open an empty popup and
+// write its content straight into it (document.write or w.document.body...). Such a
+// popup stays about:blank but is a real page with words in it. The hub waits this
+// long, then asks the active tab whether its body has any content: content -> the
+// popup is left active as the working tab; still empty -> switch back.
+export const BLANK_RECOVER_SETTLE_MS = 1200;
+export const POPUP_CONTENT_EVAL = 'document.body ? document.body.innerHTML.length : -1';
 
 export function isBlankTabUrl(url) {
   const s = String(url ?? '').trim().toLowerCase();
   return s === 'about:blank' || s.startsWith('about:blank#');
+}
+
+// Characters written into the active popup's body (0 = empty about:blank document);
+// -1 when the CLI gave no usable answer.
+export function popupContentLength(result) {
+  const v = result?.json?.data?.result;
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') { const n = Number(v); return Number.isFinite(n) ? n : v.length; }
+  return -1;
 }
 
 export const HELP_REASONS = ['login', 'mfa', 'captcha', 'permission', 'approval', 'choice', 'other'];
@@ -261,6 +277,7 @@ export function createLiveHub(options = {}) {
   const snapsDir = join(liveDir, 'snaps');
   const getSettings = options.getSettings ?? (() => ({}));
   const cli = options.cli ?? (() => ({ ok: false, json: null }));
+  const settleMs = clampNumber(options.blankRecoverSettleMs, 0, 10000, BLANK_RECOVER_SETTLE_MS);
   const log = options.log ?? ((message) => { try { void message; } catch { /* noop */ } });
   const version = options.version ?? '';
   const panelFile = options.panelFile ?? resolve(new URL('./live-panel.html', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
@@ -283,7 +300,7 @@ export function createLiveHub(options = {}) {
 
   const state = {
     frame: null,                 // {seq, data, meta, at}
-    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null, lastRealTabId: null, blankRecover: null, lastBrowserTool: '', lastBrowserToolAt: 0 },
+    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null, lastRealTabId: null, blankRecover: null, blankPending: null, activeTabId: '', lastBrowserTool: '', lastBrowserToolAt: 0 },
     lease: null,                 // {sessionId, token, since, lastSeen, expiresAt}
     prompt: null,                // {id, sessionId, kind, reason, title, detail, snapId, createdAt, expiresAt, resolve, controlled}
     approval: null,              // {sessionId, callId, toolName, at, snapId}
@@ -455,36 +472,89 @@ export function createLiveHub(options = {}) {
       broadcast('status', streamPublic());
       return;
     }
-    if (msg.type === 'url') { state.stream.url = String(msg.url ?? ''); broadcast('status', streamPublic()); return; }
+    if (msg.type === 'url') {
+      const nextUrl = String(msg.url ?? '');
+      state.stream.url = nextUrl;
+      if (!isBlankTabUrl(nextUrl)) cancelBlankPending();
+      broadcast('status', streamPublic());
+      return;
+    }
     if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
       const active = msg.tabs.find((tab) => tab?.active) ?? msg.tabs[0];
-      if (active) { state.stream.title = String(active.title ?? ''); state.stream.url = String(active.url ?? state.stream.url ?? ''); }
+      if (active) {
+        state.stream.activeTabId = String(active.tabId ?? active.id ?? '');
+        state.stream.title = String(active.title ?? '');
+        state.stream.url = String(active.url ?? state.stream.url ?? '');
+      }
       recoverBlankActiveTab(active, msg.tabs);
       broadcast('status', streamPublic());
     }
   }
 
+  function cancelBlankPending() {
+    const st = state.stream;
+    if (!st.blankPending) return;
+    try { clearTimeout(st.blankPending.timer); } catch { /* gone */ }
+    st.blankPending = null;
+  }
+
   // Rework #8: when a blank popup tab becomes the active tab while the agent was
-  // working on a real page, switch the session back to that page once. Never while
-  // the person holds control, never for a tab the agent asked for, never twice for
-  // the same popup tab.
+  // working on a real page, wait BLANK_RECOVER_SETTLE_MS before judging it. A page
+  // that opened an empty popup and wrote content into it keeps that popup active
+  // (it is a real page); a popup that is still an empty about:blank document is
+  // switched away from, once, back to the page the agent was working on. Never
+  // while the person holds control, never for a tab the agent asked for, never
+  // twice for the same popup tab.
   function recoverBlankActiveTab(active, tabs) {
     const st = state.stream;
     const tabIdOf = (tab) => String(tab?.tabId ?? tab?.id ?? '');
     if (!active || !isBlankTabUrl(active.url)) {
+      cancelBlankPending();
       if (tabIdOf(active)) st.lastRealTabId = tabIdOf(active);
       return;
     }
+    const popupId = tabIdOf(active);
+    if (!popupId) return;
+    if (st.blankRecover && st.blankRecover.tabId === popupId) return;
+    if (st.blankPending && st.blankPending.tabId === popupId) return;
+    if (st.blankPending) cancelBlankPending();
     const prevId = st.lastRealTabId;
-    if (!prevId) return;
+    if (!prevId || prevId === popupId) return;
     const prev = tabs.find((tab) => tabIdOf(tab) === prevId);
     if (!prev || prev.active || isBlankTabUrl(prev.url)) return;
     if (leaseActive()) return;
-    const popupId = tabIdOf(active);
-    if (st.blankRecover && st.blankRecover.tabId === popupId) return;
     const waitedSinceTool = now() - (st.lastBrowserToolAt ?? 0);
     if (waitedSinceTool >= 0 && waitedSinceTool < TAB_INTENT_GRACE_MS && TAB_INTENT_TOOLS.has(st.lastBrowserTool)) return;
-    st.blankRecover = { tabId: popupId, to: prevId, at: now() };
+    const timer = setTimeout(() => settleBlankPopup(popupId), settleMs);
+    try { timer.unref?.(); } catch { /* not a timer object in a test stub */ }
+    st.blankPending = { tabId: popupId, prevId, since: now(), timer };
+  }
+
+  function settleBlankPopup(popupId) {
+    const st = state.stream;
+    const pending = st.blankPending;
+    if (!pending || pending.tabId !== popupId) return;
+    st.blankPending = null;
+    if (st.blankRecover && st.blankRecover.tabId === popupId) return;
+    if (leaseActive()) return;
+    // Only when the popup is still the active tab and is still about:blank.
+    if (st.activeTabId !== popupId || !isBlankTabUrl(st.url)) return;
+    const prevId = st.lastRealTabId;
+    if (!prevId || prevId === popupId) return;
+    const waitedSinceTool = now() - (st.lastBrowserToolAt ?? 0);
+    if (waitedSinceTool >= 0 && waitedSinceTool < TAB_INTENT_GRACE_MS && TAB_INTENT_TOOLS.has(st.lastBrowserTool)) return;
+    // Has the page written anything into the popup? One bounded eval in the active tab.
+    let content = -1;
+    try { content = popupContentLength(cli(['eval', POPUP_CONTENT_EVAL, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS)); } catch { content = -1; }
+    if (content > 0) {
+      // The page filled the popup: it is a real page, leave it active and follow it.
+      st.lastRealTabId = popupId;
+      st.blankRecover = { tabId: popupId, to: popupId, at: now(), outcome: 'popup_has_content' };
+      audit({ type: 'stream.blank_tab_popup_kept', tabId: popupId, content, tool: st.lastBrowserTool || null });
+      broadcast('status', streamPublic());
+      return;
+    }
+    st.blankRecover = { tabId: popupId, to: prevId, at: now(), outcome: 'still_blank' };
     audit({ type: 'stream.blank_tab_recover', from: popupId, to: prevId, tool: st.lastBrowserTool || null });
     try { cli(['tab', prevId, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS); } catch { /* bounded: one try per popup tab */ }
   }
@@ -619,7 +689,8 @@ export function createLiveHub(options = {}) {
     if (state.stream.timer) { clearTimeout(state.stream.timer); state.stream.timer = null; }
     try { state.stream.ws?.close(); } catch { /* closed */ }
     state.stream.ws = null; state.stream.connected = false; state.stream.screencasting = false; state.stream.enabled = false; state.stream.port = null;
-    state.stream.lastRealTabId = null; state.stream.blankRecover = null; state.stream.lastBrowserTool = ''; state.stream.lastBrowserToolAt = 0;
+    cancelBlankPending();
+    state.stream.lastRealTabId = null; state.stream.blankRecover = null; state.stream.activeTabId = ''; state.stream.lastBrowserTool = ''; state.stream.lastBrowserToolAt = 0;
     try { if (hadStream) cli(['stream', 'disable', '--json'], 4000); } catch { /* best effort */ }
   }
 
