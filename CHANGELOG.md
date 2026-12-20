@@ -1,6 +1,21 @@
 # Changelog
 
 
+## 3.1.2 — guidance only: browser-conduct lessons from two exported sessions (2026-12-20)
+
+**Docs and skill text only — no browser-engine change, no new tool, no setting.** From the two Engineering Session exports reviewed 2026-12-20 (session A 4,551 s wall, 501 tool calls; session B 743 s, 109 calls): in A `wait_ms` took 253.9 s of 561 s of tool time (81 calls) while `wait_for_text` returned in about 0.08 s, `eval` was 145 calls (29 %) including 30 script `.click()`s, three rich-text saves written through `eval` were silently dropped before real keystrokes persisted, click → `wait_ms` → snapshot was the usual pattern (38 of 71 clicks), and two clicks failed with `covered by <div>`; in B a `type="date"` fill read back but left the computed total at 0.00h until the page's own picker was clicked, and a JS `.click()` in `eval` reported success and changed nothing.
+
+**`skills/arya-desktop/SKILL.md` — Everyday rules** gains five rules and rewrites one:
+
+- **Wait on something observable, not on the clock** — `wait_for_text`, `wait_for_selector` or `wait_for_load` after a navigation or data-loading action; `wait_ms` only when the page gives nothing observable to wait on, then ≤1–2 s. The Wait list now leads with the named waits.
+- **`observe: true` is the norm for act-and-look** — pass it on any click/press/select that should change the page and read the `observation` (`delta` / `unchanged`); if `unchanged` and the expected text is missing, `wait_for_text` next.
+- **Editors and rich text: real keystrokes only** — click the editor's ref, `press` Control+a, `type` / `press` Enter per line, Save, `reload`, `wait_for_text`, re-read; never `.value`, `innerHTML` or `execCommand` through `eval`.
+- **Date and time inputs: ISO, verify a dependent value, else the page's own picker** — `YYYY-MM-DD` / `HH:MM` for native inputs; if the computed value does not move, click the picker's day cells with `agent_browser_click`, not `eval`.
+- **`eval` is an escape hatch, not how you read or click** — read with `read` / `get_text` / `snapshot`; `eval` only for a value they do not expose, as a single `return`; no eval clicks, no DOM tagging to make selectors.
+- **`covered by <…>` means the click was not sent** — dismiss a toast/banner/footer or scroll the target toward mid-view (`agent_browser_scroll`, or `scroll_into_view` where the surface has it), fresh snapshot, retry once; no blind retry, no eval click.
+
+The Scripts bullet under the browser tool list is narrowed the same way. README states the 3.1.2 guidance paragraph. Not changed: R4 (`find` / `scroll_into_view` in the default surface), an observe default toggle, browser engine code, tools, settings. Tests: 277 run — 275 pass, 2 fail in `test/rework6-310.test.mjs` because the working tree is checked out CRLF and those two checks match LF strings (the same two fail on a clean 9234503 worktree on this machine); version pins 3.1.1 → 3.1.2; `npm run check` passes; `npm run verify:package` ok (48 files, 21 runtime paths). `verify:index` is red until the index entry for 3.1.2 is added at release (`index.json` unchanged here).
+
 ## 3.1.1 — blank live picture fixed: an empty popup tab no longer steals the browser view (2026-12-20)
 
 **Fixed: the live picture, chat snapshots and the agent's own screenshot/snapshot tools went blank when a page opened an empty popup.** There was no live view or frame-based snapshot before 3.1.0, so only 3.1.0's follow-the-active-tab design can show it. agent-browser 0.45.1's own rule (its `tab --help`): *"A new tab becomes the active tab only when the active tab opens it while an activating command runs, such as a click, key press, or `eval`."* A click on a control that calls `window.open('', '_blank')` therefore made the new empty tab the session's active tab, and `mcp/live-hub.mjs` — which mirrors the tab agent-browser reports active — streamed that empty `about:blank` tab: the panel printed **"blank"** as title/URL and a pure-white 5,024-byte frame, `captureSnapshot()` stored the blank frame (or a 3,695-byte white CLI PNG), and the agent's own `snapshot` / `get url` followed the popup instead of the page. Not a GPU, hidden-launch, lease-token or rework #6 (quiet card / Expand / token) fault: those commits do not touch the frame/tabs handler, and the engine pin is the same as 3.0.1 (`agent-browser` 0.45.1).

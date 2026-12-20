@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-3.1.1-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.1.2-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -38,6 +38,8 @@ Snapshot pictures are change-gated (identical picture skipped, at most one every
 The live card is quiet (3.1.0 rework #6): one picture, one state pill, one primary action — no Live chip, no duplicate buttons, no ticking clock while frames flow — and its **Expand to full screen** icon opens the same live view as a full-window overlay with a 48 px top bar and the same controls; Esc leaves the expanded view only and **never hands control back**.
 
 [docs/3.1.0.md](docs/3.1.0.md).
+
+**3.1.2 is guidance only — skill and docs, no engine change, no new tool.** The `arya-desktop` skill's Everyday rules now say: wait on something observable (`wait_for_text` / `wait_for_selector` / `wait_for_load`) instead of `wait_ms` (kept to 1–2 s, only when nothing observable exists); pass `observe: true` on page-changing calls as the norm for act-and-look instead of click → `wait_ms` → `snapshot`; write rich-text / contenteditable fields with real keystrokes (click the editor ref, Ctrl+A, type/press Enter, Save, reload, wait_for_text, re-read); fill date and time inputs with ISO then verify a value that depends on them, or use the page's own picker with real clicks; treat `eval` as an escape hatch for values the read tools do not expose (no eval clicks, no DOM tagging); and recover from a `covered by …` click by dismissing or scrolling the target to mid-view, taking a fresh snapshot and retrying once. From two exported sessions reviewed 2026-12-20.
 
 ## What it does
 

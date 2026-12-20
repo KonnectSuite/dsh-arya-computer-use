@@ -191,9 +191,10 @@ sharpest one for the job instead of a long chain of `snapshot` calls:
   `agent_browser_type`, `agent_browser_press`, `agent_browser_select`,
   `agent_browser_check` / `agent_browser_uncheck`, `agent_browser_scroll`,
   and the typed tools your list shows for keys.
-- **Wait**: `agent_browser_wait_ms`, `agent_browser_wait_for_selector`,
-  `agent_browser_wait_for_text`, `agent_browser_wait_for_load`,
-  `agent_browser_wait_for_download`.
+- **Wait**: `agent_browser_wait_for_text`, `agent_browser_wait_for_selector`,
+  `agent_browser_wait_for_load`, `agent_browser_wait_for_download`, and only
+  when nothing observable can be waited on, `agent_browser_wait_ms` — keep it
+  to 1–2 s. Never use `wait_ms` for something you can name (see Everyday rules).
 - **Tabs and frames**: `agent_browser_tab_new`, `agent_browser_tab_list`,
   `agent_browser_tab_switch`, `agent_browser_tab_close`,
   `agent_browser_tab_keep`, `agent_browser_window_new`,
@@ -217,8 +218,9 @@ sharpest one for the job instead of a long chain of `snapshot` calls:
   `agent_browser_trace_start` / `_stop`, `agent_browser_a11y`,
   `agent_browser_inspect` — capture and diagnosis tools: Pixel tools off
   refuses the capture ones (record, diff_screenshot, pdf, inspect, screenshot).
-- **Scripts**: `agent_browser_eval` when the page read tools cannot reach the
-  value you need; keep it to reading unless the task needs the change.
+- **Scripts**: `agent_browser_eval` only for a value the page read tools cannot
+  reach (an input's `.value`, state held behind shadow DOM), as a plain
+  `return` — never a click and never a DOM tag (see Everyday rules).
 
 **Everything (all · 161 tools)** adds the rest: hover, focus, drag, dblclick,
 find, get_html, get_value, get_attr, get_count, get_box, get_styles, is_visible,
@@ -331,15 +333,54 @@ Settings -> Plugins -> Computer Use (it applies to the next call).
 - **One action, then look.** Act on a ref from a fresh snapshot or page read;
   refs go stale when the UI changes (`STALE_REF` / `AMBIGUOUS_TARGET` means
   re-read, not retry the action). The result tells you what happened — read it.
-- **Browser lane: one call can act and look.** The typed `observe: true` argument
+- **Wait on something observable, not on the clock.** After a navigation or any
+  action that loads data, call `agent_browser_wait_for_text` (a string that only
+  appears when the page is ready), `agent_browser_wait_for_selector` or
+  `agent_browser_wait_for_load`. Use `agent_browser_wait_ms` only when the page
+  gives you nothing observable to wait on, and then keep it to 1–2 s. A blind
+  wait is a guess: in the 2026-12-18 runs `wait_ms` burned 254 s of 561 s of tool
+  time, while the `wait_for_text` calls that were made returned in about 0.08 s.
+- **Editors and rich text: real keystrokes only, then reload and verify.** A
+  `contenteditable` / Quill / `lightning-input-rich-text` field must be written
+  with real input: click the editor's ref from a snapshot, `press` Control+a,
+  then `type` and `press` Enter for each line, and click the page's Save. Never
+  set `.value` or `innerHTML`, and never call `execCommand`, through `eval` for
+  a field that must be saved — the DOM read-back can look right while the app
+  never receives it (three such saves were silently dropped, 2026-12-18). After
+  Save, `reload`, `wait_for_text` a known label, and re-read the field before
+  saying it saved.
+- **Date and time inputs: ISO, then verify what depends on it — else the page's
+  own picker.** A native `fill` into a `type="date"` / `type="time"` input takes
+  `YYYY-MM-DD` / `HH:MM`. After filling it, read a value computed from it (a
+  total, a remaining figure, the selected day). If that did not change, the page
+  keeps its own state: open the page's picker and click its day cells with
+  `agent_browser_click`, not `eval` — a JS `.click()` inside `eval` returned
+  `{clicked: true}` and changed nothing (2026-12-19).
+- **`eval` is an escape hatch, not how you read or click.** Read with
+  `agent_browser_read`, `agent_browser_get_text` (on a container) or
+  `agent_browser_snapshot` first. Use `agent_browser_eval` only for a value none
+  of those expose (an input's `.value`, a state field behind a shadow root) and
+  keep it to a single `return`. Do not click with `eval` — a JS `.click()` can
+  return true and do nothing. Do not tag or rewrite the page's DOM to create a
+  selector; take a fresh snapshot and act on its ref (use `find` when your tool
+  surface has it).
+- **`covered by <…>` means the click was not sent.** If the cover is a toast,
+  banner or sticky footer, dismiss it (Escape or its close button); otherwise
+  scroll the target toward mid-view (`agent_browser_scroll`, or
+  `scroll_into_view` where your surface has it), take a fresh snapshot and retry
+  once. Do not retry a covered click blindly and do not fall back to an `eval`
+  click.
+- **Browser lane: one call can act and look — make `observe: true` the norm.** The typed `observe: true` argument
   on a page-changing `agent_browser_*` call (click, fill, type, press, scroll, a
   navigation, wait) makes that same reply end with `observation rN full|delta|unchanged`
-  — the new page state, refs included — instead of a separate
-  `agent_browser_snapshot` call. Pass `observe: true` when your next step depends
-  on what the page now shows; leave it off for a run of fields whose refs stay
+  — the new page state, refs included — instead of following the action with
+  `wait_ms` + `agent_browser_snapshot` (the 2026-12-18 runs used click → wait_ms → snapshot on most clicks). Pass
+  `observe: true` on any click/press/select that should change the page and read
+  the `observation`; leave it off only for a run of fields whose refs stay
   valid, because after a navigation or a large change the observation is a whole
   snapshot. A `delta` reply lists only what changed against the revision it names
-  (`base rN`); if you are unsure what the tree looks like now, call
+  (`base rN`); if it says `unchanged` and the text you expected is missing, call
+  `agent_browser_wait_for_text` next. If you are unsure what the tree looks like now, call
   `agent_browser_snapshot` once for a fresh full tree.
 - **A long wait goes on the call, not in the settings.** The default browser
   call timeout is the engine's 25 s (the setting allows 1–30 s); pass
