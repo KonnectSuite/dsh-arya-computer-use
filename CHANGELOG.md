@@ -1,6 +1,25 @@
 # Changelog
 
 
+## 3.1.1 — blank live picture fixed: an empty popup tab no longer steals the browser view (2026-12-20)
+
+**Fixed: the live picture, chat snapshots and the agent's own screenshot/snapshot tools went blank when a page opened an empty popup.** There was no live view or frame-based snapshot before 3.1.0, so only 3.1.0's follow-the-active-tab design can show it. agent-browser 0.45.1's own rule (its `tab --help`): *"A new tab becomes the active tab only when the active tab opens it while an activating command runs, such as a click, key press, or `eval`."* A click on a control that calls `window.open('', '_blank')` therefore made the new empty tab the session's active tab, and `mcp/live-hub.mjs` — which mirrors the tab agent-browser reports active — streamed that empty `about:blank` tab: the panel printed **"blank"** as title/URL and a pure-white 5,024-byte frame, `captureSnapshot()` stored the blank frame (or a 3,695-byte white CLI PNG), and the agent's own `snapshot` / `get url` followed the popup instead of the page. Not a GPU, hidden-launch, lease-token or rework #6 (quiet card / Expand / token) fault: those commits do not touch the frame/tabs handler, and the engine pin is the same as 3.0.1 (`agent-browser` 0.45.1).
+
+**Fix — `mcp/live-hub.mjs`, rework #8.** The hub remembers the tab the agent was last working on (`lastRealTabId`). When a `tabs` message shows the active tab became an `about:blank` popup while that real tab is still open in the background, it waits `BLANK_RECOVER_SETTLE_MS` (1200 ms) and then asks the active tab one bounded question — `agent-browser eval "document.body ? document.body.innerHTML.length : -1"`:
+
+- **popup has content** (`> 0`) — the page opened an empty popup and wrote into it (`document.write`, at once or within the settle window): the popup is a real page and stays active; it becomes the working tab (audit `stream.blank_tab_popup_kept`). Measured: a receipt popup answers 38, a popup filled 500 ms after opening answers 53.
+- **still empty** (`0`, or the probe failed) — the hub runs `agent-browser tab <realTab> --json` once, switching the session back to the page the agent was working on (audit `stream.blank_tab_recover`). Measured: the stream resumes real 14,109-byte frames about 1.8 s after the click, the chat snapshot is the real page, and the agent's `snapshot` sees the page again.
+
+**Boundaries.** One decision per popup tab id; nothing happens while the person holds control (Take control) — a pending switch is also dropped if they take control during the settle window; never for a tab the agent asked for (`tab`, `tabs`, `tab_new`, `tab_close`, `tab_switch`, `window_new`, or a click with `newTab`/`new_tab`, 8 s grace, re-checked at the settle moment); nothing when there is no real tab to go back to; a pending recovery is cancelled when the popup navigates to a real URL or another tab becomes active. The popup tab is left open, never closed. Upstream's `AGENT_BROWSER_PIN_TAB=1` was measured and not used: it also stops the session following a real `target="_blank"` page.
+
+**Limitation.** A popup that is still empty at the 1.2 s check and is only filled later is switched away from at that check; it stays open in the background and the agent can `tab` to it. Raise the settle window if a site fills popups slowly.
+
+**Snapshot guard.** A frame decoded while the stream sat on a blank tab is marked `blankTab` and is never stored as a chat snapshot; the CLI screenshot on the recovered tab is used instead.
+
+**Tests.** `test/live-blank-tab.test.mjs` (10, was 6): the blank-URL and content-length helpers; the settle-then-recover path once per popup; a `document.write`-filled popup left active; a popup that navigates to a real page inside the settle window (never probed); a failed probe still switching back; agent-requested tabs never undone; the grace; never while the person is in control (also mid-settle) or with no real tab; the blank-frame snapshot guard; the production settle window bounds. Suite 277 tests.
+
+**Verification (real agent-browser 0.45.1, isolated throwaway sessions; LF checkout).** Empty popup: one blank frame at 101 ms, recovery at about 1.8 s (`eval` then `tab t1`), then 14,109-byte real frames, chat snapshot a 12,309-byte PNG of the real page, agent `snapshot` sees the page heading, tabs `t1` active. Filled popup: frame 10,700 bytes titled "Order receipt", probed once (content 38), never switched, agent `snapshot` sees "Order 4521". Late fill (500 ms): probed once (content 53), left active.
+
 ## 3.1.0 — watch the browser, take control, approve with a picture (2026-12-19)
 
 - **Live view**: the browser lane's frames (agent-browser 0.45.1 `stream enable`) are relayed by the host over a loopback, same-origin SSE route (`/plugins/arya/live/stream`) and shown in our own panel — header with site/title, state pill (Agent working / Needs you / You're in control / Stopped), Live or Snapshots only chip, Take control, I'm done, Skip, an optional note and a manual Snapshot button.

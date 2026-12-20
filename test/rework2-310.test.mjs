@@ -317,7 +317,7 @@ test('rework2 docs: the security guard, the text-only native cards and 3.1.0 are
   assert.ok(changelog.includes('(over 90 s)'), 'the stale 15 s claim is fixed');
   assert.ok(readme.includes('3.1.0 adds watch, take control, approve with a picture'));
   assert.ok(readmeZh.includes('3.1.0 新增实时观看'));
-  assert.ok(readmeZh.includes('version-3.1.0-informational'), 'README.zh badge says 3.1.0');
+  assert.ok(readmeZh.includes('version-3.1.1-informational'), 'README.zh badge says 3.1.1');
 });
 
 test('rework2 copy: the needs-you card and the in-control state say what the UX review asked', () => {
