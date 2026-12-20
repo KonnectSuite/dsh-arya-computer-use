@@ -200,3 +200,10 @@ test('rework6 docs: docs, changelog, README en+zh and skill describe the quiet c
   assert.ok(skill.includes('Expand to full screen'));
   assert.ok(skill.includes('never hands the browser back'));
 });
+
+test('rework6 fix: expanded picture top is not overridden by the embedded frame shift', () => {
+  // Real in-app 1440x980 run found the expanded picture lifted half its height above the stage:
+  // placeTarget() wrote inline top:0px while the expanded stylesheet uses top:50% + translate(-50%,-50%).
+  assert.ok(panel.includes("if (img && img.style) img.style.top = expanded ? '' : (-frameShift) + 'px';"), 'setFrameShift clears the inline top in expanded mode');
+  assert.ok(panel.includes('.expanded .viewport img { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);'), 'CSS centring stays');
+});

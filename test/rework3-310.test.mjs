@@ -111,7 +111,7 @@ test('rework3 placeTarget: the shipped panel scrolls the picture to the ring and
   assert.ok(body.includes('ringGeometry(p, { width: r.width, height: r.height }, vr, pw, ph, controlled)'), 'uses the width-fit geometry');
   assert.ok(body.includes('setFrameShift(g.shift);'), 'scrolls the picture by the computed shift');
   assert.ok(body.includes("el.style.left = g.left + 'px';") && body.includes("el.style.top = g.top + 'px';"), 'sets the ring from the geometry');
-  assert.ok(P.includes("if (img && img.style) img.style.top = (-frameShift) + 'px';"), 'the picture is moved with style.top');
+  assert.ok(P.includes("if (img && img.style) img.style.top = expanded ? '' : (-frameShift) + 'px';"), 'the picture is moved with style.top only when embedded (expanded uses CSS centring)');
   assert.ok(body.includes('if (!controlled) setFrameShift(0);'), 'leaving the approval puts the picture back at the top');
 });
 

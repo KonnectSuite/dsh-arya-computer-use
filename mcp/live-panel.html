@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -341,7 +341,7 @@
   function setFrameShift(px) {
     frameShift = Math.max(0, Math.round(Number(px) || 0));
     const img = $('frame');
-    if (img && img.style) img.style.top = (-frameShift) + 'px';
+    if (img && img.style) img.style.top = expanded ? '' : (-frameShift) + 'px'; // full screen uses CSS top:50% centring - never override it inline
   }
   function ringGeometry(p, r, vr, pw, ph, inControl) {
     const tx = (Number(p.target.x) / pw) * r.width;
