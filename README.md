@@ -34,6 +34,7 @@ continuing from a fresh snapshot. Every live route is loopback-only with a Host/
 a per-app-session capability token; the hold gate refuses only browser-lane calls while a person
 holds the browser. Tools listed in the default profile: **82 browser + 4 vault = 86** (80 engine
 browser tools + the 2 host-answered request tools + 4 vault). Details and limits:
+Snapshot pictures are change-gated (identical picture skipped, at most one every 2 s, newest 12 step pictures per session kept, newest 48 overall, 24-hour life); with **Snapshots** off the live view keeps running, and with **Live view** off no live card is mounted on working browser rows (3.0.1 DOM). Every no-picture case says why: screenshots off, live view off, stream lost with Retry, or a capture that failed. Details and limits:
 [docs/3.1.0.md](docs/3.1.0.md).
 
 ## What it does
@@ -368,7 +369,7 @@ npm pack             # builds the installable tarball
 ```
 
 `npm test` uses Node's built-in test runner; the DPAPI cases run on Windows and skip elsewhere.
-The 3.0.1 suite had **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`); **3.1.0 has 233** (the 160 plus 73 in `test/live-hub.test.mjs` (31), `test/approval-prompt-310.test.mjs` (8), `test/rework-310.test.mjs` (11) and `test/rework2-310.test.mjs` (13) and `test/rework3-310.test.mjs` (10)): `test/downloads.test.mjs` (13: the managed tools, extension
+The 3.0.1 suite had **160 cases** (153 in 3.0.0 + 7 added by the overlay gating in `test/browser-lane-control.test.mjs`); **3.1.0 has 247** (the 160 plus 87 in `test/live-hub.test.mjs` (31), `test/approval-prompt-310.test.mjs` (8), `test/rework-310.test.mjs` (11) and `test/rework2-310.test.mjs` (13) and `test/rework3-310.test.mjs` (10) and `test/rework4-310.test.mjs` (14)): `test/downloads.test.mjs` (13: the managed tools, extension
 sniffing, safe names and collision suffixes, envelope reading, the three measured download cases,
 same-name and outside-folder files, nothing-new passthrough, the relay end to end, wait clamping,
 native download path), `test/browser-lane-control.test.mjs` (15: classification, overlay wording for

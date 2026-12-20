@@ -599,9 +599,9 @@ window.__ModuleLoader__.load({
         browserUserAgentHint: '浏览器通道发送的 User-Agent（AGENT_BROWSER_USER_AGENT）。留空用浏览器自己的。',
         browserActionPolicy: '动作策略文件',
         browserActionPolicyHint: 'agent-browser JSON 动作策略文件的绝对路径（AGENT_BROWSER_ACTION_POLICY）。',
-        liveViewEnabledLabel: '实时视图（聊天内）', liveViewEnabledHint: '在聊天中实时显示浏览器：仅本机的同源画面流，带“接管”和“完成”。',
-        snapshotsEnabledLabel: '页面截图', snapshotsEnabledHint: '在页面变化的步骤之后、请求帮助之前、审批和提问时显示一张页面截图。关闭后所有截图卡片消失（只留文字）。',
-        snapshotAfterStepsLabel: '每一步都截图', snapshotAfterStepsHint: '浏览器每一步改变页面后都截一张图。',
+        liveViewEnabledLabel: '实时视图（聊天内）', liveViewEnabledHint: '在聊天中实时显示浏览器：仅本机的同源画面流，带“Take control”和“Hand back to Arya”。关闭后浏览器步骤不再显示实时卡片，只保留截图。',
+        snapshotsEnabledLabel: '页面截图', snapshotsEnabledHint: '在页面变化的步骤之后、请求帮助之前、审批和提问时显示页面截图。关闭后所有截图卡片消失（只留文字），不写任何截图；只要“实时视图”和截图开着，实时画面照常运行。',
+        snapshotAfterStepsLabel: '每一步都截图', snapshotAfterStepsHint: '浏览器每一步改变页面后都截一张图（画面没变时不重复，最快每 2 秒一张）。',
         userHoldTimeoutSecLabel: '无操作后交还（秒）', userHoldTimeoutSecHint: '你接管浏览器时，多少秒没有操作就交还给 Arya（15–1800）。',
         cardLiveView: '实时视图、截图与接管',
         helpTimeoutSecLabel: '请求帮助的等待时间（秒）', helpTimeoutSecHint: '请求帮助最多等你多久（30–240）。没有回答绝不算同意。',
@@ -1178,9 +1178,9 @@ window.__ModuleLoader__.load({
         browserUserAgentHint: 'User-Agent string the browser lane sends (AGENT_BROWSER_USER_AGENT). Empty = the browser\'s own.',
         browserActionPolicy: 'Action policy file',
         browserActionPolicyHint: 'Absolute path to an agent-browser JSON action policy file (AGENT_BROWSER_ACTION_POLICY).',
-        liveViewEnabledLabel: 'Live view in the chat', liveViewEnabledHint: 'Show the browser lane live in the chat: a same-origin stream of frames on this computer only, with Take control and Done.',
-        snapshotsEnabledLabel: 'Snapshots', snapshotsEnabledHint: 'Show a snapshot of the page after page-changing steps, before a request for help, and with approvals and questions. Off removes every snapshot card (text only).',
-        snapshotAfterStepsLabel: 'Snapshot after each step', snapshotAfterStepsHint: 'Take a snapshot after each browser step that changes the page.',
+        liveViewEnabledLabel: 'Live view in the chat', liveViewEnabledHint: 'Show the browser lane live in the chat: a same-origin stream of frames on this computer only, with Take control and Hand back to Arya. Off: browser steps show no live card; pictures are snapshots only.',
+        snapshotsEnabledLabel: 'Snapshots', snapshotsEnabledHint: 'Show a snapshot of the page after page-changing steps, before a request for help, and with approvals and questions. Off removes every snapshot card and skips snapshot writes (text only); the live view keeps running while Live view and screenshots are on.',
+        snapshotAfterStepsLabel: 'Snapshot after each step', snapshotAfterStepsHint: 'Take a snapshot after each browser step that changes the page (skipped when the picture is unchanged, at most one every 2 s).',
         userHoldTimeoutSecLabel: 'Hand back after (seconds)', userHoldTimeoutSecHint: 'While you are in control, hand the browser back to Arya after this many seconds without input (15–1800).',
         cardLiveView: 'Live view, snapshots & takeover',
         helpTimeoutSecLabel: 'Help request time limit (seconds)', helpTimeoutSecHint: 'How long a request for help waits for you (30–240). Silence is never treated as a yes.',
@@ -2988,6 +2988,19 @@ window.__ModuleLoader__.load({
     }
     function liveAuthed(url, token) { return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token || ''); }
     function useLiveToken() { const [tok, setTok] = React.useState(''); React.useEffect(() => { let alive = true; liveCapability().then((t) => { if (alive) setTok(t); }); return () => { alive = false; }; }, []); return tok; }
+    // Rework #4 (D-12 / D-10): what the host allows right now (liveView, snapshots, screenshots).
+    // One shared read per app session; the working-row live card mounts only when live view is on.
+    let liveCapsPromise = null;
+    let liveCapsCache = null;
+    function readLiveCaps() {
+      if (!liveCapsPromise) liveCapsPromise = liveCapability().then((tok) => fetch(liveAuthed(LIVE + '/state', tok))).then((r) => r.json()).then((j) => (j && j.ok ? (liveCapsCache = j.capabilities || {}) : null)).catch(() => null);
+      return liveCapsPromise;
+    }
+    function useLiveCaps() {
+      const [caps, setCaps] = React.useState(liveCapsCache);
+      React.useEffect(() => { let alive = true; readLiveCaps().then((c) => { if (alive && c) setCaps(c); }); return () => { alive = false; }; }, []);
+      return caps;
+    }
     const snapSrc = (snap) => snap.url + (String(snap.url).includes('?') ? '&' : '?') + 't=' + encodeURIComponent(snap.id || '');
     const fmtTime = (ts) => { try { return new Date(ts).toLocaleTimeString([], { hour12: false }); } catch { return ''; } };
     function fetchSnapForCall(callId, kindPrefix) {
@@ -2997,23 +3010,29 @@ window.__ModuleLoader__.load({
     }
     // One picture for a tool call, fetched and re-tried briefly: the host takes the
     // snapshot a moment after it sees the approval / question request.
-    function useSnapForCall(callId, kindPrefix, tries) {
-      const [snap, setSnap] = React.useState(null);
+    // Rework #4 (D-10): the hook reports when the retries are spent (done) so the card
+    // can say honestly that there is no picture instead of "Taking a picture..." forever.
+    function useSnapState(callId, kindPrefix, tries) {
+      const [st, setSt] = React.useState({ snap: null, done: !callId });
       React.useEffect(() => {
         let alive = true, n = 0, timer = null;
+        if (!callId) { setSt({ snap: null, done: true }); return undefined; }
+        setSt({ snap: null, done: false });
         const tick = () => {
           fetchSnapForCall(callId, kindPrefix).then((s) => {
             if (!alive) return;
-            if (s) { setSnap(s); return; }
+            if (s) { setSt({ snap: s, done: true }); return; }
             n += 1;
             if (n < (tries || 12)) timer = setTimeout(tick, 500);
+            else setSt({ snap: null, done: true });
           });
         };
         tick();
         return () => { alive = false; if (timer) clearTimeout(timer); };
       }, [callId, kindPrefix]);
-      return snap;
+      return st;
     }
+    function useSnapForCall(callId, kindPrefix, tries) { return useSnapState(callId, kindPrefix, tries).snap; }
     const snapAgeLine = (snap) => {
       const secs = Math.max(0, Math.round((Date.now() - (snap && snap.takenAt ? snap.takenAt : Date.now())) / 1000));
       const base = 'Shown from the page at ' + fmtTime(snap && snap.takenAt ? snap.takenAt : Date.now());
@@ -3026,7 +3045,9 @@ window.__ModuleLoader__.load({
       const p = props || {};
       const callId = p.callId;
       const useChat = p.useChat;
-      const snap = useSnapForCall(callId, '', 16);
+      const caps = useLiveCaps();
+      const snapState = useSnapState(callId, '', 16);
+      const snap = snapState.snap;
       // Keep what the built-in detail showed: the command a command approval is about.
       let command;
       try {
@@ -3042,8 +3063,14 @@ window.__ModuleLoader__.load({
       } catch { command = undefined; }
       const commandBox = command ? h('pre', { 'data-arya-approval-command': 'true', style: { margin: '6px 0', padding: '8px 10px', borderRadius: '8px', background: '#17181c', color: '#e6e6ea', fontSize: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '160px', overflow: 'auto' } }, command) : null;
       if (!snap) {
+        // Rework #4 (D-10): honest fallback per class - screenshots off, capture failed, no call id.
+        const noShots = Boolean(caps && caps.screenshots === false);
+        const fallback = !callId ? 'No picture is available for this request.'
+          : !snapState.done ? 'Taking a picture of what this is about\u2026'
+            : noShots ? "Screenshots are off, so there's no picture."
+              : 'No picture could be taken for this request - the snapshot failed. Decide from the text above.';
         return h(React.Fragment, null, commandBox,
-          h('div', { 'data-arya-approval-picture': 'pending', style: { fontSize: '12px', opacity: .7, padding: '6px 0' } }, callId ? 'Taking a picture of what this is about\u2026' : 'No picture is available for this request.'));
+          h('div', { 'data-arya-approval-picture': snapState.done ? 'none' : 'pending', 'data-arya-snap-fallback': !snapState.done ? undefined : noShots ? 'screenshots_off' : callId ? 'capture_failed' : 'no_call', style: { fontSize: '12px', opacity: .7, padding: '6px 0' } }, fallback));
       }
       const lane = snap.kind === 'approval' ? 'Browser' : snap.kind === 'desktop-approval' ? 'Desktop' : snap.kind === 'desktop-question' ? 'Desktop' : snap.kind === 'ask_user_question' ? 'Browser' : 'Picture';
       const what = lane + (snap.caption ? ' \u00b7 ' + snap.caption : '');
@@ -3155,6 +3182,9 @@ window.__ModuleLoader__.load({
       return '';
     }
     function MouseToolRow({ toolName, phase, block, renderFactorySlot, loadImage, inspect, t }) {
+      // Rework #4 (D-12): feature off = 3.0.1 DOM - no live iframe on working browser rows
+      // when Live view is off (capabilities read once from the host; unknown = not yet mounted).
+      const caps = useLiveCaps();
       const message = phase === 'result' ? block.message : undefined;
       const status = phase === 'result' ? resultStatus(message) : 'working';
       const call = { name: toolName, args: block.call?.arguments ?? block.arguments, message, status };
@@ -3162,7 +3192,7 @@ window.__ModuleLoader__.load({
       const desktop = /^mcp__arya_desktop__/.test(String(toolName || ''));
       const callId = block?.call?.id ?? block?.callId ?? message?.callId ?? block?.id ?? null;
       return h('div', { 'data-arya-tool-wrap': desktop ? 'desktop' : 'browser' },
-        isBrowserTool(toolName) && phase !== 'result' && h(LiveFrame, { title: 'Live browser view', minHeight: 520, maxHeight: 900 }),
+        isBrowserTool(toolName) && phase !== 'result' && caps && caps.liveView !== false && h(LiveFrame, { title: 'Live browser view', minHeight: 520, maxHeight: 900 }),
         desktop && callId && h(DesktopSnapshot, { callId, phase }),
         h('details', { className: 'arya-activity', 'data-arya-action': true },
           h('style', null, activityCss),

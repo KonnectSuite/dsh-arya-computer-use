@@ -371,9 +371,9 @@ const fields = {
   browserUserAgent: z.string().default('').description('User-Agent string the browser lane sends (AGENT_BROWSER_USER_AGENT); empty = the browser default'),
   browserActionPolicy: z.string().default('').description('Absolute path to an agent-browser JSON action policy file (AGENT_BROWSER_ACTION_POLICY)'),
   // 3.1: live browser view, snapshots, takeover hold.
-  liveViewEnabled: z.boolean().default(true).description('Show the browser lane live in the chat: a same-origin stream of frames from agent-browser (localhost only), with Take control, Done and Expand'),
-  snapshotsEnabled: z.boolean().default(true).description('Take and show snapshots of the page at key moments: after page-changing steps, before a request for help, and with approvals and questions. Off removes every snapshot card (text only)'),
-  snapshotAfterSteps: z.boolean().default(true).description('Take a snapshot after each browser step that changes the page; prompt, approval and manual snapshots stay on either way'),
+  liveViewEnabled: z.boolean().default(true).description('Show the browser lane live in the chat: a same-origin stream of frames from agent-browser (localhost only), the live card on browser steps, Take control and Hand back to Arya. Off: no live card and no stream; pictures are snapshots only'),
+  snapshotsEnabled: z.boolean().default(true).description('Take and show snapshots of the page at key moments: after page-changing steps (change-gated), before a request for help, and with approvals and questions. Off removes every snapshot card and skips snapshot writes (text only); the live view keeps running while Live view and screenshots are on'),
+  snapshotAfterSteps: z.boolean().default(true).description('Take a snapshot after each browser step that changes the page (skipped when the picture is unchanged, at most one every 2 s); prompt, approval and manual snapshots stay on either way'),
   userHoldTimeoutSec: z.number().min(15).max(1800).default(300).description('Hand the browser back to Arya after this many seconds without input while you are in control'),
   helpTimeoutSec: z.number().min(30).max(240).default(180).description('How long a request for help waits for you before it ends without an answer (silence is never a yes)'),
 };

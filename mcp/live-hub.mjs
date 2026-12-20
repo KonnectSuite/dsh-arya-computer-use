@@ -18,7 +18,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const LIVE_PREFIX = '/plugins/arya/live';
 export const HELP_TOOL_NAME = 'agent_browser_request_user_help';
@@ -28,8 +28,13 @@ export const DEFAULT_USER_HOLD_SEC = 300;
 export const DEFAULT_HELP_TIMEOUT_SEC = 180;
 export const MIN_HELP_TIMEOUT_SEC = 30;
 export const MAX_HELP_TIMEOUT_SEC = 240;
-export const MAX_SNAPSHOTS_PER_SESSION = 24;
-export const SNAPSHOT_TTL_MS = 30 * 60 * 1000;
+// Rework #4 (D-9): snapshots are kept far longer than a 30-minute window and the step
+// pictures are change-gated, capped and spaced out, so a busy page cannot push the
+// meaningful moments (Start, approval, needs-you, After you) out of the ring.
+export const MAX_SNAPSHOTS_PER_SESSION = 48;
+export const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_STEP_SNAPSHOTS_PER_SESSION = 12;
+export const STEP_SNAPSHOT_MIN_GAP_MS = 2000;
 export const FRAME_FRESH_MS = 1500;
 export const STREAM_MAX_FPS = 10;
 export const STREAM_MAX_WIDTH = 1280;
@@ -38,11 +43,19 @@ export const INPUT_RATE_LIMIT = 120; // events per rolling second
 
 // Tools whose result changes what the page shows: a snapshot is taken after
 // them (settings.snapshotAfterSteps) so the chat shows what just happened.
+// Rework #4 (D-9): only real actions. Pointer travel (mouse_move, mouse_down,
+// mouse_up, hover, focus), scrolling and the wheel never earn a picture - they
+// are what turned one search into a dozen snapshots. After the step the frame
+// is also change-gated (identical picture = no new snapshot), spaced by
+// STEP_SNAPSHOT_MIN_GAP_MS, and only the newest MAX_STEP_SNAPSHOTS_PER_SESSION
+// step pictures are kept.
 export const PAGE_CHANGING_TOOLS = new Set([
   'open', 'navigate', 'back', 'forward', 'reload', 'click', 'dblclick', 'fill', 'type', 'press',
-  'select', 'check', 'uncheck', 'scroll', 'drag', 'tab_new', 'tab_close', 'tab_switch', 'close',
-  'keyboard_type', 'keyboard_insert_text', 'mouse_move', 'mouse_down', 'mouse_up', 'mouse_wheel', 'hover', 'focus',
+  'select', 'check', 'uncheck', 'drag', 'tab_new', 'tab_close', 'tab_switch', 'close',
+  'keyboard_type', 'keyboard_insert_text',
 ]);
+// Pointer-only / viewport-only tools: never a step snapshot.
+export const POINTER_ONLY_TOOLS = new Set(['scroll', 'mouse_move', 'mouse_down', 'mouse_up', 'mouse_wheel', 'hover', 'focus']);
 
 export const HELP_REASONS = ['login', 'mfa', 'captcha', 'permission', 'approval', 'choice', 'other'];
 
@@ -52,7 +65,7 @@ export const HELP_REASONS = ['login', 'mfa', 'captcha', 'permission', 'approval'
 export const HELP_TOOL_DEFINITION = Object.freeze({
   name: HELP_TOOL_NAME,
   title: 'Ask the person for help in the browser',
-  description: 'Ask the person to take over the browser for something only they can do: sign in, enter a one-time code, solve a human check (CAPTCHA), or approve a change. Use this BEFORE giving up, guessing, or asking the person in plain text. The call stays open while they work: the chat shows them the live page, a picture and a Take control button. It returns when they are done (Finished: …), cancel it (Cancelled: …) or nobody answers (Timed out … — that is never a yes). After Finished: call agent_browser_snapshot again to check the result before continuing. In prompt say in one plain sentence what you need or what will change; put nothing secret in prompt or detail (never a password, one-time code or card number — the person types those themselves).',
+  description: 'Ask the person to take over the browser for something only they can do: sign in, enter a one-time code, solve a human check (CAPTCHA), or approve a change. Use this BEFORE giving up, guessing, or asking the person in plain text. The call stays open while they work: the chat shows them the live page, a picture and the buttons Take control, I\u2019m done and Skip (in control the primary button is Hand back to Arya). It returns when they press I\u2019m done (Finished: …), cancel it (Cancelled: …) or nobody answers (Timed out … — that is never a yes). After Finished: call agent_browser_snapshot again to check the result before continuing. In prompt say in one plain sentence what you need or what will change; put nothing secret in prompt or detail (never a password, one-time code or card number — the person types those themselves).',
   annotations: { readOnlyHint: true, openWorldHint: false },
   inputSchema: {
     type: 'object',
@@ -267,6 +280,8 @@ export function createLiveHub(options = {}) {
     lastSnapshot: null,
     inputTimes: [],
     callSnaps: new Map(),        // callId -> snapId
+    lastStepHash: new Map(),     // sessionId -> sha256 of the last step picture (change gate)
+    lastStepAt: new Map(),       // sessionId -> when the last step picture was taken (cadence)
   };
 
   function ensureDirs() {
@@ -330,8 +345,16 @@ export function createLiveHub(options = {}) {
     return rec;
   }
 
+  function pictureHash(bytes) {
+    try { return createHash('sha256').update(bytes).digest('hex'); } catch { return ''; }
+  }
+
   // Take one snapshot now. Uses the live frame when it is fresh (free), else
   // the CLI screenshot path. Returns null when capture is off or failed.
+  // Rework #4 (D-9): with extra.changeGate (the step path) an identical picture
+  // is not stored again and the oldest step picture beyond
+  // MAX_STEP_SNAPSHOTS_PER_SESSION is dropped; every record carries a content
+  // hash. Prompt, approval, error, manual and After-you pictures are never gated.
   function captureSnapshot(kind = 'manual', extra = {}) {
     const s = getSettings() || {};
     if (s.snapshotsEnabled === false || s.pixelTools === false) return null;
@@ -340,15 +363,32 @@ export function createLiveHub(options = {}) {
       const sessionId = extra.sessionId ?? state.lease?.sessionId ?? null;
       const frame = state.frame;
       const id = randomBytes(12).toString('hex');
+      let rec;
       if (frame && now() - frame.at < FRAME_FRESH_MS) {
+        const bytes = Buffer.from(frame.data, 'base64');
         const file = join(snapsDir, `${id}.jpg`);
-        writeFileSync(file, Buffer.from(frame.data, 'base64'));
-        return remember({ id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/jpeg', w: frame.meta?.deviceWidth ?? null, h: frame.meta?.deviceHeight ?? null, takenAt: frame.at, source: 'frame' });
+        writeFileSync(file, bytes);
+        rec = { id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/jpeg', w: frame.meta?.deviceWidth ?? null, h: frame.meta?.deviceHeight ?? null, takenAt: frame.at, source: 'frame', hash: pictureHash(bytes) };
+      } else {
+        const file = join(snapsDir, `${id}.png`);
+        const r = cli(['screenshot', file, '--json'], 8000);
+        if (!r?.ok || !existsSync(file) || statSync(file).size < 100) { try { unlinkSync(file); } catch { /* none */ } return null; }
+        rec = { id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/png', w: null, h: null, takenAt: now(), source: 'cli', hash: pictureHash(readFileSync(file)) };
       }
-      const file = join(snapsDir, `${id}.png`);
-      const r = cli(['screenshot', file, '--json'], 8000);
-      if (!r?.ok || !existsSync(file) || statSync(file).size < 100) { try { unlinkSync(file); } catch { /* none */ } return null; }
-      return remember({ id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/png', w: null, h: null, takenAt: now(), source: 'cli' });
+      if (extra.changeGate) {
+        const key = String(sessionId ?? '');
+        if (rec.hash && state.lastStepHash.get(key) === rec.hash) { try { unlinkSync(rec.file); } catch { /* none */ } return null; }
+        if (rec.hash) state.lastStepHash.set(key, rec.hash);
+        if (extra.capSteps) {
+          const steps = [...state.snapshots.values()].filter((r) => r.kind === 'step' && String(r.sessionId ?? '') === key).sort((a, b) => a.takenAt - b.takenAt);
+          while (steps.length >= MAX_STEP_SNAPSHOTS_PER_SESSION) {
+            const old = steps.shift();
+            try { unlinkSync(old.file); } catch { /* gone */ }
+            state.snapshots.delete(old.id);
+          }
+        }
+      }
+      return remember(rec);
     } catch (error) { log('snapshot failed: ' + (error?.message ?? error)); return null; }
   }
 
@@ -432,6 +472,7 @@ export function createLiveHub(options = {}) {
   function startStream() {
     const s = getSettings() || {};
     if (s.liveViewEnabled === false) { state.stream.lastError = 'live_view_off'; return false; }
+    if (s.pixelTools === false) { state.stream.lastError = 'screenshots_off'; return false; }
     if (typeof globalThis.WebSocket !== 'function') { state.stream.lastError = 'no_websocket'; return false; }
     state.stream.wanted = true;
     let r = null;
@@ -453,7 +494,9 @@ export function createLiveHub(options = {}) {
   function noteBrowserStep(exec) {
     const s = getSettings() || {};
     state.lastActivityAt = now();
-    if (s.liveViewEnabled !== false && s.snapshotsEnabled !== false && s.pixelTools !== false) {
+    // Rework #4 (D-11): the live stream follows Live view and screenshots, never the
+    // snapshot switch - snapshotsEnabled:false only removes the snapshot cards.
+    if (s.liveViewEnabled !== false && s.pixelTools !== false) {
       if (!state.stream.wanted) startStream();
     }
   }
@@ -465,9 +508,16 @@ export function createLiveHub(options = {}) {
     const callId = callIdOf(exec);
     const isError = result?.isError === true;
     if (!isError && s.snapshotAfterSteps !== false && PAGE_CHANGING_TOOLS.has(short)) {
-      if (!state.stream.wanted && s.liveViewEnabled !== false) startStream();
-      const rec = captureSnapshot('step', { sessionId: sessionIdOf(exec), callId, caption: state.stream.title });
-      if (rec && callId) { /* remembered via callId */ }
+      if (!state.stream.wanted && s.liveViewEnabled !== false && s.pixelTools !== false) startStream();
+      const sessionId = sessionIdOf(exec);
+      const key = String(sessionId ?? '');
+      const at = now();
+      // Rework #4 (D-9): at most one step picture every STEP_SNAPSHOT_MIN_GAP_MS.
+      if (at - (state.lastStepAt.get(key) ?? 0) < STEP_SNAPSHOT_MIN_GAP_MS) return;
+      // The first picture of a session is its Start moment; the rest are Steps.
+      const hasStart = [...state.snapshots.values()].some((r) => (r.kind === 'start' || r.kind === 'step') && String(r.sessionId ?? '') === key);
+      const rec = captureSnapshot(hasStart ? 'step' : 'start', { sessionId, callId, caption: state.stream.title, changeGate: true, capSteps: true });
+      if (rec) { state.lastStepAt.set(key, at); if (callId) { /* remembered via callId */ } }
       return;
     }
     // A failed step still gets a picture: the person sees what the error left on screen.
@@ -611,7 +661,7 @@ export function createLiveHub(options = {}) {
     const p = state.prompt;
     if (!p) return null;
     const sn = p.snapId ? getSnapshot(p.snapId) : null;
-    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, callId: p.callId ?? null, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? withToken(`${LIVE_PREFIX}/snap/${p.snapId}`) : null, pictureAt: sn ? sn.takenAt : null, freshMs: p.freshMs ?? APPROVAL_FRESH_MS, target: p.target ?? null, choices: promptChoices(p) };
+    return { id: p.id, kind: p.kind, reason: p.reason, title: p.title, detail: p.detail ?? '', sessionId: p.sessionId, callId: p.callId ?? null, createdAt: p.createdAt, expiresAt: p.expiresAt, controlled: Boolean(p.controlled), snapId: p.snapId ?? null, snapUrl: p.snapId ? withToken(`${LIVE_PREFIX}/snap/${p.snapId}`) : null, pictureAt: sn ? sn.takenAt : null, snapError: p.snapError ?? null, freshMs: p.freshMs ?? APPROVAL_FRESH_MS, target: p.target ?? null, choices: promptChoices(p) };
   }
 
   function raiseHelp({ sessionId = null, callId = null, reason, title, detail, timeoutSeconds, kind = 'request_user_help', target = null, freshMs } = {}) {
@@ -633,7 +683,7 @@ export function createLiveHub(options = {}) {
       reason: approval ? 'approval' : normalizeReason(reason), title: redactText(title, 200) || (approval ? 'Approve an action' : 'The agent needs your help'),
       detail: redactText(detail, 500), target: targetOut, freshMs: approval ? clampNumber(freshMs, 3000, 120000, APPROVAL_FRESH_MS) : null,
       createdAt: now(), expiresAt: now() + seconds * 1000,
-      snapId: null, controlled: false, controlSince: null,
+      snapId: null, snapError: null, controlled: false, controlSince: null,
     };
     return new Promise((resolvePromise) => {
       let settled = false;
@@ -675,7 +725,14 @@ export function createLiveHub(options = {}) {
       Promise.resolve().then(() => {
         if (state.prompt !== rec) return;
         const snap = captureSnapshot(rec.kind === 'approval' ? 'approval' : 'request_user_help', { sessionId, caption: rec.title });
-        if (snap && state.prompt === rec) { rec.snapId = snap.id; broadcast('prompt', promptPublic()); }
+        if (snap && state.prompt === rec) { rec.snapId = snap.id; rec.snapError = null; broadcast('prompt', promptPublic()); }
+        else if (!snap && state.prompt === rec) {
+          // Rework #4 (D-10): say why there is no picture instead of waiting forever.
+          const st = getSettings() || {};
+          rec.snapError = (st.snapshotsEnabled === false || st.pixelTools === false) ? 'screenshots_off' : 'capture_failed';
+          audit({ type: 'prompt.snapshot_failed', id: rec.id, reason: rec.snapError });
+          broadcast('prompt', promptPublic());
+        }
       }).catch(() => {});
       timer = setTimeout(() => rec.resolve('timeout'), seconds * 1000);
       timer.unref?.();
@@ -689,9 +746,13 @@ export function createLiveHub(options = {}) {
     const p = state.prompt;
     if (!p || (id && p.id !== String(id))) return { ok: false, error: 'no_such_prompt' };
     const snap = captureSnapshot(p.kind === 'approval' ? 'approval' : 'request_user_help', { sessionId: p.sessionId, caption: p.title });
-    if (!snap) return { ok: false, error: getSettings().snapshotsEnabled === false || getSettings().pixelTools === false ? 'screenshots_off' : 'capture_failed' };
+    if (!snap) {
+      const code = getSettings().snapshotsEnabled === false || getSettings().pixelTools === false ? 'screenshots_off' : 'capture_failed';
+      if (state.prompt === p) { p.snapError = code; broadcast('prompt', promptPublic()); }
+      return { ok: false, error: code };
+    }
     if (state.prompt !== p) return { ok: false, error: 'no_such_prompt' };
-    p.snapId = snap.id;
+    p.snapId = snap.id; p.snapError = null;
     audit({ type: 'prompt.snapshot', id: p.id, snapId: snap.id });
     broadcast('prompt', promptPublic());
     return { ok: true, prompt: promptPublic() };
@@ -713,7 +774,10 @@ export function createLiveHub(options = {}) {
           const sn = p.snapId ? getSnapshot(p.snapId) : null;
           const age = sn ? now() - Number(sn.takenAt || 0) : Infinity;
           const freshMs = p.freshMs ?? APPROVAL_FRESH_MS;
-          if (!sn || age > freshMs) {
+          // Rework #4 (D-10): a capture that failed falls back to a text-only approval
+          // (the prompt stays answerable); a stale picture still turns Yes off.
+          const captureFailed = p.snapError === 'capture_failed';
+          if ((!sn || age > freshMs) && !captureFailed) {
             audit({ type: 'approval.stale', id: p.id, ageMs: Number.isFinite(age) ? age : null, freshMs });
             return { ok: false, error: 'stale_picture', ageMs: Number.isFinite(age) ? age : null, freshMs };
           }
@@ -925,7 +989,7 @@ export function createLiveHub(options = {}) {
       ping.unref?.();
       const cleanup = () => { clearInterval(ping); state.viewers.delete(viewer); };
       req.on('close', cleanup); res.on('close', cleanup); res.on('error', cleanup);
-      if (s.liveViewEnabled !== false && s.snapshotsEnabled !== false && s.pixelTools !== false) { if (!state.stream.wanted) startStream(); }
+      if (s.liveViewEnabled !== false && s.pixelTools !== false) { if (!state.stream.wanted) startStream(); }
       return;
     }
     if (method === 'GET' && sub === '/frame') {

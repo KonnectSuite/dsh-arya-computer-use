@@ -106,6 +106,7 @@
     <button class="btn primary" id="take">Take control</button>
     <span class="paused hidden" id="pausedline">Arya is paused — the page is yours</span>
     <button class="btn small" id="snap">Snapshot</button>
+    <button class="btn small hidden" id="retry">Retry</button>
     <span class="spacer"></span>
     <span class="muted" id="age"></span>
   </div>
@@ -177,20 +178,33 @@
   function render() {
     if (!session && state && state.prompt && state.prompt.sessionId) session = state.prompt.sessionId;
     const live = state?.live || {};
+    const cap = (state && state.capabilities) || {};
+    const shotsOff = cap.screenshots === false;    // pixelTools off: nothing is captured
+    const liveOff = cap.liveView === false;        // Live view off: snapshots only
     const connected = Boolean(live.connected);
     const st = lease && lease.mode === 'user';
     const hasPrompt = Boolean(state?.prompt);
+    const reconnecting = Boolean(live.wanted) && !connected && !liveOff && !shotsOff;
     controlled = st;
     document.documentElement.classList.toggle('has-prompt', hasPrompt);
     document.documentElement.classList.toggle('in-control', Boolean(st));
     document.documentElement.classList.toggle('has-frame', !$('frame').classList.contains('hidden'));
-    $('pill').textContent = st ? "You're in control" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
-    $('pill').className = 'pill ' + (st ? 'control' : hasPrompt ? 'needs' : connected ? 'working' : 'stopped');
-    $('chip').textContent = connected ? 'Live' : ('Not live · Updated ' + hhmmss(lastFrameAt || live.frameAt));
+    // Rework #4 (D-10): honest states - Screenshots are off / Snapshots only / reconnecting - never a bare "Stopped".
+    $('pill').textContent = st ? "You're in control" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only' : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
+    $('pill').className = 'pill ' + (st ? 'control' : hasPrompt ? 'needs' : (shotsOff || liveOff) ? 'stopped' : connected ? 'working' : live.wanted ? 'working' : 'stopped');
+    $('chip').textContent = connected ? 'Live' : shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only' : live.wanted ? 'Not live · reconnecting…' : ('Not live · Updated ' + hhmmss(lastFrameAt || live.frameAt));
+    $('retry').classList.toggle('hidden', !reconnecting);
+    if (reconnecting) $('frame').style.opacity = '.55'; else if (connected) $('frame').style.opacity = '';
+    const emptyEl = $('empty');
+    if (shotsOff) emptyEl.textContent = "Screenshots are off, so there's no picture. Turn on 'Let Arya take screenshots' in Settings → Plugins → Computer Use.";
+    else if (liveOff) emptyEl.textContent = 'Live view is off — pictures are snapshots only.';
+    else if (reconnecting) emptyEl.textContent = lastFrameAt ? 'Live view disconnected — reconnecting… Showing the last picture.' : 'Live view disconnected — reconnecting…';
+    else emptyEl.textContent = 'No picture yet.';
     $('title').textContent = live.title || (live.url ? live.url : 'Browser');
     $('site').textContent = live.url ? live.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : 'agent-browser';
     // The bar button is the one primary action: Take control when viewing, Hand back to Arya while in control.
-    $('take').classList.toggle('hidden', false);
+    // Rework #4 (D-10): with Live view or screenshots off Take control cannot work - no dead button.
+    $('take').classList.toggle('hidden', !st && (liveOff || shotsOff));
     $('take').textContent = st ? 'Hand back to Arya' : 'Take control';
     $('take').disabled = !st && (!connected || (hasPrompt && state.prompt.sessionId && session && state.prompt.sessionId !== session));
     $('pausedline').classList.toggle('hidden', !st);
@@ -225,6 +239,7 @@
       } else if (!approval) {
         $('p-take').textContent = 'Take control';
         $('p-take').disabled = false;
+        if (liveOff || shotsOff) $('p-take').classList.add('hidden');
       }
       if (approval) tickApproval(); else { $('pfresh').classList.add('hidden'); placeTarget(null); }
     } else { promptId = null; promptKind = null; $('prompt').classList.add('hidden'); placeTarget(null); }
@@ -273,22 +288,27 @@
     const p = state?.prompt;
     if (!p || p.kind !== 'approval') return;
     const snapshotsOn = !state || !state.capabilities || state.capabilities.snapshots !== false;
+    const shotsOff = Boolean(state && state.capabilities && state.capabilities.screenshots === false);
     const freshEl = $('pfresh'), yes = $('p-yes'), refresh = $('p-refresh');
     freshEl.classList.remove('hidden');
     placeTarget(p);
     const targetTxt = p.target && p.target.label ? (' · Target: ' + p.target.label) : '';
     if (!snapshotsOn) {
       yes.disabled = false; refresh.classList.add('hidden'); freshEl.classList.remove('stale');
-      freshEl.textContent = 'Snapshots are off — text-only approval. Yes — do it approves this one action only.' + targetTxt;
+      freshEl.textContent = (shotsOff ? "Screenshots are off, so there's no picture — text-only approval. Yes — do it approves this one action only." : 'Snapshots are off — text-only approval. Yes — do it approves this one action only.') + targetTxt;
       return;
     }
     const limit = freshMs || 90000;
     const age = pictureAt ? (Date.now() - pictureAt) : Infinity;
     const stale = !pictureAt || age > limit;
-    yes.disabled = stale;
-    refresh.classList.toggle('hidden', !stale);
-    freshEl.classList.toggle('stale', stale);
-    if (!pictureAt) freshEl.textContent = 'No picture yet — taking one…' + targetTxt;
+    // Rework #4 (D-10): a capture that failed is a text-only approval with a clear reason,
+    // not a prompt stuck with Yes off; a stale picture still turns Yes off.
+    const captureFailed = p.snapError === 'capture_failed';
+    yes.disabled = stale && !captureFailed;
+    refresh.classList.toggle('hidden', !(stale || captureFailed));
+    freshEl.classList.toggle('stale', stale && !captureFailed);
+    if (captureFailed) freshEl.textContent = 'The picture could not be taken (capture failed) — text-only approval. Yes — do it approves this one action only. Take a fresh picture to try again.' + targetTxt;
+    else if (!pictureAt) freshEl.textContent = 'No picture yet — taking one…' + targetTxt;
     else if (stale) freshEl.textContent = 'Picture from ' + hhmmss(pictureAt) + ' is stale (' + Math.round(age / 1000) + ' s old) — Yes is off. Take a fresh picture to approve.' + targetTxt;
     else freshEl.textContent = 'Picture from ' + hhmmss(pictureAt) + ' · fresh (' + Math.round(age / 1000) + ' s ago)' + targetTxt;
   }
@@ -317,6 +337,10 @@
     $('frame').classList.remove('hidden'); $('empty').classList.add('hidden');
     document.documentElement.classList.add('has-frame');
     $('chip').textContent = 'Live'; if (state) state.live.connected = true;
+    // Rework #4: the Updated clock refreshes with every frame, needs-you cards included (Luigi note).
+    $('age').textContent = 'Updated ' + hhmmss(lastFrameAt);
+    $('frame').style.opacity = '';
+    $('retry').classList.add('hidden');
     try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ }
     reportHeight();
   }
@@ -334,6 +358,7 @@
     es.onerror = () => { if (es.readyState === 2) setTimeout(connect, 1500); };
   }
   connect();
+  $('retry').addEventListener('click', () => { try { if (es) es.close(); } catch (e) { /* gone */ } connect(); });
   // One JSON state read for request answers that are not broadcast.
   setInterval(() => fetch(withToken('/plugins/arya/live/state?session=' + encodeURIComponent(session))).then(r => r.json()).then(s => { if (s.ok && !promptId && s.prompt) { state = s; lease = s.lease; render(); } }).catch(() => {}), 4000);
 

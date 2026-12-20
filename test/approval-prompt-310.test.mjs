@@ -170,7 +170,8 @@ test('approval: the panel renders our own card - Yes before No, blocked line, ta
   assert.ok(panel.includes("What will change: "));
   assert.ok(panel.includes('id="targethl"'));
   assert.ok(panel.includes('function placeTarget(p)'));
-  assert.ok(panel.includes('yes.disabled = stale;'));
+  assert.ok(panel.includes('yes.disabled = stale && !captureFailed;'));
+  assert.ok(panel.includes("p.snapError === 'capture_failed'"));
   assert.ok(panel.includes('is stale ('));
   assert.ok(panel.includes('Take a fresh picture to approve.'));
   assert.ok(panel.includes('Snapshots are off — text-only approval. Yes — do it approves this one action only.'));
