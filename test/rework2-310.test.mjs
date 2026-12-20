@@ -324,11 +324,14 @@ test('rework2 copy: the needs-you card and the in-control state say what the UX 
   // panel
   assert.ok(panel.includes('Arya is paused — the page is yours'));
   assert.ok(panel.includes("'Hand back to Arya'"));
-  assert.ok(panel.includes('You type any password or one-time code on the page — Arya never sees your password.'));
+  // rework #6: the privacy line is one quiet 12.5 px line with a lock icon
+  assert.ok(panel.includes('Arya never sees your password.'));
+  assert.equal(panel.includes('You type any password or one-time code on the page'), false, 'the long bold privacy sentence is gone');
   assert.ok(panel.includes('When Arya asked'));
-  assert.ok(panel.includes('id="ppill"') && panel.includes('id="psite"'));
-  assert.ok(panel.includes("if (controlled && promptKind !== 'approval')"), 'the countdown text is honest while in control');
-  assert.ok(panel.includes('Hands back to Arya after '));
+  // rework #6: one state pill; the duplicate inline pill/site row is gone
+  assert.ok(panel.includes('id="pill"') && !panel.includes('id="ppill"') && !panel.includes('id="psite"'));
+  assert.ok(panel.includes("if (controlled) {") && panel.includes("promptKind === 'approval' ? ''"), 'the countdown text is honest while in control');
+  assert.ok(panel.includes('Hands back after '));
   assert.ok(panel.includes('async function handBack()'));
   assert.ok(panel.includes('Needs your approval'));
   // the panel passes the capability token on every call it makes

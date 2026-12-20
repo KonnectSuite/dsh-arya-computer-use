@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -12,16 +12,23 @@
   body { color:var(--fg); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow-x:hidden; }
   .card { border:0; border-radius:0; margin:0 auto; width:100%; max-width:820px; background:var(--bg); overflow:hidden; }
   header { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:8px 10px; border-bottom:1px solid var(--line); min-width:0; }
-  .dot { width:24px; height:24px; border-radius:7px; background:var(--soft); display:grid; place-items:center; font-size:13px; flex:none; }
+  .dot { width:16px; height:16px; display:grid; place-items:center; flex:none; color:var(--muted); }
+  .dot svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .titles { flex:1 1 140px; min-width:0; }
-  .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .title { font-weight:600; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .site { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .pill { padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; background:var(--soft); white-space:nowrap; flex:none; }
   .pill.working { color:var(--accent); } .pill.needs { background:#fef3c7; color:#7a4d00; }
-  .pill.control { color:#fff; background:var(--accent); } .pill.stopped { color:var(--danger); }
-  .chip { font-size:12px; color:var(--muted); padding:2px 8px; border:1px solid var(--line); border-radius:999px; white-space:nowrap; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .pill.control { color:#fff; background:var(--accent); } .pill.stopped { color:var(--muted); }
+  .iconbtn { width:28px; height:28px; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--muted); border-radius:6px; cursor:pointer; flex:none; }
+  .iconbtn:hover { background:var(--soft); color:var(--fg); }
+  .iconbtn svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  #exit-expand { display:none; }
   .btn { font:inherit; padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer; }
   .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--accent); font-weight:600; }
+  .btn.linkish { border:0; background:none; color:var(--muted); font-size:12px; padding:4px 6px; }
+  .btn.linkish:hover { color:var(--fg); }
   .btn.small { padding:4px 9px; font-size:12px; }
   .btn:disabled { opacity:.5; cursor:not-allowed; }
   .viewport { position:relative; background:#0e0f11; aspect-ratio:16/10; display:grid; place-items:center; width:100%; overflow:hidden; outline:none; }
@@ -30,26 +37,26 @@
   .viewport .empty { color:#c9c9cf; font-size:13px; padding:24px; text-align:center; }
   .clickmark { position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; border:2px solid #ff3b30; pointer-events:none; opacity:.9; }
   .bar { display:flex; align-items:center; gap:8px; padding:8px 10px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  #take { order:1; } #p-done { order:2; } #p-cancel { order:3; } #p-note-toggle { order:4; } #p-yes { order:5; } #p-no { order:6; } #p-refresh { order:7; }
+  #pausedline { order:89; } #pcount { order:90; } #age { order:91; } #retry { order:92; }
+  .approval #p-yes { order:1; } .approval #p-no { order:2; } .approval #take { order:3; } .approval #p-refresh { order:4; } .approval #p-note-toggle { order:5; }
+  .in-control #take { order:1; } .in-control #p-yes { order:2; } .in-control #p-no { order:3; } .in-control #p-refresh { order:4; } .in-control #p-note-toggle { order:5; }
   .spacer { flex:1; }
   .muted { color:var(--muted); font-size:12px; }
-  .prompt { padding:10px 12px 12px; border-top:1px solid var(--line); background:var(--soft); }
-  .prompt h3 { margin:0 0 4px; font-size:15px; overflow-wrap:anywhere; }
-  .prompt .why { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.02em; text-transform:uppercase; color:var(--warn); margin-bottom:4px; }
+  .prompt { padding:10px 12px 8px; border-top:1px solid var(--line); background:var(--soft); }
+  .prompt h3 { margin:0 0 4px; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
   .prompt p { margin:4px 0 8px; overflow-wrap:anywhere; }
   .prompt .snap { width:auto; max-width:100%; max-height:140px; object-fit:contain; background:#0e0f11; border-radius:8px; border:1px solid var(--line); display:block; margin:4px 0 6px; }
-  .prompt .pphead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
-  .prompt .ppill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; background:#fef3c7; color:#7a4d00; }
-  .prompt .ppill.approve { background:#dbeafe; color:#1e429f; }
-  .prompt .ppill.incontrol { background:var(--accent); color:#fff; }
-  .prompt .psite { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
-  .prompt .private { font-size:13px; font-weight:600; color:var(--ok); margin:4px 0 6px; }
-  .paused { font-size:12px; font-weight:700; color:var(--accent); }
-  .prompt .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .prompt .blocked { font-size:12px; font-weight:600; margin:2px 0 4px; color:var(--danger); }
+  .prompt .private { font-size:12.5px; font-weight:500; color:var(--muted); margin:2px 0 4px; display:flex; align-items:center; gap:4px; }
+  .prompt .private svg { width:12px; height:12px; stroke:var(--ok); fill:none; stroke-width:2; flex:none; }
+  .paused { font-size:12px; font-weight:600; color:var(--accent); }
   .prompt .changes { font-size:13px; margin:4px 0 6px; padding:6px 8px; border-left:3px solid var(--accent); background:var(--bg); border-radius:4px; overflow-wrap:anywhere; }
-  .prompt .fresh { font-size:12px; color:var(--muted); flex-basis:100%; overflow-wrap:anywhere; }
+  .prompt .fresh { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .prompt .fresh.stale { color:var(--danger); font-weight:600; }
   .btn.yes { background:var(--ok); border-color:var(--ok); color:#fff; font-weight:700; }
+  .btn.yes.soft { background:var(--bg); color:var(--ok); border-color:var(--ok); }
+  .note-row { padding:0 10px 8px; border-top:0; }
+  .note-row textarea { width:100%; }
   .targethl { position:absolute; border:2px solid #ffd60a; border-radius:8px; box-shadow:0 0 0 4px rgba(255,214,10,.30); pointer-events:none; }
   .targethl span { position:absolute; left:-2px; top:-22px; background:#ffd60a; color:#1b1c1f; font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; white-space:nowrap; }
   .hidden { display:none !important; }
@@ -61,18 +68,15 @@
   .embedded .bar { padding: 4px 10px; }
   .embedded .btn { padding: 5px 11px; }
   .embedded .btn.small { padding: 3px 8px; }
-  .embedded .prompt { padding: 6px 10px 8px; }
-  .embedded .prompt .pphead { margin-bottom: 2px; }
-  .embedded .prompt .why { margin-bottom: 2px; }
+  .embedded .btn.linkish { padding: 3px 6px; }
+  .embedded .prompt { padding: 6px 10px 4px; }
   .embedded .prompt h3 { margin: 0 0 2px; }
   .embedded .prompt p { margin: 2px 0 4px; }
   .embedded .prompt .private { margin: 2px 0 4px; }
-  .embedded .prompt .blocked { margin: 0 0 2px; }
   .embedded .prompt .changes { margin: 2px 0 4px; padding: 4px 8px; }
   .embedded .prompt .snap { max-height: 68px; margin: 2px 0 4px; }
-  .embedded .prompt .row { gap: 6px; }
-  .embedded .prompt .row + .row { margin-top: 4px !important; }
-  .embedded .prompt .row textarea { padding: 4px 8px; }
+  .embedded .note-row { padding: 0 10px 6px; }
+  .embedded .note-row textarea { padding: 4px 8px; }
   /* Rework #3 — the picture is the evidence (Luigi R-1): no fixed 118 px strip. The frame is drawn width-fit
      from the top of the viewport (.viewport img above), so the height on the box is the height of page you see.
      While a prompt is open the live picture gets a real height (200 px at 1280x819, 236 px at 1440x980); the
@@ -86,94 +90,170 @@
   .embedded.in-control .viewport { height: 342px; }
   .embedded.tall.in-control .viewport { height: 360px; }
   textarea { flex:1; min-width:120px; font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
-  @media (max-width: 560px) { .chip { display:none; } .titles { flex-basis:100px; } header { gap:6px 8px; } }
+  @media (max-width: 560px) { .titles { flex-basis:100px; } header { gap:6px 6px; } }
+  /* Rework #6 — Expand to full screen: the same panel fills the whole app window (host overlay). Opaque surface,
+     48 px top bar (icon · host/title · pill · Exit), a large centred width-fit picture on the dark mat, and one
+     bottom control bar with the same controls as the card. No fixed embedded heights apply here. */
+  html.expanded, html.expanded body { height:100%; overflow:hidden; }
+  .expanded .card { max-width:none; height:100vh; display:flex; flex-direction:column; background:var(--bg); }
+  .expanded header { height:48px; min-height:48px; padding:0 16px; flex-wrap:nowrap; gap:8px; border-bottom:1px solid var(--line); }
+  .expanded .titles { display:flex; align-items:baseline; gap:6px; white-space:nowrap; overflow:hidden; flex:1 1 auto; }
+  .expanded .titles > div { display:inline-block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .expanded .title { font-size:14px; font-weight:600; flex:0 1 auto; }
+  .expanded .site { font-size:13px; color:var(--muted); flex:0 1 auto; }
+  .expanded .site:not(.hidden)::before { content:"· "; }
+  .expanded #snap, .expanded #expand { display:none; }
+  .expanded #exit-expand { display:grid; }
+  .expanded .iconbtn { width:32px; height:32px; }
+  .expanded .viewport { flex:1 1 auto; height:auto !important; min-height:0; aspect-ratio:auto; padding:24px; background:var(--bg); display:flex; align-items:center; justify-content:center; }
+  .expanded .viewport img { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:auto; height:auto; background:#0e0f11; border:1px solid var(--line); border-radius:8px; }
+  .expanded .viewport.incontrol { outline:none; }
+  .expanded .viewport.incontrol img { outline:3px solid var(--accent); outline-offset:-3px; }
+  .expanded .prompt { flex:none; background:var(--bg); border-top:1px solid var(--line); padding:10px 16px 6px; }
+  .expanded .prompt .snap { max-height:none; }
+  .expanded .bar { flex:none; border-top:1px solid var(--line); padding:10px 16px 12px; max-width:1120px; margin:0 auto; width:100%; }
+  .expanded .prompt { max-width:1120px; margin:0 auto; width:100%; }
+  .expanded.has-prompt .bar { border-top:0; padding-top:4px; }
+  .expanded .bar .btn { padding:8px 14px; }
+  .expanded .note-row { max-width:1120px; margin:0 auto; width:100%; padding:0 16px 12px; }
+  .expanded .prompt h3 { font-size:16px; }
+  .expanded .prompt .private { font-size:13px; }
+  @media (max-width: 640px) {
+    .expanded header { padding:0 10px; }
+    .expanded .site { display:none; }
+    .expanded .viewport { padding:12px; }
+  }
+  @media (max-height: 520px) {
+    .expanded .bar, .expanded .prompt { max-height:45vh; overflow:auto; }
+  }
+  @media (prefers-reduced-motion: reduce) { .expanded .card { transition:none; } }
 </style>
 </head>
 <body>
 <div class="card" id="card">
   <header>
-    <div class="dot" aria-hidden="true">🌐</div>
-    <div class="titles"><div class="title" id="title">Browser</div><div class="site" id="site">—</div></div>
+    <div class="dot" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
+    <div class="titles"><div class="title" id="title">Browser</div><div class="site hidden" id="site"></div></div>
     <span class="pill" id="pill">Stopped</span>
-    <span class="chip" id="chip">Snapshots only</span>
+    <button class="iconbtn" id="snap" type="button" aria-label="Take a snapshot" title="Take a snapshot"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+    <button class="iconbtn" id="expand" type="button" aria-label="Expand to full screen" title="Expand to full screen" aria-expanded="false"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+    <button class="iconbtn" id="exit-expand" type="button" aria-label="Exit full screen" title="Exit full screen (Esc)"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
   </header>
   <div class="viewport" id="viewport" tabindex="0" aria-label="Page the browser lane is on. While you are in control, clicks and typing go to the page.">
     <img id="frame" alt="Screen of the page Arya is working on" class="hidden" draggable="false">
     <div class="empty" id="empty">No picture yet.</div>
     <div class="targethl hidden" id="targethl"><span id="targlabel">Target</span></div>
   </div>
-  <div class="bar">
-    <button class="btn primary" id="take">Take control</button>
-    <span class="paused hidden" id="pausedline">Arya is paused — the page is yours</span>
-    <button class="btn small" id="snap">Snapshot</button>
-    <button class="btn small hidden" id="retry">Retry</button>
-    <span class="spacer"></span>
-    <span class="muted" id="age"></span>
-  </div>
   <div class="prompt hidden" id="prompt" role="alert">
-    <div class="pphead"><span class="ppill" id="ppill">Needs you</span><span class="psite" id="psite"></span></div>
-    <span class="why" id="why">Needs you</span>
     <h3 id="ptitle"></h3>
-    <p class="private hidden" id="pprivate">You type any password or one-time code on the page — Arya never sees your password.</p>
-    <div class="blocked hidden" id="pblocked">Arya is blocked — waiting for your approval before it continues.</div>
+    <p class="private hidden" id="pprivate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Arya never sees your password.</span></p>
     <p id="pdetail" class="hidden"></p>
     <div class="changes hidden" id="pchanges"></div>
+    <div class="fresh hidden" id="pfresh"></div>
     <div class="muted hidden" id="psnapcap"></div>
     <img class="snap hidden" id="psnap" alt="When Arya asked — picture of the page">
-    <div class="row">
-      <button class="btn primary" id="p-take">Take control</button>
-      <button class="btn" id="p-done">I'm done</button>
-      <button class="btn" id="p-cancel">Skip</button>
-      <button class="btn yes hidden" id="p-yes">Yes — do it</button>
-      <button class="btn hidden" id="p-no">No — cancel</button>
-      <button class="btn small hidden" id="p-refresh">Take a fresh picture</button>
-      <span class="muted" id="pcount"></span>
-      <span class="fresh hidden" id="pfresh"></span>
-    </div>
-    <div class="row" style="margin-top:8px"><textarea id="pnote" rows="1" placeholder="Add a note (optional)"></textarea></div>
   </div>
+  <div class="bar">
+    <button class="btn primary" id="take" type="button">Take control</button>
+    <button class="btn yes hidden" id="p-yes" type="button">Yes — do it</button>
+    <button class="btn hidden" id="p-no" type="button">No — cancel</button>
+    <button class="btn hidden" id="p-done" type="button">I'm done</button>
+    <button class="btn hidden" id="p-cancel" type="button">Skip</button>
+    <button class="btn small hidden" id="p-refresh" type="button">Take a fresh picture</button>
+    <button class="btn linkish hidden" id="p-note-toggle" type="button" aria-expanded="false">Add a note</button>
+    <span class="spacer"></span>
+    <span class="paused hidden" id="pausedline">Arya is paused — the page is yours. Hands back after 5 min idle.</span>
+    <span class="muted" id="pcount"></span>
+    <span class="muted" id="age"></span>
+    <button class="btn small hidden" id="retry" type="button">Retry</button>
+  </div>
+  <div class="note-row hidden" id="pnote-row"><textarea id="pnote" rows="1" placeholder="Add a note (optional)" aria-label="Add a note"></textarea></div>
 </div>
 <script>
 (function () {
   // Rework #2b: embedded in the chat card the panel is compact and self-sizing so the whole
   // card (state, site, picture, ask, actions) fits one screen; standalone keeps the big view.
-  if (window.parent && window.parent !== window) document.documentElement.classList.add('embedded');
+  const embeddedHost = Boolean(window.parent && window.parent !== window);
+  if (embeddedHost) document.documentElement.classList.add('embedded');
   const q = new URLSearchParams(location.search);
   let session = q.get('session') || '';
   const TOKEN = q.get('token') || '';
   const withToken = (path) => path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN);
   const withT = (url, id) => url + (String(url).includes('?') ? '&' : '?') + 't=' + encodeURIComponent(id || '');
-  function siteLine(live) {
-    if (!live || !live.url) return 'agent-browser';
-    try { const u = new URL(String(live.url)); const head = u.host + (u.pathname && u.pathname !== '/' ? u.pathname : ''); return head + (live.title ? ' · ' + live.title : ''); } catch (e) { return String(live.url).replace(/^https?:\/\//, ''); }
-  }
   const $ = (id) => document.getElementById(id);
-  const REASONS = { login: 'Sign-in needed', mfa: 'Sign-in code needed', captcha: 'Human check needed', permission: 'Permission needed', approval: 'Approve this change', choice: 'Arya has a question', other: 'Needs you' };
   let state = null, lease = null, seq = 0, lastFrameAt = 0, promptId = null, promptEndsAt = 0, controlled = false;
   let token = null;
   let frameW = 0, frameH = 0; // page size in CSS px reported with the frame
   let promptKind = null, pictureAt = null, freshMs = 90000, lastRefreshAt = 0;
+  let expanded = false;
+  let noteOpen = false;
 
   function post(path, body) {
     return fetch(withToken('/plugins/arya/live' + path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false }));
   }
   function hhmmss(ts) { const d = new Date(ts || Date.now()); return d.toLocaleTimeString([], { hour12: false }); }
   function reportHeight() {
+    if (expanded) return; // the host keeps the chat slot at its pre-expand height
     try {
       const h = Math.ceil($('card').getBoundingClientRect().height) + 6;
-      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'arya-live-height', height: h }, '*');
+      if (embeddedHost) window.parent.postMessage({ type: 'arya-live-height', height: h }, '*');
     } catch (e) { /* no parent */ }
   }
-  window.addEventListener('resize', () => { reportHeight(); try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ } });
-  window.addEventListener('load', reportHeight);
+  // Rework #6: in the expanded overlay the picture is width-fit and centred in the stage:
+  // w = min(stageW, stageH * frameW / frameH) (about 1230 px at 1280x819, 1375 px at 1440x980).
+  function fitExpanded() {
+    const img = $('frame');
+    if (!expanded) { img.style.width = ''; return; }
+    const vr = $('viewport').getBoundingClientRect();
+    const pad = window.innerWidth < 640 ? 12 : 24;
+    const stageW = Math.max(80, vr.width - pad * 2);
+    const stageH = Math.max(60, vr.height - pad * 2);
+    const nw = frameW > 0 ? frameW : (img.naturalWidth || 0);
+    const nh = frameH > 0 ? frameH : (img.naturalHeight || 0);
+    const ar = (nw > 0 && nh > 0) ? (nw / nh) : 1.6;
+    img.style.width = Math.round(Math.min(stageW, stageH * ar)) + 'px';
+  }
+  function applyExpanded(on) {
+    expanded = Boolean(on);
+    document.documentElement.classList.toggle('expanded', expanded);
+    $('expand').setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (expanded) {
+      fitExpanded();
+      try { placeTarget(state && state.prompt); } catch (e) { /* not ready */ }
+      try { (controlled ? $('viewport') : $('exit-expand')).focus(); } catch (e) { /* ok */ }
+    } else {
+      $('frame').style.width = '';
+      if (embeddedHost) reportHeight();
+      try { $('expand').focus(); } catch (e) { /* ok */ }
+    }
+  }
+  function askExpand(on) {
+    if (embeddedHost) window.parent.postMessage({ type: 'arya-live-expand', on: Boolean(on) }, '*');
+    else applyExpanded(on);
+  }
+  window.addEventListener('resize', () => { fitExpanded(); reportHeight(); try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ } });
+  window.addEventListener('load', () => { fitExpanded(); reportHeight(); });
   // Rework #3: the host chat frame tells the panel its window size, so the picture height is responsive:
   // 1280x819 -> 200 px band (342 px in control), 1440x980 -> 236 px band (360 px in control).
+  // Rework #6: the host also confirms expanded on/off (the same iframe, repositioned, never reloaded).
   window.addEventListener('message', (e) => {
     const d = e.data;
-    if (!d || d.type !== 'arya-live-host') return;
+    if (!d) return;
+    if (d.type === 'arya-live-expanded') { applyExpanded(Boolean(d.on)); return; }
+    if (d.type !== 'arya-live-host') return;
     document.documentElement.classList.toggle('tall', Number(d.width) >= 1380 || Number(d.height) >= 900);
-    reportHeight();
+    if (expanded) { fitExpanded(); try { placeTarget(state && state.prompt); } catch (err) { /* ok */ } } else reportHeight();
   });
+
+  // One host line: host (+ path when not /), then the page title only when it says something new (M10).
+  function hostAndTitle(live) {
+    let host = '';
+    if (live && live.url) {
+      try { const u = new URL(String(live.url)); host = u.host + (u.pathname && u.pathname !== '/' ? u.pathname : ''); }
+      catch (e) { host = String(live.url).replace(/^https?:\/\//, '').replace(/\/$/, ''); }
+    }
+    return { host, title: String((live && live.title) || '').trim() };
+  }
 
   function render() {
     if (!session && state && state.prompt && state.prompt.sessionId) session = state.prompt.sessionId;
@@ -184,15 +264,18 @@
     const connected = Boolean(live.connected);
     const st = lease && lease.mode === 'user';
     const hasPrompt = Boolean(state?.prompt);
+    const approvalOpen = hasPrompt && state.prompt.kind === 'approval';
     const reconnecting = Boolean(live.wanted) && !connected && !liveOff && !shotsOff;
     controlled = st;
     document.documentElement.classList.toggle('has-prompt', hasPrompt);
     document.documentElement.classList.toggle('in-control', Boolean(st));
+    document.documentElement.classList.toggle('approval', approvalOpen);
     document.documentElement.classList.toggle('has-frame', !$('frame').classList.contains('hidden'));
-    // Rework #4 (D-10): honest states - Screenshots are off / Snapshots only / reconnecting - never a bare "Stopped".
-    $('pill').textContent = st ? "You're in control" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only' : connected ? 'Agent working' : live.wanted ? 'Agent working' : 'Stopped';
-    $('pill').className = 'pill ' + (st ? 'control' : hasPrompt ? 'needs' : (shotsOff || liveOff) ? 'stopped' : connected ? 'working' : live.wanted ? 'working' : 'stopped');
-    $('chip').textContent = connected ? 'Live' : shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only' : live.wanted ? 'Not live · reconnecting…' : ('Not live · Updated ' + hhmmss(lastFrameAt || live.frameAt));
+    // Rework #6 (M1): ONE state pill, and it never lies: Screenshots are off / Snapshots only / Reconnecting…
+    // Rework #4 (D-10): honest states - never a bare "Stopped" while a feature is off.
+    const pillTxt = shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only' : st ? "You're in control" : reconnecting ? 'Reconnecting…' : hasPrompt ? (approvalOpen ? 'Needs your approval' : 'Needs you') : (connected || live.wanted) ? 'Agent working' : 'Stopped';
+    $('pill').textContent = pillTxt;
+    $('pill').className = 'pill ' + (st ? 'control' : hasPrompt && !shotsOff && !liveOff && !reconnecting ? 'needs' : (connected || live.wanted) && !shotsOff && !liveOff ? 'working' : 'stopped');
     $('retry').classList.toggle('hidden', !reconnecting);
     if (reconnecting) $('frame').style.opacity = '.55'; else if (connected) $('frame').style.opacity = '';
     const emptyEl = $('empty');
@@ -200,49 +283,50 @@
     else if (liveOff) emptyEl.textContent = 'Live view is off — pictures are snapshots only.';
     else if (reconnecting) emptyEl.textContent = lastFrameAt ? 'Live view disconnected — reconnecting… Showing the last picture.' : 'Live view disconnected — reconnecting…';
     else emptyEl.textContent = 'No picture yet.';
-    $('title').textContent = live.title || (live.url ? live.url : 'Browser');
-    $('site').textContent = live.url ? live.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : 'agent-browser';
+    const ht = hostAndTitle(live);
+    $('title').textContent = ht.host || 'Browser';
+    const showSecond = Boolean(ht.title) && ht.title !== ht.host && ht.title !== (ht.host || 'Browser');
+    $('site').textContent = showSecond ? ht.title : '';
+    $('site').classList.toggle('hidden', !showSecond);
     // The bar button is the one primary action: Take control when viewing, Hand back to Arya while in control.
     // Rework #4 (D-10): with Live view or screenshots off Take control cannot work - no dead button.
     $('take').classList.toggle('hidden', !st && (liveOff || shotsOff));
     $('take').textContent = st ? 'Hand back to Arya' : 'Take control';
     $('take').disabled = !st && (!connected || (hasPrompt && state.prompt.sessionId && session && state.prompt.sessionId !== session));
-    $('pausedline').classList.toggle('hidden', !st);
+    // Rework #6 (M5): in an approval Yes — do it is the only filled primary; Take control turns quiet.
+    $('take').className = 'btn ' + (st ? 'primary' : approvalOpen ? 'ghost' : 'primary');
     $('viewport').classList.toggle('incontrol', st);
-    $('age').textContent = lastFrameAt ? ('Updated ' + hhmmss(lastFrameAt)) : '';
+    $('pausedline').classList.toggle('hidden', !(st && !hasPrompt));
+    // Rework #6 (M7): the Updated clock shows only when frames are not flowing (snapshots only / stopped / reconnecting).
+    $('age').textContent = connected ? '' : (lastFrameAt ? ('Updated ' + hhmmss(lastFrameAt)) : '');
+    $('snap').classList.toggle('hidden', shotsOff);
     const p = state?.prompt;
     if (p) {
       promptId = p.id; promptEndsAt = p.expiresAt; promptKind = p.kind || 'request_user_help';
       pictureAt = p.pictureAt || null; freshMs = p.freshMs || 90000;
       const approval = promptKind === 'approval';
       $('prompt').classList.remove('hidden');
-      $('ppill').textContent = st ? "You're in control" : approval ? 'Needs your approval' : 'Needs you';
-      $('ppill').className = 'ppill' + (st ? ' incontrol' : approval ? ' approve' : '');
-      $('psite').textContent = siteLine(live);
-      $('why').textContent = approval ? 'Approval needed' : (REASONS[p.reason] || 'Needs you');
       $('ptitle').textContent = p.title || '';
       const privateLine = !approval && (p.reason === 'login' || p.reason === 'mfa' || p.reason === 'captcha');
       $('pprivate').classList.toggle('hidden', !privateLine);
       $('pdetail').textContent = (p.detail && !approval) ? p.detail : ''; $('pdetail').classList.toggle('hidden', !p.detail || approval);
-      $('pblocked').classList.toggle('hidden', !approval);
       $('pchanges').classList.toggle('hidden', !(approval && p.detail));
       if (approval && p.detail) $('pchanges').textContent = 'What will change: ' + p.detail;
       if (p.snapUrl) {
         $('psnap').src = withT(p.snapUrl, p.snapId || ''); $('psnap').classList.remove('hidden');
         $('psnapcap').textContent = 'When Arya asked' + (pictureAt ? ' · ' + hhmmss(pictureAt) : ''); $('psnapcap').classList.remove('hidden');
       } else { $('psnap').classList.add('hidden'); $('psnapcap').classList.add('hidden'); }
-      for (const id of ['p-take', 'p-done', 'p-cancel', 'pnote']) $(id).classList.toggle('hidden', approval);
+      for (const id of ['p-done', 'p-cancel']) $(id).classList.toggle('hidden', approval || st);
       for (const id of ['p-yes', 'p-no']) $(id).classList.toggle('hidden', !approval);
-      if (st) {
-        // In control: the bar's Hand back to Arya is the one action; the ask buttons wait.
-        for (const id of ['p-take', 'p-done', 'p-cancel']) $(id).classList.add('hidden');
-      } else if (!approval) {
-        $('p-take').textContent = 'Take control';
-        $('p-take').disabled = false;
-        if (liveOff || shotsOff) $('p-take').classList.add('hidden');
-      }
+      $('p-yes').classList.toggle('soft', Boolean(st));
+      $('p-note-toggle').classList.remove('hidden');
       if (approval) tickApproval(); else { $('pfresh').classList.add('hidden'); placeTarget(null); }
-    } else { promptId = null; promptKind = null; $('prompt').classList.add('hidden'); placeTarget(null); }
+    } else {
+      promptId = null; promptKind = null; $('prompt').classList.add('hidden'); placeTarget(null);
+      $('pnote-row').classList.add('hidden'); noteOpen = false; $('p-note-toggle').setAttribute('aria-expanded', 'false');
+    }
+    countdown();
+    fitExpanded();
     reportHeight();
   }
 
@@ -277,6 +361,13 @@
     if (!nw || !nh || !r.width || !r.height || !vr.height) { el.classList.add('hidden'); return; }
     const pw = frameW > 0 ? frameW : nw, ph = frameH > 0 ? frameH : nh;
     const g = ringGeometry(p, { width: r.width, height: r.height }, vr, pw, ph, controlled);
+    if (document.documentElement.classList.contains('expanded')) {
+      // Rework #6: the expanded picture is centred in the stage, not drawn from the viewport's top-left.
+      const tx = (Number(p.target.x) / pw) * r.width, ty = (Number(p.target.y) / ph) * r.height;
+      g.shift = 0;
+      g.left = Math.max(0, Math.min(vr.width - 56, (r.left - vr.left) + tx - 28));
+      g.top = Math.max(0, Math.min(vr.height - 30, (r.top - vr.top) + ty - 15));
+    }
     setFrameShift(g.shift);
     el.style.left = g.left + 'px';
     el.style.top = g.top + 'px';
@@ -292,10 +383,9 @@
     const freshEl = $('pfresh'), yes = $('p-yes'), refresh = $('p-refresh');
     freshEl.classList.remove('hidden');
     placeTarget(p);
-    const targetTxt = p.target && p.target.label ? (' · Target: ' + p.target.label) : '';
     if (!snapshotsOn) {
-      yes.disabled = false; refresh.classList.add('hidden'); freshEl.classList.remove('stale');
-      freshEl.textContent = (shotsOff ? "Screenshots are off, so there's no picture — text-only approval. Yes — do it approves this one action only." : 'Snapshots are off — text-only approval. Yes — do it approves this one action only.') + targetTxt;
+      yes.disabled = false; refresh.classList.add('hidden'); freshEl.classList.remove('stale'); freshEl.title = '';
+      freshEl.textContent = (shotsOff ? "Screenshots are off, so there's no picture — text-only approval. Yes — do it approves this one action only." : 'Snapshots are off — text-only approval. Yes — do it approves this one action only.');
       return;
     }
     const limit = freshMs || 90000;
@@ -307,21 +397,25 @@
     yes.disabled = stale && !captureFailed;
     refresh.classList.toggle('hidden', !(stale || captureFailed));
     freshEl.classList.toggle('stale', stale && !captureFailed);
-    if (captureFailed) freshEl.textContent = 'The picture could not be taken (capture failed) — text-only approval. Yes — do it approves this one action only. Take a fresh picture to try again.' + targetTxt;
-    else if (!pictureAt) freshEl.textContent = 'No picture yet — taking one…' + targetTxt;
-    else if (stale) freshEl.textContent = 'Picture from ' + hhmmss(pictureAt) + ' is stale (' + Math.round(age / 1000) + ' s old) — Yes is off. Take a fresh picture to approve.' + targetTxt;
-    else freshEl.textContent = 'Picture from ' + hhmmss(pictureAt) + ' · fresh (' + Math.round(age / 1000) + ' s ago)' + targetTxt;
+    // Rework #6 (M11): no ticking seconds and no target suffix — the ring and the ask name the target.
+    const at = hhmmss(pictureAt);
+    if (captureFailed) { freshEl.textContent = 'The picture could not be taken (capture failed) — text-only approval. Yes — do it approves this one action only. Take a fresh picture to try again.'; freshEl.title = ''; }
+    else if (!pictureAt) { freshEl.textContent = 'No picture yet — taking one…'; freshEl.title = ''; }
+    else if (stale) { freshEl.textContent = 'Picture from ' + at + ' is stale — Yes is off. Take a fresh picture.'; freshEl.title = ''; }
+    else { freshEl.textContent = 'Picture from ' + at + ' · fresh'; freshEl.title = Math.round(age / 1000) + ' s ago'; }
+  }
+  function holdLabel() {
+    const holdSec = Math.round(Number(state?.capabilities?.holdTimeoutSec) || 300);
+    return holdSec >= 60 ? (Math.round(holdSec / 60) + ' min') : (holdSec + ' s');
   }
   function countdown() {
-    if (!promptId) return;
-    if (controlled && promptKind !== 'approval') {
-      // While the person holds the page the help countdown is paused: say what happens next, not a deadline.
-      const holdSec = Math.round(Number(state?.capabilities?.holdTimeoutSec) || 300);
-      const label = holdSec >= 60 ? (Math.round(holdSec / 60) + ' min') : (holdSec + ' s');
-      $('pcount').textContent = 'Arya is paused — the page is yours. Hands back to Arya after ' + label + ' without input; press Hand back to Arya sooner.';
+    if (!promptId) { $('pcount').textContent = ''; return; }
+    if (controlled) {
+      // While the person holds the page the help countdown is paused: one paused line, no timer (M6, M14).
+      $('pcount').textContent = promptKind === 'approval' ? '' : ('Arya is paused — the page is yours. Hands back after ' + holdLabel() + ' idle.');
     } else {
       const left = Math.max(0, Math.round((promptEndsAt - Date.now()) / 1000));
-      $('pcount').textContent = left > 0 ? ('Ends in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' — silence is not a yes') : 'Ending…';
+      $('pcount').textContent = left > 0 ? (Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' left · silence is not a yes') : 'Ending…';
     }
     if (promptKind === 'approval') tickApproval();
   }
@@ -336,13 +430,11 @@
     $('frame').src = 'data:image/jpeg;base64,' + f.data;
     $('frame').classList.remove('hidden'); $('empty').classList.add('hidden');
     document.documentElement.classList.add('has-frame');
-    $('chip').textContent = 'Live'; if (state) state.live.connected = true;
-    // Rework #4: the Updated clock refreshes with every frame, needs-you cards included (Luigi note).
-    $('age').textContent = 'Updated ' + hhmmss(lastFrameAt);
+    if (state) state.live.connected = true;
     $('frame').style.opacity = '';
     $('retry').classList.add('hidden');
-    try { placeTarget(state && state.prompt); } catch (e) { /* no prompt yet */ }
-    reportHeight();
+    fitExpanded();
+    render(); // pill: the single state hint; #age stays hidden while frames flow (M7)
   }
 
   // ---- SSE: live frames + state events ----
@@ -365,7 +457,7 @@
   // ---- buttons ----
   async function takeControl() {
     const r = await post('/control', { action: 'take', session });
-    if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = r.lease.token || null; render(); $('viewport').focus(); }
+    if (r.ok) { lease = { mode: 'user', sessionId: session, expiresAt: r.lease.expiresAt }; token = r.token || null; render(); $('viewport').focus(); }
   }
   // Hand back to Arya: finishes the open request as done (the agent continues) or,
   // with no request open, releases the browser so the agent's next call can run.
@@ -386,7 +478,14 @@
     await takeControl();
   });
   $('snap').addEventListener('click', async () => { const r = await post('/snapshot', { session }); if (r.ok) { lastFrameAt = Date.now(); } });
-  $('p-take').addEventListener('click', async () => { await takeControl(); });
+  $('expand').addEventListener('click', () => askExpand(true));
+  $('exit-expand').addEventListener('click', () => askExpand(false));
+  $('p-note-toggle').addEventListener('click', () => {
+    noteOpen = !noteOpen;
+    $('pnote-row').classList.toggle('hidden', !noteOpen);
+    $('p-note-toggle').setAttribute('aria-expanded', noteOpen ? 'true' : 'false');
+    if (noteOpen) { try { $('pnote').focus(); } catch (e) { /* ok */ } } else { try { $('p-note-toggle').focus(); } catch (e) { /* ok */ } }
+  });
   $('p-done').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'done', note: $('pnote').value || '' }); $('pnote').value = ''; });
   $('p-cancel').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'cancel' }); });
   async function refreshPicture() {
@@ -405,16 +504,32 @@
   });
   $('p-no').addEventListener('click', async () => { if (!promptId) return; await post('/prompt-answer', { id: promptId, answer: 'no' }); });
   $('p-refresh').addEventListener('click', refreshPicture);
+  // Rework #6 (5.5): Esc exits the expanded view ONLY — it never hands control back. In the card it
+  // still hands back while the person is in control. Tab cycles inside the expanded view.
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !controlled) return;
-    if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
-    handBack();
+    const isExpanded = document.documentElement.classList.contains('expanded');
+    if (e.key === 'Escape') {
+      if (isExpanded) { e.preventDefault(); e.stopPropagation(); askExpand(false); return; }
+      if (!controlled) return;
+      if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
+      handBack();
+      return;
+    }
+    if (!isExpanded || e.key !== 'Tab') return;
+    const items = Array.prototype.slice.call(document.querySelectorAll('button, textarea, [tabindex]'))
+      .filter((el) => !el.classList.contains('hidden') && !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null && !el.closest('.hidden'));
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    e.preventDefault();
+    const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i < 0 || i === items.length - 1 ? 0 : i + 1);
+    items[next].focus();
   });
 
   // ---- input forwarding while in control ----
   // Coordinates (rework #3): the picture is drawn width-fit from the top of the viewport (see mapPoint).
   // The page is the frame's deviceWidth x deviceHeight (CSS px); the frame can be capped in pixel width
   // (STREAM_MAX_WIDTH), so the scale comes from the picture's own rect against the page size.
+  // Rework #6: the same rect math keeps clicks and typing exact in the expanded geometry.
   const viewport = $('viewport');
   let lastMove = 0, lastClickCount = 1;
   let chain = Promise.resolve();
@@ -487,7 +602,7 @@
   viewport.addEventListener('keydown', (e) => {
     if (!controlled) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return; // leave browser shortcuts to the app window
-    if (e.key === 'Escape') return;                  // Escape hands the browser back (document handler above)
+    if (e.key === 'Escape') return;                  // Escape: exits the expanded view only, or hands the browser back
     e.preventDefault(); e.stopPropagation();
     const key = e.key === ' ' ? ' ' : e.key;
     const down = { type: 'input_keyboard', eventType: 'keyDown', key };
@@ -497,7 +612,7 @@
   });
   try { viewport.focus({ preventScroll: true }); window.scrollTo(0, 0); } catch (e) { /* older engines */ }
   // Renew the lease token after an expiry so a fresh Take control always works.
-  setInterval(async () => { if (controlled && !token) { const r = await post('/control', { action: 'take', session }); if (r.ok) { token = r.lease.token || null; } } }, 2000);
+  setInterval(async () => { if (controlled && !token) { const r = await post('/control', { action: 'take', session }); if (r.ok) { token = r.token || null; } } }, 2000);
 })();
 </script>
 </body>

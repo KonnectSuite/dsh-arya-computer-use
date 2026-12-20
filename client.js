@@ -3124,6 +3124,11 @@ window.__ModuleLoader__.load({
         h('div', { style: { padding: '5px 10px', fontSize: '12px', color: '#e6e6ea', background: '#17181c' } }, label + ' · ' + fmtTime(snap.takenAt) + ' · snapshot only, no takeover'));
     }
     // The live panel, sized by what it reports (no clipped chrome, no inner scrollbar).
+    // Rework #6: Expand to full screen — the same iframe is promoted (never reparented or reloaded)
+    // to a fixed opaque full-window overlay with a 48 px top bar and the same bottom controls; Esc,
+    // Exit or settling closes it and the chat slot keeps its pre-expand height.
+    let closeOtherExpanded = null;
+    const LIVE_EXPANDED_CSS = 'html.arya-live-expanded-open,html.arya-live-expanded-open body{overflow:hidden!important}';
     function LiveFrame({ title, minHeight, maxHeight }) {
       const ref = React.useRef(null);
       const liveTok = useLiveToken();
@@ -3132,12 +3137,30 @@ window.__ModuleLoader__.load({
       // style write was reset to the initial 560px on the next chat re-render (the
       // deep-dive timer ticks every second), which left an inner scrollbar clipping the header.
       const [box, setBox] = React.useState(null);
+      const [expanded, setExpanded] = React.useState(false);
+      const expandedRef = React.useRef(false);
+      const frozenRef = React.useRef(null);
+      const boxRef = React.useRef(null);
+      boxRef.current = box;
+      expandedRef.current = expanded;
+      const setExp = React.useCallback((on) => {
+        if (on) {
+          if (closeOtherExpanded && closeOtherExpanded !== setExp) closeOtherExpanded(false);
+          closeOtherExpanded = setExp;
+          if (!expandedRef.current) { frozenRef.current = boxRef.current || minHeight || 520; setExpanded(true); }
+        } else {
+          if (closeOtherExpanded === setExp) closeOtherExpanded = null;
+          setExpanded(false);
+        }
+      }, [minHeight]);
       React.useEffect(() => {
         const clampH = (raw) => { const hgt = Number(raw); if (!Number.isFinite(hgt) || hgt <= 0) return null; return Math.max(180, Math.min(maxHeight || 980, Math.round(hgt))); };
         const apply = (raw) => { const v = clampH(raw); if (v !== null) setBox((prev) => (prev === v ? prev : v)); };
         const onMsg = (e) => {
-          if (!e.data || e.data.type !== 'arya-live-height') return;
+          if (!e.data) return;
           if (ref.current && e.source && ref.current.contentWindow && e.source !== ref.current.contentWindow) return;
+          if (e.data.type === 'arya-live-expand') { setExp(Boolean(e.data.on)); return; }
+          if (e.data.type !== 'arya-live-height') return;
           apply(e.data.height);
         };
         const measure = () => {
@@ -3152,7 +3175,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('message', onMsg);
         const timer = setInterval(measure, 500);
         return () => { window.removeEventListener('message', onMsg); clearInterval(timer); };
-      }, [minHeight, maxHeight]);
+      }, [minHeight, maxHeight, setExp]);
       // Rework #3: tell the panel the host window size so it can give the picture a responsive height:
       // a 200 px band at 1280x819, 236 px at 1440x980, the whole page while the person is in control.
       React.useEffect(() => {
@@ -3169,7 +3192,56 @@ window.__ModuleLoader__.load({
         const timer = setInterval(send, 1000);
         return () => { if (frame) frame.removeEventListener('load', send); window.removeEventListener('resize', send); clearInterval(timer); };
       }, []);
-      return h('iframe', { ref, title, src: liveTok ? liveAuthed(LIVE + '/panel', liveTok) : 'about:blank', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: { width: '100%', maxWidth: '680px', display: 'block', height: ((box || minHeight || 520)) + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' } });
+      // Rework #6: while expanded, mark the rest of the app inert and keep ancestors from clipping a
+      // position:fixed child; a capture-phase Esc leaves the overlay only (it never hands control back).
+      React.useEffect(() => {
+        const frame = ref.current;
+        if (!frame) return undefined;
+        const post = (d) => { try { if (frame.contentWindow) frame.contentWindow.postMessage(d, '*'); } catch { /* gone */ } };
+        if (!expanded) { post({ type: 'arya-live-expanded', on: false }); return undefined; }
+        document.documentElement.classList.add('arya-live-expanded-open');
+        const marked = [];
+        const touched = [];
+        let el = frame;
+        while (el && el !== document.body) {
+          const parent = el.parentElement;
+          if (!parent) break;
+          for (const sib of Array.from(parent.children)) {
+            if (sib === el) continue;
+            if (!sib.hasAttribute('data-arya-inert')) {
+              sib.setAttribute('data-arya-inert', '1'); sib.setAttribute('inert', ''); sib.setAttribute('aria-hidden', 'true');
+              marked.push(sib);
+            }
+          }
+          if (el !== frame) {
+            touched.push([el, el.style.transform, el.style.filter, el.style.willChange, el.style.contain, el.style.overflow]);
+            el.style.transform = 'none'; el.style.filter = 'none'; el.style.willChange = 'auto'; el.style.contain = 'none'; el.style.overflow = 'visible';
+          }
+          el = parent;
+        }
+        post({ type: 'arya-live-expanded', on: true });
+        post({ type: 'arya-live-host', width: window.innerWidth, height: window.innerHeight });
+        const onKey = (e) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); setExp(false); };
+        const onResize = () => post({ type: 'arya-live-host', width: window.innerWidth, height: window.innerHeight });
+        window.addEventListener('keydown', onKey, true);
+        window.addEventListener('resize', onResize);
+        return () => {
+          window.removeEventListener('keydown', onKey, true);
+          window.removeEventListener('resize', onResize);
+          document.documentElement.classList.remove('arya-live-expanded-open');
+          for (const sib of marked) { sib.removeAttribute('data-arya-inert'); sib.removeAttribute('inert'); sib.removeAttribute('aria-hidden'); }
+          for (const [node, tr, fi, wc, ct, ov] of touched) { node.style.transform = tr; node.style.filter = fi; node.style.willChange = wc; node.style.contain = ct; node.style.overflow = ov; }
+          if (closeOtherExpanded === setExp) closeOtherExpanded = null;
+          post({ type: 'arya-live-expanded', on: false });
+        };
+      }, [expanded, setExp]);
+      const frozen = frozenRef.current || box || minHeight || 520;
+      const frameStyle = expanded
+        ? { position: 'fixed', left: '0px', top: '0px', width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none', display: 'block', border: '0', borderRadius: '0', margin: '0', zIndex: 2147483000, background: 'var(--dsw-alias-bg-base, #ffffff)' }
+        : { width: '100%', maxWidth: '680px', display: 'block', height: frozen + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' };
+      return h('div', { 'data-arya-live-slot': 'true', 'data-arya-expanded': expanded ? 'true' : undefined, role: expanded ? 'dialog' : undefined, 'aria-modal': expanded ? 'true' : undefined, 'aria-label': expanded ? 'Live browser — full screen' : undefined, style: expanded ? { height: frozen + 'px', maxWidth: '680px', overflow: 'visible' } : { maxWidth: '680px' } },
+        h('style', null, LIVE_FIT_CSS + (expanded ? LIVE_EXPANDED_CSS : '')),
+        h('iframe', { ref, title: expanded ? 'Live browser — full screen' : title, src: liveTok ? liveAuthed(LIVE + '/panel', liveTok) : 'about:blank', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: frameStyle }));
     }
 
     function outcomeFromText(text) {

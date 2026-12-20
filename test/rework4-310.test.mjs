@@ -221,9 +221,9 @@ test('rework4 D-10: the panel has honest wording for screenshots off, live view 
   assert.ok(panel.includes("Screenshots are off, so there's no picture"), 'screenshots off wording');
   assert.ok(panel.includes("emptyEl.textContent = 'Live view is off — pictures are snapshots only.'"), 'live view off wording');
   assert.ok(panel.includes('Live view disconnected — reconnecting…'), 'stream loss wording');
-  assert.ok(panel.includes("Not live · reconnecting…"), 'chip while reconnecting');
+  assert.ok(panel.includes("reconnecting ? 'Reconnecting…'"), 'the pill says Reconnecting… on stream loss (no second chip)');
   assert.ok(panel.includes('id="retry"') && panel.includes("$('retry').addEventListener('click'"), 'a Retry button reconnects');
-  assert.ok(panel.includes("$('pill').textContent = st ? \"You're in control\" : hasPrompt ? (state.prompt.kind === 'approval' ? 'Needs your approval' : 'Needs you') : shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only'"), 'the pill never lies "Stopped" when a feature is off');
+  assert.ok(panel.includes("const pillTxt = shotsOff ? 'Screenshots are off' : liveOff ? 'Snapshots only' : st ? \"You're in control\" : reconnecting ? 'Reconnecting…' : hasPrompt ? (approvalOpen ? 'Needs your approval' : 'Needs you') : (connected || live.wanted) ? 'Agent working' : 'Stopped';"), 'the pill never lies "Stopped" when a feature is off');
   assert.ok(panel.includes('The picture could not be taken (capture failed) — text-only approval'), 'capture failure reason block');
   assert.ok(panel.includes('const captureFailed = p.snapError === \'capture_failed\';'));
   assert.ok(panel.includes('yes.disabled = stale && !captureFailed;'), 'capture failure keeps Yes available; stale still turns it off');
@@ -253,13 +253,13 @@ test('rework4 D-12: the working-row live card mounts only when the host says liv
 
 /* --------------------------------------------------------- small notes */
 
-test('rework4 note: the Updated clock is refreshed by showFrame too (needs-you cards show it)', () => {
+test('rework6 note (supersedes the rework4 clock note): Updated shows only when frames are not flowing', () => {
   const a = panel.indexOf('  function showFrame(f) {');
   const b = panel.indexOf('  // ---- SSE: live frames + state events ----', a);
   assert.ok(a > 0 && b > a);
-  assert.ok(panel.slice(a, b).includes("$('age').textContent = 'Updated ' + hhmmss(lastFrameAt);"), 'showFrame writes #age');
-  assert.ok(panel.includes("$('age').textContent = lastFrameAt ? ('Updated ' + hhmmss(lastFrameAt)) : '';"), 'render() still writes #age');
-  assert.ok((panel.split("$('age').textContent").length - 1) >= 2, 'render() and showFrame() both write #age');
+  assert.ok(panel.slice(a, b).includes('render(); // pill: the single state hint; #age stays hidden while frames flow (M7)'), 'showFrame re-renders the single pill and keeps #age hidden while live');
+  assert.ok(panel.includes("$('age').textContent = connected ? '' : (lastFrameAt ? ('Updated ' + hhmmss(lastFrameAt)) : '');"), 'render() hides #age while live; Updated HH:MM:SS only when snapshots-only / stopped / reconnecting');
+  assert.equal(panel.includes("$('chip')"), false, 'the Live chip is gone (one state pill)');
 });
 
 test('rework4 note: the request copy names the buttons the person sees (I\'m done before control, Hand back to Arya in control)', () => {

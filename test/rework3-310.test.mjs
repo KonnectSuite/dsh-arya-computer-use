@@ -51,7 +51,7 @@ test('rework3 css: the picture is drawn width-fit and the embedded prompt drops 
   assert.ok(panel.includes("document.documentElement.classList.add('has-frame')"), 'a frame arriving sets has-frame');
   assert.ok(panel.includes("document.documentElement.classList.toggle('in-control', Boolean(st))"), 'in-control class while the person holds the page');
   assert.ok(panel.includes("document.documentElement.classList.toggle('tall', Number(d.width) >= 1380 || Number(d.height) >= 900)"), 'tall from the host window size');
-  assert.ok(panel.includes("if (!d || d.type !== 'arya-live-host') return;"), 'listens for the host size message');
+  assert.ok(panel.includes("if (d.type !== 'arya-live-host') return;") && panel.includes("d.type === 'arya-live-expanded'"), 'listens for the host size and expanded messages');
 });
 
 test('rework3 ring: an approval target at (640, 330) sits inside the 200 px band at 1280x819', () => {

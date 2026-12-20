@@ -35,6 +35,8 @@ a per-app-session capability token; the hold gate refuses only browser-lane call
 holds the browser. Tools listed in the default profile: **82 browser + 4 vault = 86** (80 engine
 browser tools + the 2 host-answered request tools + 4 vault). Details and limits:
 Snapshot pictures are change-gated (identical picture skipped, at most one every 2 s, newest 12 step pictures per session kept, newest 48 overall, 24-hour life); with **Snapshots** off the live view keeps running, and with **Live view** off no live card is mounted on working browser rows (3.0.1 DOM). Every no-picture case says why: screenshots off, live view off, stream lost with Retry, or a capture that failed. Details and limits:
+The live card is quiet (3.1.0 rework #6): one picture, one state pill, one primary action — no Live chip, no duplicate buttons, no ticking clock while frames flow — and its **Expand to full screen** icon opens the same live view as a full-window overlay with a 48 px top bar and the same controls; Esc leaves the expanded view only and **never hands control back**.
+
 [docs/3.1.0.md](docs/3.1.0.md).
 
 ## What it does

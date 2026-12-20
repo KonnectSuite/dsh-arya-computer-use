@@ -162,18 +162,21 @@ test('approval: the tool definition, relay listing and host gate are wired like 
   assert.ok(index.includes('liveHub.handleApprovalCall(exec)'));
 });
 
-test('approval: the panel renders our own card - Yes before No, blocked line, target ring, stale Yes off, re-ask', () => {
+test('approval: the panel renders our own card - Yes before No, target ring, stale Yes off, re-ask (rework #6 quiet card)', () => {
   assert.ok(panel.indexOf('id="p-yes"') > 0 && panel.indexOf('id="p-no"') > panel.indexOf('id="p-yes"'));
   assert.ok(panel.includes('>Yes — do it</button>'));
   assert.ok(panel.includes('>No — cancel</button>'));
-  assert.ok(panel.includes('Arya is blocked — waiting for your approval before it continues.'));
+  // rework #6 (M3): the red blocked sentence is gone - the pill and the ask say it once
+  assert.equal(panel.includes('Arya is blocked — waiting for your approval before it continues.'), false);
   assert.ok(panel.includes("What will change: "));
   assert.ok(panel.includes('id="targethl"'));
   assert.ok(panel.includes('function placeTarget(p)'));
   assert.ok(panel.includes('yes.disabled = stale && !captureFailed;'));
   assert.ok(panel.includes("p.snapError === 'capture_failed'"));
-  assert.ok(panel.includes('is stale ('));
-  assert.ok(panel.includes('Take a fresh picture to approve.'));
+  // rework #6 (M11): no ticking age, no target suffix; the stale sentence turns Yes off
+  assert.ok(panel.includes("' is stale — Yes is off. Take a fresh picture.'"));
+  assert.ok(panel.includes('>Take a fresh picture</button>'));
+  assert.equal(panel.includes(' · Target: '), false, 'target is named by the ring and the ask only');
   assert.ok(panel.includes('Snapshots are off — text-only approval. Yes — do it approves this one action only.'));
   assert.ok(panel.includes("r.error === 'stale_picture'"));
   assert.ok(panel.includes("answer: 'yes'"));
@@ -189,7 +192,6 @@ test('approval: the chat client shows our approval card for agent_browser_reques
   assert.ok(client.includes("if (/^Approved:/i.test(s)) return 'Approved — Yes, do it';"));
   assert.ok(client.includes("if (/^Declined:/i.test(s)) return 'Declined — nothing was approved';"));
   // rework #2b: the approval copy lives in the panel card (the outer duplicate header is gone)
-  assert.ok(panel.includes('Arya is blocked — waiting for your approval before it continues.'));
   assert.ok(panel.includes('What will change: '));
   assert.ok(panel.includes('Yes — do it') && panel.includes('No — cancel'));
 });
