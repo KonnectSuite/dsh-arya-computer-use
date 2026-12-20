@@ -218,12 +218,14 @@
     document.documentElement.classList.toggle('expanded', expanded);
     $('expand').setAttribute('aria-expanded', expanded ? 'true' : 'false');
     if (expanded) {
+      $('frame').style.top = '';
       fitExpanded();
       try { placeTarget(state && state.prompt); } catch (e) { /* not ready */ }
       try { (controlled ? $('viewport') : $('exit-expand')).focus(); } catch (e) { /* ok */ }
     } else {
       $('frame').style.width = '';
       if (embeddedHost) reportHeight();
+      try { placeTarget(state && state.prompt); } catch (e) { /* restore ring after exit */ }
       try { $('expand').focus(); } catch (e) { /* ok */ }
     }
   }

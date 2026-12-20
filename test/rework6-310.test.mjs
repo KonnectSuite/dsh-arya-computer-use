@@ -171,7 +171,7 @@ test('rework6 M15 host: the same iframe becomes a fixed full-window overlay, nev
   assert.ok(lf.includes("if (e.data.type === 'arya-live-expand') { setExp(Boolean(e.data.on)); return; }"), 'listens for the panel expand button');
   assert.ok(lf.includes("post({ type: 'arya-live-expanded', on: true });") && lf.includes("post({ type: 'arya-live-expanded', on: false });"));
   assert.ok(lf.includes("post({ type: 'arya-live-host', width: window.innerWidth, height: window.innerHeight });"), 're-fits and re-places the ring through the existing size message');
-  assert.ok(lf.includes("position: 'fixed', left: '0px', top: '0px', width: '100vw', height: '100vh'"), 'fixed full-window frame style');
+  assert.ok(lf.includes("position: 'fixed', left: '0px', top: '38px', width: '100vw', height: 'calc(100vh - 38px)'"), 'fixed full-window frame style');
   assert.ok(lf.includes('maxWidth: \'none\'') && lf.includes('zIndex: 2147483000'));
   assert.ok(lf.includes("'data-arya-live-slot': 'true', 'data-arya-expanded': expanded ? 'true' : undefined, role: expanded ? 'dialog' : undefined, 'aria-modal': expanded ? 'true' : undefined"), 'dialog semantics + test hook');
   assert.ok(lf.includes("frozenRef.current = boxRef.current || minHeight || 520;"), 'pre-expand height frozen for the placeholder');
@@ -206,4 +206,9 @@ test('rework6 fix: expanded picture top is not overridden by the embedded frame 
   // placeTarget() wrote inline top:0px while the expanded stylesheet uses top:50% + translate(-50%,-50%).
   assert.ok(panel.includes("if (img && img.style) img.style.top = expanded ? '' : (-frameShift) + 'px';"), 'setFrameShift clears the inline top in expanded mode');
   assert.ok(panel.includes('.expanded .viewport img { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);'), 'CSS centring stays');
+});
+test('rework6 fix: expanded mode clears any stale inline top on entry and stays below the app title bar', () => {
+  assert.ok(panel.includes("if (expanded) {\n      $('frame').style.top = '';\n      fitExpanded();") || panel.includes("if (expanded) {\r\n      $('frame').style.top = '';\r\n      fitExpanded();"), 'an inline top:0px from the embedded phase cannot shift the expanded picture');
+  assert.ok(panel.includes('try { placeTarget(state && state.prompt); } catch (e) { /* restore ring after exit */ }'), 'leaving full screen restores the embedded ring position');
+  assert.ok(client.includes("position: 'fixed', left: '0px', top: '38px', width: '100vw', height: 'calc(100vh - 38px)'"), 'full-screen card starts below the 38 px app title bar so nothing is hidden under the window buttons');
 });

@@ -3237,7 +3237,7 @@ window.__ModuleLoader__.load({
       }, [expanded, setExp]);
       const frozen = frozenRef.current || box || minHeight || 520;
       const frameStyle = expanded
-        ? { position: 'fixed', left: '0px', top: '0px', width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none', display: 'block', border: '0', borderRadius: '0', margin: '0', zIndex: 2147483000, background: 'var(--dsw-alias-bg-base, #ffffff)' }
+        ? { position: 'fixed', left: '0px', top: '38px', width: '100vw', height: 'calc(100vh - 38px)', maxWidth: 'none', maxHeight: 'none', display: 'block', border: '0', borderRadius: '0', margin: '0', zIndex: 2147483000, background: 'var(--dsw-alias-bg-base, #ffffff)' }
         : { width: '100%', maxWidth: '680px', display: 'block', height: frozen + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' };
       return h('div', { 'data-arya-live-slot': 'true', 'data-arya-expanded': expanded ? 'true' : undefined, role: expanded ? 'dialog' : undefined, 'aria-modal': expanded ? 'true' : undefined, 'aria-label': expanded ? 'Live browser — full screen' : undefined, style: expanded ? { height: frozen + 'px', maxWidth: '680px', overflow: 'visible' } : { maxWidth: '680px' } },
         h('style', null, LIVE_FIT_CSS + (expanded ? LIVE_EXPANDED_CSS : '')),
