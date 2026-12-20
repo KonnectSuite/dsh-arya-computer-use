@@ -57,6 +57,21 @@ export const PAGE_CHANGING_TOOLS = new Set([
 // Pointer-only / viewport-only tools: never a step snapshot.
 export const POINTER_ONLY_TOOLS = new Set(['scroll', 'mouse_move', 'mouse_down', 'mouse_up', 'mouse_wheel', 'hover', 'focus']);
 
+// Rework #8 (3.1.0 post-release): agent-browser 0.45.1 makes a tab that the active
+// tab opens during an activating command (click, key press, eval) the ACTIVE tab. A
+// click on a control that calls window.open() with no URL therefore leaves the whole
+// session - the live stream, snapshots and the agent's own screenshot tool - on an
+// empty white about:blank popup tab. The hub switches the session back once to the
+// tab the agent was working on, unless the agent asked for that tab itself.
+export const TAB_INTENT_TOOLS = new Set(['tab', 'tabs', 'tab_new', 'tab_close', 'tab_switch', 'window_new']);
+export const TAB_INTENT_GRACE_MS = 8000;
+export const BLANK_RECOVER_CLI_TIMEOUT_MS = 8000;
+
+export function isBlankTabUrl(url) {
+  const s = String(url ?? '').trim().toLowerCase();
+  return s === 'about:blank' || s.startsWith('about:blank#');
+}
+
 export const HELP_REASONS = ['login', 'mfa', 'captcha', 'permission', 'approval', 'choice', 'other'];
 
 // The tool definition the browser relay appends to its tools/list (once, on
@@ -268,7 +283,7 @@ export function createLiveHub(options = {}) {
 
   const state = {
     frame: null,                 // {seq, data, meta, at}
-    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null },
+    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null, lastRealTabId: null, blankRecover: null, lastBrowserTool: '', lastBrowserToolAt: 0 },
     lease: null,                 // {sessionId, token, since, lastSeen, expiresAt}
     prompt: null,                // {id, sessionId, kind, reason, title, detail, snapId, createdAt, expiresAt, resolve, controlled}
     approval: null,              // {sessionId, callId, toolName, at, snapId}
@@ -364,7 +379,10 @@ export function createLiveHub(options = {}) {
       const frame = state.frame;
       const id = randomBytes(12).toString('hex');
       let rec;
-      if (frame && now() - frame.at < FRAME_FRESH_MS) {
+      // Rework #8: a frame drawn while the stream sat on a blank popup tab is never
+      // saved as a snapshot; fall back to the CLI screenshot, which follows the tab
+      // the hub switched back to.
+      if (frame && frame.blankTab !== true && !isBlankTabUrl(state.stream.url) && now() - frame.at < FRAME_FRESH_MS) {
         const bytes = Buffer.from(frame.data, 'base64');
         const file = join(snapsDir, `${id}.jpg`);
         writeFileSync(file, bytes);
@@ -418,6 +436,59 @@ export function createLiveHub(options = {}) {
     };
   }
 
+  // One decoded message from agent-browser's stream socket (ws.onmessage and tests).
+  function handleStreamMessage(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const ws = state.stream.ws;
+    if (msg.type === 'frame' && typeof msg.data === 'string') {
+      const blankTab = isBlankTabUrl(state.stream.url);
+      state.frame = { seq: msg.seq, data: msg.data, meta: msg.metadata ?? {}, at: now(), blankTab };
+      try { ws?.send(JSON.stringify({ type: 'ack', seq: msg.seq })); } catch { /* closed */ }
+      const payload = frameEvent();
+      for (const viewer of state.viewers) sendEvent(viewer, 'frame', payload);
+      return;
+    }
+    if (msg.type === 'status') {
+      state.stream.screencasting = Boolean(msg.screencasting);
+      state.stream.viewport = Number.isFinite(msg.viewportWidth) ? { w: msg.viewportWidth, h: msg.viewportHeight } : null;
+      if (msg.engine) state.stream.engine = msg.engine;
+      broadcast('status', streamPublic());
+      return;
+    }
+    if (msg.type === 'url') { state.stream.url = String(msg.url ?? ''); broadcast('status', streamPublic()); return; }
+    if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
+      const active = msg.tabs.find((tab) => tab?.active) ?? msg.tabs[0];
+      if (active) { state.stream.title = String(active.title ?? ''); state.stream.url = String(active.url ?? state.stream.url ?? ''); }
+      recoverBlankActiveTab(active, msg.tabs);
+      broadcast('status', streamPublic());
+    }
+  }
+
+  // Rework #8: when a blank popup tab becomes the active tab while the agent was
+  // working on a real page, switch the session back to that page once. Never while
+  // the person holds control, never for a tab the agent asked for, never twice for
+  // the same popup tab.
+  function recoverBlankActiveTab(active, tabs) {
+    const st = state.stream;
+    const tabIdOf = (tab) => String(tab?.tabId ?? tab?.id ?? '');
+    if (!active || !isBlankTabUrl(active.url)) {
+      if (tabIdOf(active)) st.lastRealTabId = tabIdOf(active);
+      return;
+    }
+    const prevId = st.lastRealTabId;
+    if (!prevId) return;
+    const prev = tabs.find((tab) => tabIdOf(tab) === prevId);
+    if (!prev || prev.active || isBlankTabUrl(prev.url)) return;
+    if (leaseActive()) return;
+    const popupId = tabIdOf(active);
+    if (st.blankRecover && st.blankRecover.tabId === popupId) return;
+    const waitedSinceTool = now() - (st.lastBrowserToolAt ?? 0);
+    if (waitedSinceTool >= 0 && waitedSinceTool < TAB_INTENT_GRACE_MS && TAB_INTENT_TOOLS.has(st.lastBrowserTool)) return;
+    st.blankRecover = { tabId: popupId, to: prevId, at: now() };
+    audit({ type: 'stream.blank_tab_recover', from: popupId, to: prevId, tool: st.lastBrowserTool || null });
+    try { cli(['tab', prevId, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS); } catch { /* bounded: one try per popup tab */ }
+  }
+
   function connectWs(port) {
     const WS = globalThis.WebSocket;
     if (typeof WS !== 'function') { state.stream.lastError = 'no_websocket'; return; }
@@ -431,26 +502,7 @@ export function createLiveHub(options = {}) {
     };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
-      if (msg.type === 'frame' && typeof msg.data === 'string') {
-        state.frame = { seq: msg.seq, data: msg.data, meta: msg.metadata ?? {}, at: now() };
-        try { ws.send(JSON.stringify({ type: 'ack', seq: msg.seq })); } catch { /* closed */ }
-        const payload = frameEvent();
-        for (const viewer of state.viewers) sendEvent(viewer, 'frame', payload);
-        return;
-      }
-      if (msg.type === 'status') {
-        state.stream.screencasting = Boolean(msg.screencasting);
-        state.stream.viewport = Number.isFinite(msg.viewportWidth) ? { w: msg.viewportWidth, h: msg.viewportHeight } : null;
-        if (msg.engine) state.stream.engine = msg.engine;
-        broadcast('status', streamPublic());
-        return;
-      }
-      if (msg.type === 'url') { state.stream.url = String(msg.url ?? ''); broadcast('status', streamPublic()); return; }
-      if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
-        const active = msg.tabs.find((tab) => tab?.active) ?? msg.tabs[0];
-        if (active) { state.stream.title = String(active.title ?? ''); state.stream.url = String(active.url ?? state.stream.url ?? ''); }
-        broadcast('status', streamPublic());
-      }
+      handleStreamMessage(msg);
     };
     ws.onclose = () => {
       if (state.stream.ws === ws) state.stream.ws = null;
@@ -494,6 +546,12 @@ export function createLiveHub(options = {}) {
   function noteBrowserStep(exec) {
     const s = getSettings() || {};
     state.lastActivityAt = now();
+    // Rework #8: remember which browser tool is running, so a blank tab the agent
+    // asked for (tab new / tab switch / click with newTab) is never undone.
+    const shortTool = String(exec?.name ?? '').replace(/^mcp__arya_browser__agent_browser_/, '');
+    const toolArgs = parseArgs(exec?.arguments);
+    state.stream.lastBrowserTool = (toolArgs?.newTab === true || toolArgs?.new_tab === true) ? 'tab_new' : shortTool;
+    state.stream.lastBrowserToolAt = now();
     // Rework #4 (D-11): the live stream follows Live view and screenshots, never the
     // snapshot switch - snapshotsEnabled:false only removes the snapshot cards.
     if (s.liveViewEnabled !== false && s.pixelTools !== false) {
@@ -561,6 +619,7 @@ export function createLiveHub(options = {}) {
     if (state.stream.timer) { clearTimeout(state.stream.timer); state.stream.timer = null; }
     try { state.stream.ws?.close(); } catch { /* closed */ }
     state.stream.ws = null; state.stream.connected = false; state.stream.screencasting = false; state.stream.enabled = false; state.stream.port = null;
+    state.stream.lastRealTabId = null; state.stream.blankRecover = null; state.stream.lastBrowserTool = ''; state.stream.lastBrowserToolAt = 0;
     try { if (hadStream) cli(['stream', 'disable', '--json'], 4000); } catch { /* best effort */ }
   }
 
@@ -1066,7 +1125,7 @@ export function createLiveHub(options = {}) {
     close,
     audit,
     dirs: { liveDir, snapsDir },
-    _test: { setFrame(frame) { state.frame = frame; }, setLease(lease) { state.lease = lease; }, setWs(ws) { state.stream.ws = ws; state.stream.connected = Boolean(ws); state.stream.viewport = state.stream.viewport ?? { w: 1280, h: 720 }; } },
+    _test: { setFrame(frame) { state.frame = frame; }, setLease(lease) { state.lease = lease; }, setWs(ws) { state.stream.ws = ws; state.stream.connected = Boolean(ws); state.stream.viewport = state.stream.viewport ?? { w: 1280, h: 720 }; }, emitStream(msg) { handleStreamMessage(msg); } },
   };
 }
 
