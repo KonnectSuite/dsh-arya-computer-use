@@ -307,7 +307,7 @@ test('routes: state, control, input, prompt-answer and snapshot over loopback HT
   hub._test.setFrame({ seq: 3, data: pngish, meta: { deviceWidth: 100, deviceHeight: 80 }, at: Date.now() });
   await withServer(hub, async (port) => {
     const base = `http://127.0.0.1:${port}${LIVE_PREFIX}`;
-    const cap = (await (await fetch(base + '/capability')).json()).token;
+    const cap = hub.capabilityToken();
     assert.ok(cap && cap.length >= 32, 'the same-origin renderer reads the app-session capability token');
     let r = await fetch(base + '/state?session=s1&token=' + cap);
     let j = await r.json();
@@ -349,7 +349,7 @@ test('routes: state, control, input, prompt-answer and snapshot over loopback HT
 test('routes: the SSE stream sends hello + snapshot metadata without starting capture when live view is off', async () => {
   const { hub } = makeHub({ liveViewEnabled: false });
   await withServer(hub, async (port) => {
-    const cap = (await (await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/capability`)).json()).token;
+    const cap = hub.capabilityToken();
     const body = await new Promise((resolve, reject) => {
       const req = http.get(`http://127.0.0.1:${port}${LIVE_PREFIX}/stream?session=s1&token=${cap}`, (res) => {
         assert.equal(res.statusCode, 200);
@@ -516,7 +516,7 @@ test('rework: GET /snap-of returns the picture for a call id and null for an unk
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   try {
-    const cap = (await (await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/capability`)).json()).token;
+    const cap = hub.capabilityToken();
     const a = await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/snap-of?callId=call_q2&token=${cap}`).then((r) => r.json());
     assert.equal(a.ok, true);
     assert.equal(a.snapshot.callId, 'call_q2');

@@ -457,7 +457,7 @@ function startServer(handler) {
 function call(port, method, path, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
-    const req = httpRequest({ host: '127.0.0.1', port, method, path, headers: { ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}), ...headers } }, (res) => {
+    const req = httpRequest({ host: '127.0.0.1', port, method, path, headers: { 'x-aryavault-token': 'test-vault-token', ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}), ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
@@ -476,7 +476,7 @@ function call(port, method, path, { headers = {}, body } = {}) {
 test('vault route: GET lists, POST add/update/delete round-trips, and no response ever carries the password', { skip: !WIN }, async () => {
   const dir = tempDir();
   const file = join(dir, 'vault.json');
-  const { server, port } = await startServer(createVaultHandler({ file }));
+  const { server, port } = await startServer(createVaultHandler({ file, capabilityToken: 'test-vault-token' }));
   try {
     let r = await call(port, 'GET', VAULT_PATH);
     assert.equal(r.status, 200);
@@ -556,7 +556,7 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
 test('vault route: validation errors are fixed sentences that never quote the submitted password', { skip: !WIN }, async () => {
   const dir = tempDir();
   const file = join(dir, 'vault.json');
-  const { server, port } = await startServer(createVaultHandler({ file }));
+  const { server, port } = await startServer(createVaultHandler({ file, capabilityToken: 'test-vault-token' }));
   try {
     let r = await call(port, 'POST', VAULT_PATH, { body: { action: 'add', site: 'example.com', username: '', password: DUMMY } });
     assert.equal(r.status, 400);
@@ -586,7 +586,7 @@ test('vault route: validation errors are fixed sentences that never quote the su
 test('vault route: a non-loopback peer is refused before anything else', { skip: !WIN }, async () => {
   const dir = tempDir();
   const file = join(dir, 'vault.json');
-  const { server, port } = await startServer(createVaultHandler({ file, isLoopback: () => false }));
+  const { server, port } = await startServer(createVaultHandler({ file, isLoopback: () => false, capabilityToken: 'test-vault-token' }));
   try {
     const r = await call(port, 'GET', VAULT_PATH);
     assert.equal(r.status, 403);
@@ -603,7 +603,7 @@ test('settings page and host entry wire the Password vault tab to the vault rout
   const index = readFileSync(join(root, 'index.js'), 'utf8');
   // host entry: imports the handler and registers the route next to the status route
   assert.match(index, /import \{ createVaultHandler, VAULT_PATH \} from '\.\/mcp\/vault-http\.mjs';/);
-  assert.match(index, /const vaultHandler = createVaultHandler\(\{ getSettings: \(\) => desired \}\);/);
+  assert.match(index, /const vaultHandler = createVaultHandler\(\{ getSettings: \(\) => desired, capabilityToken: secureLogin\.capabilityToken\(\) \}\);/);
   assert.match(index, /path: VAULT_PATH, handler: vaultHandler/);
   // client: route constant, tab, component, password input and the three verbs
   assert.ok(client.includes("const VAULT_PATH = '/plugins/arya/vault';"));
@@ -776,7 +776,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
     assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
   }
-  assert.equal(pkg.version, '3.2.0');
+  assert.equal(pkg.version, '3.2.1');
   assert.equal(pkg.bin, undefined);
   assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
   assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
@@ -836,7 +836,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   assert.ok(skill.includes('no per-call'));
   assert.ok(readme.includes('agent-desktop mcp') && readme.includes('agent-browser mcp'));
   assert.ok(readme.includes('75 desktop tools'));
-  assert.ok(readme.includes('version-3.2.0'));
+  assert.ok(readme.includes('version-3.2.1'));
   assert.ok(!readme.includes('agent-browser 0.45.0'));
 });
 

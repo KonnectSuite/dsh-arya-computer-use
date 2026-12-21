@@ -556,7 +556,22 @@ export async function apply(ctx, config) {
   // 3.2: secure password entry. The modal card runs on its own loopback route;
   // the password the person types goes straight from that card to the vault
   // store and is never part of a tool argument, a tool result or a log line.
-  const secureLogin = createSecureLogin({ controlDir: root, file: vaultFilePath(), getSettings: () => desired, version: PLUGIN_VERSION, log: (message) => ctx.logger.warn('dsh-arya-computer-use secure: %s', message) });
+  const secureLogin = createSecureLogin({ controlDir: root, file: vaultFilePath(), getSettings: () => desired, version: PLUGIN_VERSION,
+    // M-48 (best effort): the browser lane's current URL for the card's mismatch warning.
+    readLaneUrl: async () => {
+      try {
+        const r = await hubCli(['get', 'url', '--json'], 5000);
+        if (!r || r.ok === false) return null;
+        const j = r.json;
+        const data = j && typeof j === 'object' && j.data !== undefined ? j.data : j;
+        if (typeof data === 'string') return data.trim() || null;
+        if (data && typeof data === 'object') {
+          for (const key of ['url', 'value', 'href']) if (typeof data[key] === 'string' && data[key]) return data[key];
+        }
+        return null;
+      } catch { return null; }
+    },
+    log: (message) => ctx.logger.warn('dsh-arya-computer-use secure: %s', message) });
   ctx.effect(() => () => { try { secureLogin.close(); } catch { /* closed */ } });
 
   // One gate for the person's takeover and for the blocking request-user-help
@@ -716,7 +731,8 @@ export async function apply(ctx, config) {
   // 2.4.0: both routes read the live settings; the browser-data route also asks
   // the vault which lanes exist (each saved sign-in's browserSession) so Clear
   // browser data covers every lane, and orphaned login-v-… state too.
-  const vaultHandler = createVaultHandler({ getSettings: () => desired });
+  // 3.2.1 (G-01): the vault route shares the secure-login host's app-session capability token.
+  const vaultHandler = createVaultHandler({ getSettings: () => desired, capabilityToken: secureLogin.capabilityToken() });
   const browserLaneNames = () => {
     try { return listEntries(vaultFilePath(), desired).map((entry) => entry.browserSession).filter((name) => typeof name === 'string' && name); } catch { return []; }
   };

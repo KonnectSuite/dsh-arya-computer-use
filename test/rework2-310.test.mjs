@@ -101,7 +101,10 @@ test('rework2 routes: the capability token opens the routes (query or header) an
   const snap = hub.captureSnapshot('manual', { sessionId: 's1' });
   await withServer(hub, async (port) => {
     const base = `http://127.0.0.1:${port}${LIVE_PREFIX}`;
-    const capRes = await fetch(base + '/capability');
+    // 3.2.1 (G-02): a bare fetch (no renderer bootstrap shape) gets no token.
+    const bare = await fetch(base + '/capability');
+    assert.equal(bare.status, 403);
+    const capRes = await fetch(base + '/capability', { headers: { 'x-arya-client': 'aryacode', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' } });
     assert.equal(capRes.status, 200);
     const { token } = await capRes.json();
     assert.equal(token, hub.capabilityToken());
@@ -317,7 +320,7 @@ test('rework2 docs: the security guard, the text-only native cards and 3.1.0 are
   assert.ok(changelog.includes('(over 90 s)'), 'the stale 15 s claim is fixed');
   assert.ok(readme.includes('3.1.0 adds watch, take control, approve with a picture'));
   assert.ok(readmeZh.includes('3.1.0 新增实时观看'));
-  assert.ok(readmeZh.includes('version-3.2.0-informational'), 'README.zh badge says 3.1.2');
+  assert.ok(readmeZh.includes('version-3.2.1-informational'), 'README.zh badge says 3.2.1');
 });
 
 test('rework2 copy: the needs-you card and the in-control state say what the UX review asked', () => {

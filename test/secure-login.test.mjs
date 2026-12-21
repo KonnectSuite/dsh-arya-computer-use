@@ -120,6 +120,19 @@ async function waitPending(broker, ms = 1500) {
   return broker.state.pending;
 }
 
+// 3.2.1: the capability token is issued only to the renderer bootstrap shape and
+// travels in custom headers; no token ever goes in a URL.
+const BOOT = { 'x-arya-client': 'aryacode', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' };
+async function capTokenOf(port) {
+  const cap = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: BOOT });
+  assert.equal(cap.status, 200);
+  return cap.json.token;
+}
+const auth = (token, rec) => ({
+  'x-aryasecure-token': token,
+  ...(rec ? { 'x-arya-secure-id': rec.id, 'x-arya-secure-card': rec.cardToken } : {}),
+});
+
 /* --------------------------------------------------------------- pure helpers */
 
 test('secure login: site overlap is normalized (scheme ignored, wildcard covers subdomains, port/path pins respected)', () => {
@@ -201,19 +214,17 @@ test('secure login: new login flow — card metadata, submit saves through vault
     assert.equal(rec.sessionId, 'sess-1');
     assert.equal(rec.callId, 'call-1');
 
-    const cap = await httpCall(port, 'GET', SECURE_PREFIX + '/capability');
-    assert.equal(cap.status, 200);
-    const token = cap.json.token;
+    const token = await capTokenOf(port);
     assert.equal(typeof token, 'string');
     assert.ok(token.length >= 32);
 
-    const state = await httpCall(port, 'GET', SECURE_PREFIX + '/state?token=' + token);
+    const state = await httpCall(port, 'GET', SECURE_PREFIX + '/state', { headers: auth(token) });
     assert.equal(state.status, 200);
     assert.equal(state.json.pending.id, rec.id);
     assert.equal(state.json.pending.site, 'https://portal.example.com/login');
     assert.ok(!JSON.stringify(state.json).includes(CANARY));
 
-    const data = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data?id=' + rec.id + '&cardToken=' + rec.cardToken + '&token=' + token);
+    const data = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data', { headers: auth(token, rec) });
     assert.equal(data.status, 200);
     assert.equal(data.json.site, 'https://portal.example.com/login');
     assert.equal(data.json.label, 'Supplier portal');
@@ -224,14 +235,17 @@ test('secure login: new login flow — card metadata, submit saves through vault
     assert.deepEqual(data.json.matches, []);
     assert.equal(data.json.suggestedMode, 'create');
 
-    const html = await httpCall(port, 'GET', SECURE_PREFIX + '/card?id=' + rec.id + '&cardToken=' + rec.cardToken + '&token=' + token);
+    const html = await httpCall(port, 'GET', SECURE_PREFIX + '/card');
     assert.equal(html.status, 200);
     assert.ok(html.text.includes('id="password-input"'));
     assert.ok(html.text.includes('type="password"'));
     assert.ok(html.text.includes('autocomplete="new-password"'));
     assert.ok(!/data-arya-secure-show|toggle-password|show password/i.test(html.text), 'the card has no reveal toggle');
+    assert.ok(!html.text.includes(rec.cardToken) && !html.text.includes(token), 'the card HTML carries no token');
+    assert.ok(html.text.includes("'arya-secure-init'"), 'the card is initialized by postMessage, never from its URL');
 
-    const submitted = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, {
+    const submitted = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', {
+      headers: auth(token),
       body: { id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'portal.example.com', username: 'new.user@example.com', label: 'Supplier portal', password: CANARY, target: { mode: 'create' } },
     });
     assert.equal(submitted.status, 200);
@@ -261,7 +275,8 @@ test('secure login: new login flow — card metadata, submit saves through vault
     assert.ok(!JSON.stringify(broker.state).includes(CANARY));
 
     // replaying the same submission (late or double-click) changes nothing
-    const replay = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, {
+    const replay = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', {
+      headers: auth(token),
       body: { id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'portal.example.com', username: 'new.user@example.com', password: 'Other!Value3', target: { mode: 'create' } },
     });
     assert.equal(replay.status, 404);
@@ -287,7 +302,7 @@ test('secure login: a matching login updates in place by default and keeps all o
     const cap = broker.capabilityToken();
     const data = await (async () => {
       const { server, port } = await startServer(broker.handler);
-      try { return await httpCall(port, 'GET', SECURE_PREFIX + '/card-data?id=' + rec.id + '&cardToken=' + rec.cardToken + '&token=' + cap); }
+      try { return await httpCall(port, 'GET', SECURE_PREFIX + '/card-data', { headers: auth(cap, rec) }); }
       finally { server.close(); }
     })();
     assert.equal(data.json.matches.length, 1);
@@ -311,9 +326,11 @@ test('secure login: a matching login updates in place by default and keeps all o
     assert.equal(payload.entry.label, 'Knowledge base');
     assert.ok(!JSON.stringify(payload).includes(CANARY2));
 
-    // updateEntry got ONLY site/username/label/password; metadata stayed
+    // updateEntry got only what changed: the password, the edited label and the
+    // site string the person confirmed. The username matched canonically and was
+    // not rewritten; guidance, lane and timestamps' metadata stayed untouched.
     const upd = vault.calls.find((c) => c.op === 'update');
-    assert.deepEqual(upd.keys, ['label', 'password', 'site', 'username']);
+    assert.deepEqual(upd.keys, ['label', 'password', 'site']);
     assert.equal(upd.patch.whenToUse, undefined);
     assert.equal(upd.patch.instructions, undefined);
     assert.equal(upd.patch.rememberMe, undefined);
@@ -352,37 +369,51 @@ test('secure login: multiple matches require an explicit choice; entryId pins on
     assert.equal(broker.state.pending, rec);
     assert.ok(vault.entries.every((e) => e.password !== CANARY));
 
-    // Edited site/username + explicit update of the pinned entry: edits are saved onto that entry.
+    // 3.2.1 (M-22): an edited username no longer matches the pinned entry, so the
+    // host re-resolves at save time and CREATES a new login; the pinned entry is
+    // never overwritten.
     out = await broker._test.resolveRequest({
       id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'https://app.example.com', username: 'edited@example.com',
       label: 'Dashboard', password: CANARY, target: { mode: 'update', entryId: 'v-222222222222' },
     });
     assert.equal(out.status, 200);
-    assert.equal(out.body.status, 'updated');
-    assert.equal(out.body.entry.id, 'v-222222222222');
+    assert.equal(out.body.status, 'saved');
+    assert.notEqual(out.body.entry.id, 'v-222222222222');
     const done = parseResult(await pendingCall);
-    assert.equal(done.status, 'updated');
-    const two = vault.entries.find((e) => e.id === 'v-222222222222');
-    assert.equal(two.site, 'https://app.example.com');
-    assert.equal(two.username, 'edited@example.com');
-    assert.equal(two.label, 'Dashboard');
-    assert.equal(two.whenToUse, 'home');
-    assert.equal(two.instructions, 'home steps');
-    assert.equal(two.browserSession, 'login-b');
+    assert.equal(done.status, 'saved');
+    const created = vault.entries.find((e) => e.id === out.body.entry.id);
+    assert.equal(created.site, 'https://app.example.com');
+    assert.equal(created.username, 'edited@example.com');
+    assert.equal(created.label, 'Dashboard');
+    assert.equal(vault.entries.find((e) => e.id === 'v-222222222222').username, 'ada@example.com');
+    assert.equal(vault.entries.find((e) => e.id === 'v-222222222222').password, 'p2');
     assert.equal(vault.entries.find((e) => e.id === 'v-111111111111').password, 'p1');
 
-    // entryId pins the card to that entry even with a username that matches both/one.
+    // entryId pins the card preselect to that entry among several matches.
     pendingCall = broker.handleToolCall(callExec({ site: 'https://app.example.com', username: 'ada@example.com', entryId: 'v-111111111111', reason: 'update the work login' }));
     rec = await waitPending(broker);
     data = broker._test.cardData(rec);
+    assert.equal(data.matches.length, 2);
     assert.equal(data.selectedEntryId, 'v-111111111111');
     assert.equal(data.suggestedMode, 'update');
-    // explicit create-new is allowed when the person chooses it
-    out = await broker._test.resolveRequest({ id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'https://app.example.com', username: 'ada@example.com', label: 'Work second', password: CANARY2, target: { mode: 'create' } });
+    // Several exact matches: a save without a chosen match is refused; a model
+    // entryId pin counts only when it is one of the host-resolved matches.
+    out = await broker._test.resolveRequest({ id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'https://app.example.com', username: 'ada@example.com', label: 'Work second', password: CANARY2 });
+    assert.equal(out.status, 409);
+    assert.equal(out.body.error, 'choose_target');
+    assert.equal(vault.entries.length, 3);
+    // Choosing the pinned entry updates it in place and keeps its metadata.
+    out = await broker._test.resolveRequest({ id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'https://app.example.com', username: 'ada@example.com', password: CANARY2, target: { mode: 'update', entryId: 'v-111111111111' } });
     assert.equal(out.status, 200);
-    assert.equal(out.body.status, 'saved');
-    assert.notEqual(out.body.entry.id, 'v-111111111111');
+    assert.equal(out.body.status, 'updated');
+    assert.equal(out.body.entry.id, 'v-111111111111');
     await pendingCall;
+    const one = vault.entries.find((e) => e.id === 'v-111111111111');
+    assert.equal(one.password, CANARY2);
+    assert.equal(one.whenToUse, 'work');
+    assert.equal(one.rememberMe, true);
+    assert.equal(one.browserSession, 'login-a');
+    assert.equal(vault.entries.find((e) => e.id === 'v-222222222222').password, 'p2');
     assert.equal(vault.entries.length, 3);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -431,10 +462,11 @@ test('secure login: cancel and timeout change nothing; an expired prompt cannot 
     try {
       const token = broker.capabilityToken();
       rec = broker._test._testSetPending({ id: 's' + 'a'.repeat(32), cardToken: 'b'.repeat(48), site: 'example.com', username: 'ada', label: '', reason: 'test', expiresAt: Date.now() - 10 });
-      const state = await httpCall(port, 'GET', SECURE_PREFIX + '/state?token=' + token);
+      const state = await httpCall(port, 'GET', SECURE_PREFIX + '/state', { headers: auth(token) });
       assert.equal(state.json.pending, null);
       assert.equal(state.json.last.status, 'timeout');
-      const submit = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, {
+      const submit = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', {
+        headers: auth(token),
         body: { id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'example.com', username: 'ada', password: CANARY, target: { mode: 'create' } },
       });
       assert.equal(submit.status, 404);
@@ -477,53 +509,74 @@ test('secure login: concurrent requests are deterministic — second is busy, co
 
 /* ------------------------------------------------------------- HTTP guardrails */
 
-test('secure login routes: loopback + loopback Host + same Origin + capability token on every route', async () => {
+test('secure login routes: loopback + loopback Host + same Origin + renderer bootstrap + header-only token on every route', async () => {
   const { broker, dir } = makeBroker();
   const { server, port } = await startServer(broker.handler);
   try {
-    const token = broker.capabilityToken();
+    // Capability bootstrap (G-02): a top-level navigation / plain fetch / foreign
+    // page gets no token, even on loopback with a loopback Host.
+    let r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability');
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, 'renderer_only');
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'x-arya-client': 'aryacode' } });
+    assert.equal(r.status, 403, 'a top-level navigation never gets the token');
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { 'x-arya-client': 'aryacode' } });
+    assert.equal(r.status, 403, 'the Sec-Fetch headers are required too');
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { ...BOOT, 'sec-fetch-mode': 'navigate' } });
+    assert.equal(r.status, 403);
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { ...BOOT, 'sec-fetch-site': 'cross-site' } });
+    assert.equal(r.status, 403);
     // foreign Host (DNS rebinding) is refused, even on the bootstrap route
-    let r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { Host: 'evil.test' } });
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { ...BOOT, Host: 'evil.test' } });
     assert.equal(r.status, 403);
     assert.equal(r.json.error, 'host_not_loopback');
     // foreign Origin is refused
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { Origin: 'https://evil.test' } });
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/capability', { headers: { ...BOOT, Origin: 'https://evil.test' } });
     assert.equal(r.status, 403);
     assert.equal(r.json.error, 'origin_mismatch');
-    // no token / wrong token
+    // the renderer fetch() shape gets the token
+    const token = await capTokenOf(port);
+    assert.ok(token.length >= 32);
+    // no token / wrong token / a token in the query string
     r = await httpCall(port, 'GET', SECURE_PREFIX + '/state');
     assert.equal(r.status, 401);
     assert.equal(r.json.error, 'token_required');
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/state?token=deadbeef');
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/state?token=' + token);
+    assert.equal(r.status, 401, 'a query-string token is never accepted');
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/state', { headers: { 'x-aryasecure-token': 'wrong-token' } });
     assert.equal(r.status, 401);
     // token in the dedicated header works
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/state', { headers: { 'x-aryasecure-token': token } });
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/state', { headers: auth(token) });
     assert.equal(r.status, 200);
     // wrong method / content type / invalid JSON
-    r = await httpCall(port, 'PUT', SECURE_PREFIX + '/resolve?token=' + token, { body: {} });
+    r = await httpCall(port, 'PUT', SECURE_PREFIX + '/resolve', { headers: auth(token), body: {} });
     assert.equal(r.status, 404);
-    r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, { headers: { 'Content-Type': 'text/plain' }, body: '{}' });
+    r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', { headers: { ...auth(token), 'Content-Type': 'text/plain' }, body: '{}' });
     assert.equal(r.status, 415);
-    r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, { body: '{not json' });
+    r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', { headers: auth(token), body: '{not json' });
     assert.equal(r.status, 400);
     // oversized body refused
-    r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, { body: JSON.stringify({ pad: 'x'.repeat(20000) }) }).catch((e) => ({ status: 0, e }));
+    r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', { headers: auth(token), body: JSON.stringify({ pad: 'x'.repeat(20000) }) }).catch((e) => ({ status: 0, e }));
     assert.ok(r.status === 413 || r.status === 0);
-    // wrong id or card token cannot read another request's card data
+    // wrong id or card token cannot read another request's card data (headers, never query)
     const rec = broker._test._testSetPending({});
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data?id=' + rec.id + '&cardToken=' + '0'.repeat(48) + '&token=' + token);
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data', { headers: auth(token, { id: rec.id, cardToken: '0'.repeat(48) }) });
     assert.equal(r.status, 404);
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data?id=' + 's' + '0'.repeat(32) + '&cardToken=' + rec.cardToken + '&token=' + token);
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data', { headers: auth(token, { id: 's' + '0'.repeat(32), cardToken: rec.cardToken }) });
     assert.equal(r.status, 404);
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data?id=' + rec.id + '&cardToken=' + rec.cardToken, { headers: auth(token) });
+    assert.equal(r.status, 404, 'credentials in the query string are ignored');
     // matches lookup validates site and returns metadata only
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/matches?id=' + rec.id + '&cardToken=' + rec.cardToken + '&site=' + encodeURIComponent('not a site') + '&token=' + token);
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/matches?site=' + encodeURIComponent('not a site'), { headers: auth(token, rec) });
     assert.equal(r.status, 200);
     assert.equal(r.json.valid, false);
-    // card page needs the token
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card?id=' + rec.id);
-    assert.equal(r.status, 401);
+    // the card page is static HTML and carries no credential or request data
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/card');
+    assert.equal(r.status, 200);
+    assert.ok(r.text.includes('id="password-input"'));
+    assert.ok(!r.text.includes(rec.id) && !r.text.includes(rec.cardToken), 'the card page carries no request credential');
     // unknown subpath
-    r = await httpCall(port, 'GET', SECURE_PREFIX + '/nope?token=' + token);
+    r = await httpCall(port, 'GET', SECURE_PREFIX + '/nope', { headers: auth(token) });
     assert.equal(r.status, 404);
   } finally { server.close(); rmSync(dir, { recursive: true, force: true }); }
 });
@@ -550,16 +603,17 @@ test('secure login: no plaintext secret in results, state, card data, audit, log
     const pendingCall = broker.handleToolCall(callExec({ site: 'secret.example.com', username: 'ada', reason: 'test' }));
     const rec = await waitPending(broker);
     const token = broker.capabilityToken();
-    const r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve?token=' + token, {
+    const r = await httpCall(port, 'POST', SECURE_PREFIX + '/resolve', {
+      headers: auth(token),
       body: { id: rec.id, cardToken: rec.cardToken, action: 'submit', site: 'secret.example.com', username: 'ada', password: CANARY, target: { mode: 'create' } },
     });
     assert.equal(r.status, 500);
     assert.equal(r.json.error, 'vault_error');
     assert.ok(!r.text.includes(CANARY), 'failed save does not leak the password');
     assert.equal(broker.state.pending.id, rec.id, 'prompt stays open so the person can retry or cancel');
-    const state = await httpCall(port, 'GET', SECURE_PREFIX + '/state?token=' + token);
+    const state = await httpCall(port, 'GET', SECURE_PREFIX + '/state', { headers: auth(token) });
     assert.ok(!state.text.includes(CANARY));
-    const data = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data?id=' + rec.id + '&cardToken=' + rec.cardToken + '&token=' + token);
+    const data = await httpCall(port, 'GET', SECURE_PREFIX + '/card-data', { headers: auth(token, rec) });
     assert.ok(!data.text.includes(CANARY));
     const audit = readFileSync(broker.auditFile, 'utf8');
     assert.ok(!audit.includes(CANARY));
@@ -665,6 +719,14 @@ test('3.2.0 wiring: host intercepts the tool, registers the route, modal watcher
   assert.ok(client.includes("key: 'mcp__arya_browser__vault_request_login'"));
   assert.ok(client.includes('function SecureLoginRow('));
   assert.ok(!client.includes('/plugins/arya/secure/resolve?token=') || client.indexOf('/resolve?token=') > 0);
+  assert.ok(client.includes("iframe.src = SECURE + '/card'"), 'the card iframe URL carries no credential');
+  assert.ok(!client.includes("&cardToken='"), 'no card token is ever put in a URL');
+  assert.ok(client.includes('x-aryasecure-token'), 'secure routes use the custom header');
+  assert.ok(client.includes('x-aryavault-token'), 'the vault route uses the custom header');
+  assert.ok(card.includes("'arya-secure-init'"), 'the card initializes from a postMessage, never from the URL');
+  assert.ok(!card.includes('location.search'), 'the card reads no credential from the URL');
+  assert.ok(card.includes('standing permission'), 'the card states the standing authorization in plain words');
+  assert.ok(card.includes("addEventListener(name, function (e) { e.preventDefault(); })"), 'copy/cut/drag out of the password field is blocked');
 
   assert.ok(card.includes('<meta charset="utf-8">'));
   assert.ok(card.includes('Content-Security-Policy'));

@@ -349,6 +349,17 @@ function containsPassword(text, password) {
   return trimmed.length >= 4 && trimmed !== password && text.includes(trimmed);
 }
 
+// 3.2.1 (G-05): the entry's current password, decrypted ONLY for a containment
+// check (propose/approve of agent notes). null when it cannot be decrypted: a
+// check that cannot run must never block learning or rejecting a proposal.
+function secretForContainmentCheck(entry) {
+  try {
+    if (!entry || !entry.secret) return null;
+    const value = unprotectSecret(entry.secret);
+    return typeof value === 'string' && value.length > 0 ? value : null;
+  } catch { return null; }
+}
+
 export function optionalLine(value, name, max) {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') throw new Error(`${name} must be text`);
@@ -698,6 +709,12 @@ export function proposeGuideUpdate(id, patch = {}, options = {}, file = vaultFil
   if (hasInstr && nextInstr !== current.instructions) changed.push('instructions');
   if (hasRemember && nextRemember !== current.rememberMe) changed.push('rememberMe');
   if (changed.length === 0) return { ok: false, error: 'no_change', message: 'The entry already says that; nothing was proposed.' };
+  // 3.2.1 (G-05): never let a proposal carry the saved password into plaintext
+  // notes. The secret is decrypted only for this check and never returned.
+  const currentPassword = secretForContainmentCheck(entry);
+  if (currentPassword !== null && (containsPassword(nextWhen, currentPassword) || containsPassword(nextInstr, currentPassword))) {
+    return { ok: false, error: 'password_in_text', message: "The proposed notes contain this entry's saved password, so nothing was proposed. Write the notes without the password." };
+  }
   const proposal = addPendingProposal(entry.id, current, { whenToUse: nextWhen, instructions: nextInstr, rememberMe: nextRemember }, changed, proposalsFilePath(file));
   return {
     ok: true, status: 'pending_approval', proposalId: proposal.id,
@@ -732,8 +749,21 @@ export function approveGuideProposal(proposalId, file = vaultFilePath(), now = D
       proposal.decidedAt = new Date(at).toISOString();
       return { ok: false, error: 'not_found', status: 404, message: 'This sign-in no longer exists; the proposed update was discarded.' };
     }
-    entry.whenToUse = cleanWhenToUse(proposal.proposed?.whenToUse ?? '');
-    entry.instructions = cleanInstructions(proposal.proposed?.instructions ?? '');
+    // 3.2.1 (G-05): refuse a stored proposal whose text contains the CURRENT
+    // password (it may have changed since the proposal was written). Decrypt
+    // only for the check; an undecryptable secret never blocks a rejection and
+    // cannot be checked here.
+    const approvedWhen = cleanWhenToUse(proposal.proposed?.whenToUse ?? '');
+    const approvedInstr = cleanInstructions(proposal.proposed?.instructions ?? '');
+    const approvedPassword = secretForContainmentCheck(entry);
+    if (approvedPassword !== null && (containsPassword(approvedWhen, approvedPassword) || containsPassword(approvedInstr, approvedPassword))) {
+      proposal.status = 'refused';
+      proposal.decidedAt = new Date(at).toISOString();
+      proposal.decidedBy = 'system';
+      return { ok: false, error: 'password_in_text', status: 400, message: "The proposed notes contain this sign-in's saved password, so the update was refused. Nothing was changed." };
+    }
+    entry.whenToUse = approvedWhen;
+    entry.instructions = approvedInstr;
     const approvedRemember = cleanRememberMe(proposal.proposed?.rememberMe);
     if (approvedRemember === null) delete entry.rememberMe; else entry.rememberMe = approvedRemember;
     delete entry.notes;

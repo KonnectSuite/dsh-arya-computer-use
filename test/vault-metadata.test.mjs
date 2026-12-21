@@ -45,7 +45,7 @@ async function startServer(handler) {
   return { server, port: server.address().port };
 }
 async function call(port, method, path, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = { 'x-aryavault-token': 'test-vault-token', ...(options.headers || {}) };
   let body;
   if (typeof options.body === 'string') body = options.body;
   else if (options.body !== undefined) { body = JSON.stringify(options.body); headers['Content-Type'] = 'application/json'; }
@@ -365,7 +365,7 @@ test('2.2.0 canary: the password appears in no vault tool result, no route respo
   const CANARY = 'Canary-Pw!7f3a9';
   const dir = tempDir();
   const file = join(dir, 'vault.json');
-  const { server, port } = await startServer(createVaultHandler({ file }));
+  const { server, port } = await startServer(createVaultHandler({ file, capabilityToken: 'test-vault-token' }));
   try {
     const added = addEntry({ label: 'Canary site', site: 'canary.example.com', username: 'ada.test@example.com', password: CANARY, whenToUse: 'Canary portal for testing', instructions: 'Type the code from the authenticator app.' }, file);
     const outputs = [];

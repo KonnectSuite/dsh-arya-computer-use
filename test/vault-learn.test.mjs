@@ -36,7 +36,7 @@ async function startServer(handler) {
   return { server, port: server.address().port };
 }
 async function call(port, method, path, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = { 'x-aryavault-token': 'test-vault-token', ...(options.headers || {}) };
   let body;
   if (typeof options.body === 'string') body = options.body;
   else if (options.body !== undefined) { body = JSON.stringify(options.body); headers['Content-Type'] = 'application/json'; }
@@ -220,7 +220,7 @@ test('2.3.0 vault route: approve-guide / reject-guide decide what vault_learn pr
     const file = vaultFile(dir, [{ ...ROCK }]);
     await callVaultTool('vault_learn', { id: ROCK.id, whenToUse: 'Approved through the page' }, { file });
     const pending = pendingProposalFor(ROCK.id, proposalsFilePath(file));
-    const { server, port } = await startServer(createVaultHandler({ file, isLoopback: () => true }));
+    const { server, port } = await startServer(createVaultHandler({ file, isLoopback: () => true, capabilityToken: 'test-vault-token' }));
     try {
       let r = await call(port, 'GET', VAULT_PATH);
       assert.equal(r.status, 200);

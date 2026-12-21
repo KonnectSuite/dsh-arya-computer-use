@@ -40,7 +40,7 @@ async function startServer(handler) {
   return { server, port: server.address().port };
 }
 async function call(port, method, path, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = { 'x-aryavault-token': 'test-vault-token', ...(options.headers || {}) };
   let body;
   if (typeof options.body === 'string') body = options.body;
   else if (options.body !== undefined) { body = JSON.stringify(options.body); headers['Content-Type'] = 'application/json'; }
@@ -324,7 +324,7 @@ test('2.3.0 canary: the password and the ciphertext appear in no export or impor
   const CIPHER = 'Q2lwaGVyLUNhbmFyeS0xMjM0NTY3ODkw';
   const dir = tempDir();
   const file = vaultFile(dir, [{ ...ROCK, secret: fakeSecret(CIPHER) }]);
-  const { server, port } = await startServer(createVaultHandler({ file }));
+  const { server, port } = await startServer(createVaultHandler({ file, capabilityToken: 'test-vault-token' }));
   try {
     const outputs = [];
     outputs.push(await call(port, 'GET', VAULT_PATH));
@@ -383,7 +383,7 @@ test('2.3.0 no decrypt on any new path: an entry whose secret is broken still ex
 test('2.3.0 vault route: export/import/approve/reject keep the loopback + same-origin + JSON guards; GET carries hasPassword, guideProposal and pendingGuides', async () => {
   const dir = tempDir();
   const file = vaultFile(dir, [{ ...ROCK }]);
-  const { server, port } = await startServer(createVaultHandler({ file }));
+  const { server, port } = await startServer(createVaultHandler({ file, capabilityToken: 'test-vault-token' }));
   try {
     let r = await call(port, 'GET', VAULT_PATH);
     assert.equal(r.status, 200);

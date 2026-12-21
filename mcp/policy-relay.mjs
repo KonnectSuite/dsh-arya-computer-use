@@ -500,6 +500,48 @@ export function annotateHeaded(result) {
 //   onFacts  optional (facts) => void after a tools/list response
 //   write    where host-bound lines go (default process.stdout)
 export const MAX_PENDING_CALLS = 1024;
+
+// 3.2.1 (G-03/M-35): a just-filled vault password is held here for the lifetime
+// of the lane relay while it sits in the page (vault_fill with submit:false).
+// Every child->host line is passed through scrub(): the exact live secret (and
+// its JSON / HTML / URL encodings, as a page read-back would echo it) becomes
+// [redacted], so agent_browser_eval / get_html / snapshot / read cannot put the
+// password into the transcript. Only the exact secret is touched; ordinary
+// page and browser text passes through unchanged.
+export const MIN_LIVE_SECRET_SCRUB_CHARS = 4;
+export const LIVE_SECRET_REDACTION = '[redacted]';
+export function createLiveSecrets() {
+  let variants = [];
+  const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return {
+    hold(secret) {
+      const s = typeof secret === 'string' ? secret : '';
+      if (s.length < MIN_LIVE_SECRET_SCRUB_CHARS) { variants = []; return false; }
+      const set = new Set();
+      set.add(s);
+      set.add(JSON.stringify(s).slice(1, -1));
+      const html = escHtml(s);
+      set.add(html);
+      set.add(JSON.stringify(html).slice(1, -1));
+      try { set.add(encodeURIComponent(s)); } catch { /* lone surrogate */ }
+      variants = [...set].filter(Boolean).sort((a, b) => b.length - a.length);
+      return true;
+    },
+    release() { variants = []; },
+    active() { return variants.length > 0; },
+    scrub(text) {
+      if (variants.length === 0) return text;
+      let out = String(text);
+      for (const v of variants) out = out.split(v).join(LIVE_SECRET_REDACTION);
+      return out;
+    },
+  };
+}
+// A completed navigation replaces the document; the filled value is gone with it.
+const NAVIGATION_TOOL_NAMES = new Set(['agent_browser_open', 'agent_browser_navigate', 'agent_browser_back', 'agent_browser_forward', 'agent_browser_reload', 'agent_browser_tab_close']);
+function navigationClearsLiveSecret(name, result) {
+  return NAVIGATION_TOOL_NAMES.has(String(name)) && !(result && result.isError === true);
+}
 // 3.0: a finished download that a non-download tool started (click, eval, batch, a
 // page script) is reported on that tool's own result under \`arya\`; the vendor's
 // verdict and fields are untouched. Measured live 2026-12-19: a plain click on a
@@ -526,6 +568,8 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   const inDecoder = new StringDecoder('utf8');
   let outBuf = '';
   let inBuf = '';
+  const liveSecrets = createLiveSecrets();
+  const writeModel = (text) => write(liveSecrets.scrub(typeof text === 'string' ? text : String(text)));
   let seq = 0;
   let listingTotal = 0;
   let listingKept = 0;
@@ -591,7 +635,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   function handleChildLine(line) {
     let msg = null;
     try { msg = JSON.parse(line); } catch { /* not JSON: forward as-is */ }
-    if (!msg) { write(line); return; }
+    if (!msg) { writeModel(line); return; }
     if (msg.id !== undefined && pendingVault.has(msg.id)) {
       const resolve = pendingVault.get(msg.id);
       pendingVault.delete(msg.id);
@@ -636,7 +680,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           listingKept = 0;
           if (typeof onFacts === 'function') { try { onFacts({ ...facts }); } catch { /* facts are best effort */ } }
         }
-        write(JSON.stringify(msg));
+        writeModel(JSON.stringify(msg));
         return;
       }
     }
@@ -651,13 +695,14 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           } catch { /* audit is best effort */ }
         }
         const annotated = result && lane === 'desktop' ? annotateHeaded(result) : false;
-        if (result !== msg.result || annotated) write(JSON.stringify({ ...msg, result }));
-        else write(line);
+        if (navigationClearsLiveSecret(call.name, result)) liveSecrets.release();
+        if (result !== msg.result || annotated) writeModel(JSON.stringify({ ...msg, result }));
+        else writeModel(line);
       };
       // MCP-level errors (bad arguments and the like) come back at once: there is no
       // download to wait for (measured: "path must be a string" used to sit behind
       // the whole download wait).
-      if (msg.error) { write(line); return; }
+      if (msg.error) { writeModel(line); return; }
       // 3.0 downloads: wait for the file on disk before answering, whatever
       // the vendor envelope said (see mcp/downloads.mjs).
       if (call.dl && downloads) {
@@ -677,7 +722,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       finishWith(msg.result, null);
       return;
     }
-    write(line);
+    writeModel(line);
   }
 
   function handleHostLine(line) {
@@ -691,13 +736,13 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       if (vault && isVaultTool(name)) {
         const id = msg.id;
         Promise.resolve()
-          .then(() => callVaultTool(name, args, { call: callChildTool, ...vaultOptions }))
-          .then((result) => write(JSON.stringify({ jsonrpc: '2.0', id, result })))
-          .catch((error) => write(JSON.stringify({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'vault_error', message: String(error?.message ?? error).slice(0, 300) }) }] } })));
+          .then(() => callVaultTool(name, args, { call: callChildTool, ...vaultOptions, secretScrubber: liveSecrets }))
+          .then((result) => writeModel(JSON.stringify({ jsonrpc: '2.0', id, result })))
+          .catch((error) => writeModel(JSON.stringify({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'vault_error', message: String(error?.message ?? error).slice(0, 300) }) }] } })));
         return;
       }
       if (deniedNow().has(name)) {
-        write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: pixelRefusal(lane, name) }));
+        writeModel(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: pixelRefusal(lane, name) }));
         return;
       }
       // 3.0: no single wait may outlast the harness's 315 s call ceiling. A
@@ -762,6 +807,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     }
   }
   function endChild() {
+    liveSecrets.release();
     outBuf += outDecoder.end();
     if (outBuf) { handleChildLine(outBuf); outBuf = ''; }
   }
@@ -775,10 +821,11 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     }
   }
   function endHost() {
+    liveSecrets.release();
     inBuf += inDecoder.end();
     if (inBuf) { handleHostLine(inBuf); inBuf = ''; }
   }
-  return { onChildData, endChild, onHostData, endHost, pendingVault, pendingList, facts: () => ({ ...facts }), state: () => ({ ...state }) };
+  return { onChildData, endChild, onHostData, endHost, pendingVault, pendingList, liveSecrets, facts: () => ({ ...facts }), state: () => ({ ...state }) };
 }
 
 // Re-list notification: the host's cached tools/list answer depends on the

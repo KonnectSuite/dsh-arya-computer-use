@@ -51,6 +51,33 @@ back to asking for a password in chat.
 
 One-time codes, CAPTCHA and consent prompts are not passwords: they keep using the
 existing `agent_browser_request_user_help` live panel, where you type them yourself.
+
+### 3.2.1 hardening notes
+
+- Every request from the Settings page carries the app-session capability token in the
+  `x-aryavault-token` header; the card sends `x-aryasecure-token` plus the per-request
+  `x-arya-secure-id` / `x-arya-secure-card` headers. No token is ever placed in a URL.
+- The vault route and the card routes require a loopback peer, a loopback `Host`, a same
+  `Origin` when present, and that token. The token bootstrap answers only the AryaCode
+  renderer's own same-origin `fetch()` (`x-arya-client: aryacode` + `Sec-Fetch-Mode: cors`):
+  a top-level navigation, an image or a foreign page gets `403 renderer_only`.
+- The card is handed its request by `postMessage` after it announces itself; its URL is
+  `/plugins/arya/secure/card` with no query string.
+- The card shows the stored site in its canonical form with warnings for a wildcard, a
+  punycode (`xn--`) host and `http://`; the agent's reason is shown quoted and labelled as
+  the model's own untrusted text; the save button spells the consequence ("Save password for
+  host" / "Replace saved password for host"); and when the browser lane is on another site
+  the card shows a warning (best effort, from `agent-browser get url`).
+- Add-vs-update is decided on the server at the moment of saving from the confirmed canonical
+  site and normalized username. If the person edits the username or site so it no longer
+  matches the login the card started with, a new login is created (or the newly matching one
+  is updated) — another account is never overwritten. A password-only update changes only
+  the encrypted secret and `updatedAt`.
+- While a password filled by `vault_fill` (without submit) is still in the page, the browser
+  relay replaces that exact string — raw or as JSON/HTML/URL-encoded — with `[redacted]` in
+  every tool result the model reads back (`eval`, `get_html`, `read`, `snapshot`). The guard
+  clears on a successful submit, a navigation, another fill or when the lane ends.
+- `vault_learn` and guide approval refuse text that contains the entry's current password.
 ## The list at a glance
 
 ![Password vault: four saved sign-ins as cards, each with its keyword line and, where sign-in steps are saved, an Agent guide chip](vault/vault-01-list.png)

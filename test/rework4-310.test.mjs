@@ -173,7 +173,7 @@ test('rework4 D-11: the /stream route starts the stream with snapshots off', asy
     const dir = mkdtempSync(join(tmpdir(), 'arya-rw4-sse-'));
     const hub = createLiveHub({ controlDir: dir, getSettings: () => ({ ...DEFAULT_SETTINGS, snapshotsEnabled: false }), cli: (args) => (args[0] === 'stream' && args[1] === 'enable' ? { ok: true, json: { data: { port: 51210 } } } : { ok: false, json: null }) });
     await withServer(hub, async (port) => {
-      const cap = (await (await fetch(`http://127.0.0.1:${port}${LIVE_PREFIX}/capability`)).json()).token;
+      const cap = hub.capabilityToken();
       await new Promise((resolve) => {
         const req = http.get(`http://127.0.0.1:${port}${LIVE_PREFIX}/stream?session=s1&token=${cap}`, (res) => {
           res.on('data', () => { req.destroy(); resolve(); });

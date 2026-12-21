@@ -334,7 +334,7 @@ function pageLabel(url) {
 // child process and resolves with the raw MCP CallToolResult; callVaultTool binds
 // the browser session into it (agent_browser_* take a `session`). `decrypt` is
 // injectable for tests only. `session` is the session name, used in messages.
-export async function fillWithVault({ entry, call, submit = false, decrypt = unprotectSecret, session = 'default', guideProposal = '', settings = undefined }) {
+export async function fillWithVault({ entry, call, submit = false, decrypt = unprotectSecret, session = 'default', guideProposal = '', settings = undefined, secretScrubber = null }) {
   if (!entry || typeof entry !== 'object') return { ok: false, error: 'entry_not_found', message: 'No vault entry to fill.' };
   const SESSION = session || 'default';
   const sessionHint = SESSION === 'default' ? ' If you browse in a named session, pass the same session you give the agent_browser_* tools.' : '';
@@ -425,6 +425,10 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
   let password;
   try { password = String(decrypt(entry.secret)); } catch (error) { return { ok: false, error: 'vault_decrypt_failed', session: SESSION, message: 'The saved password could not be decrypted for this Windows account.', detail: safeError(error) }; }
   if (!password) return { ok: false, error: 'vault_decrypt_failed', session: SESSION, message: 'The saved password decrypted to an empty value.' };
+  // 3.2.1 (G-03/M-35): from this moment the plaintext is live in the page. The
+  // relay scrubs it from every child->host result until a successful submit,
+  // a navigation, another fill or lane exit.
+  if (secretScrubber && typeof secretScrubber.hold === 'function') secretScrubber.hold(password);
   const fail2 = (error, stepName, detail) => fail(error, stepName, scrub(detail, password));
 
   // 5. Username (if the form has one before/around the password field).
@@ -473,6 +477,8 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
     submitted = true;
   }
 
+  // Submitted: the page owns the value now; let the read-back guard go.
+  if (submitted && secretScrubber && typeof secretScrubber.release === 'function') secretScrubber.release();
   const page = originOf(pageUrl);
   return scrub({
     ok: true,
@@ -493,7 +499,7 @@ export async function fillWithVault({ entry, call, submit = false, decrypt = unp
 
 /* -------------------------------------------------------------- tool entry */
 
-export async function callVaultTool(name, args = {}, { call, file, decrypt, getSettings, settings } = {}) {
+export async function callVaultTool(name, args = {}, { call, file, decrypt, getSettings, settings, secretScrubber = null } = {}) {
   // 2.4.0: settings let a shared-session entry resolve to the host's default
   // lane, and let the results carry the browserCdp note. getSettings is read on
   // every call so a settings change applies without a restart.
@@ -574,7 +580,7 @@ export async function callVaultTool(name, args = {}, { call, file, decrypt, getS
     }
     const inSession = (tool, toolArgs) => (useSession === 'default' ? call(tool, toolArgs) : call(tool, { ...toolArgs, session: useSession }));
     let payload;
-    try { payload = await fillWithVault({ entry, call: inSession, submit: args?.submit === true, decrypt, session: useSession, guideProposal: guideStateFor(entry.id, file), settings: cfg }); }
+    try { payload = await fillWithVault({ entry, call: inSession, submit: args?.submit === true, decrypt, session: useSession, guideProposal: guideStateFor(entry.id, file), settings: cfg, secretScrubber }); }
     catch (error) { payload = { ok: false, error: 'vault_fill_failed', session: useSession, message: 'vault_fill stopped: ' + safeError(error) }; }
     if (payload && typeof payload === 'object') {
       payload.browserSession = lane;

@@ -32,7 +32,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  sameOriginRequest, redactText, isSecretKey, clampNumber, parseArgs, sessionIdOf, callIdOf,
+  sameOriginRequest, rendererBootstrapRequest, redactText, isSecretKey, clampNumber, parseArgs, sessionIdOf, callIdOf,
 } from './live-hub.mjs';
 import {
   parseSiteSpec, checkSiteMatch, addEntry, updateEntry, findEntry, listEntries, vaultFilePath,
@@ -46,6 +46,9 @@ export const MIN_REQUEST_TIMEOUT_SEC = 30;
 export const MAX_REQUEST_TIMEOUT_SEC = 240;
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 export const SECURE_TOKEN_HEADER = 'x-aryasecure-token';
+// 3.2.1: the per-request card credentials travel in headers (never a URL).
+export const SECURE_ID_HEADER = 'x-arya-secure-id';
+export const SECURE_CARD_HEADER = 'x-arya-secure-card';
 export const DEFAULT_CARD_FILE = new URL('./secure-card.html', import.meta.url);
 const MAX_AUDIT_BYTES = 2 * 1024 * 1024;
 
@@ -72,6 +75,16 @@ export function sitesOverlap(a, b) {
   if (x.wildcard) return y.host.endsWith(`.${x.host}`) && y.host !== x.host;
   if (y.wildcard) return x.host.endsWith(`.${y.host}`) && x.host !== y.host;
   return x.host === y.host;
+}
+
+// 3.2.1 (M-25): two site specs describe the same login only when every pinned
+// part agrees (scheme, host, wildcard, port, path). Used to leave site untouched
+// on a password-only update.
+export function sameSiteSpec(a, b) {
+  const x = parseSiteSpec(a);
+  const y = parseSiteSpec(b);
+  if (!x || !y) return false;
+  return x.scheme === y.scheme && x.host === y.host && x.wildcard === y.wildcard && x.port === y.port && x.path === y.path;
 }
 
 export function normalizedUsername(value) {
@@ -103,6 +116,22 @@ export function findLoginMatches(entries, site, username, fileHint = null) {
 function defaultLabelFor(site) {
   const spec = parseSiteSpec(site);
   return spec?.host ?? 'sign-in';
+}
+
+// 3.2.1 (M-46): the exact stored form the person is asked to confirm.
+export function siteInfoOf(spec) {
+  if (!spec) return null;
+  const scheme = spec.scheme || null;
+  const tail = (spec.port ? ':' + spec.port : '') + (spec.path || '');
+  const canonical = (scheme ? scheme + '://' : '') + (spec.wildcard ? '*.' : '') + spec.host + tail;
+  return {
+    raw: spec.raw, scheme, host: spec.host, wildcard: spec.wildcard === true, port: spec.port || '', path: spec.path || '',
+    canonical,
+    display: spec.wildcard ? canonical + '  (any sub-domain of ' + spec.host + ')' : canonical,
+    insecure: scheme === 'http',
+    punycode: /(^|\.)xn--/i.test(spec.host),
+    schemePinned: Boolean(scheme),
+  };
 }
 
 function pageInfoOf(urlInput) {
@@ -216,16 +245,22 @@ export function createSecureLogin(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const vault = options.vault ?? { addEntry, updateEntry, findEntry, listEntries };
   const cardFile = options.cardFile ?? DEFAULT_CARD_FILE;
+  // Optional best-effort probe of the browser lane's current URL for the
+  // anti-phishing warning (M-48). null = not wired (no warning shown).
+  const readLaneUrl = typeof options.readLaneUrl === 'function' ? options.readLaneUrl : null;
   const auditFile = join(controlDir ?? dirname(file), 'secure', 'audit.ndjson');
 
   // Per host launch: the capability token the same-origin renderer and the card
   // need for every route (the one bootstrap route is origin-guarded only).
   const capToken = randomBytes(24).toString('hex');
-  const tokenFrom = (req, url) => {
-    const header = req?.headers?.[SECURE_TOKEN_HEADER];
-    const fromHeader = Array.isArray(header) ? header[0] : header;
-    return String(fromHeader || url?.searchParams?.get('token') || '');
+  // 3.2.1: the capability token is accepted ONLY in its custom header. A
+  // query-string token is ignored (tokens never belong in URLs).
+  const headerValue = (req, name) => {
+    const header = req?.headers?.[name];
+    return String((Array.isArray(header) ? header[0] : header) || '').trim();
   };
+  const tokenFrom = (req) => headerValue(req, SECURE_TOKEN_HEADER);
+  const cardCredentials = (req) => ({ id: headerValue(req, SECURE_ID_HEADER), cardToken: headerValue(req, SECURE_CARD_HEADER) });
   const cardTokenMatches = (rec, candidate) => Boolean(rec && safeEqual(rec.cardToken, candidate));
 
   const state = {
@@ -296,6 +331,20 @@ export function createSecureLogin(options = {}) {
       const ms = Math.max(0, rec.expiresAt - now());
       rec.timer = setTimeout(() => settle(rec, { answer: 'timeout' }), ms);
       rec.timer.unref?.();
+      // M-48 (best effort): compare the browser lane's current URL with the site.
+      rec.laneCheck = { checked: false, ok: null, url: null, message: null };
+      if (readLaneUrl) {
+        Promise.resolve().then(() => readLaneUrl(rec)).then((laneUrl) => {
+          if (!rec || rec.settled) return;
+          const raw = typeof laneUrl === 'string' ? laneUrl.trim() : '';
+          if (!raw) return;
+          let origin = null;
+          try { origin = new URL(raw).origin; } catch { origin = null; }
+          if (!origin) return;
+          if (checkSiteMatch(rec.site, raw).ok) rec.laneCheck = { checked: true, ok: true, url: origin, message: null };
+          else rec.laneCheck = { checked: true, ok: false, url: origin, message: 'Arya\'s browser is currently on ' + origin + ', not on ' + rec.site + '. Check that this is the site you mean before saving.' };
+        }).catch(() => { /* the warning is optional; the card stays valid */ });
+      }
     });
   }
 
@@ -436,19 +485,42 @@ export function createSecureLogin(options = {}) {
   }
 
   function cardData(rec) {
-    const matches = matchesFor(rec.site, rec.username);
+    let entries = [];
+    try { entries = listPublicEntries(); } catch { entries = []; }
+    const matches = findLoginMatches(entries, rec.site, rec.username);
+    // Same site, different username: shown as a near-match note (never an update).
+    let sameSiteOtherUsers = [];
+    try {
+      const user = normalizedUsername(rec.username);
+      sameSiteOtherUsers = entries
+        .filter((entry) => entry && sitesOverlap(entry.site, rec.site) && (!rec.username || normalizedUsername(entry.username) !== user))
+        .map((entry) => ({ id: entry.id, label: entry.label ?? '', site: entry.site, username: entry.username }))
+        .slice(0, 8);
+    } catch { sameSiteOtherUsers = []; }
     let selectedEntryId = null;
     if (rec.requestedEntryId && matches.some((m) => m.id === rec.requestedEntryId)) selectedEntryId = rec.requestedEntryId;
     else if (matches.length === 1) selectedEntryId = matches[0].id;
+    const selected = selectedEntryId ? (matches.find((m) => m.id === selectedEntryId) ?? null) : null;
+    // M-25/M-27: for an update the card is prefilled with the stored entry's exact
+    // fields, so an untouched Save changes only the password.
+    const displaySite = selected ? selected.site : rec.site;
+    const displayUsername = selected ? selected.username : rec.username;
+    const displayLabel = selected ? (selected.label || defaultLabelFor(selected.site)) : (rec.label || defaultLabelFor(rec.site));
+    const spec = parseSiteSpec(displaySite);
+    const siteInfo = siteInfoOf(spec);
     const suggestedMode = selectedEntryId ? 'update' : matches.length > 1 ? 'choose' : matches.length === 0 ? 'create' : 'choose';
     return {
       ok: true,
       id: rec.id,
-      site: rec.site,
-      username: rec.username,
-      label: rec.label || defaultLabelFor(rec.site),
+      site: displaySite,
+      username: displayUsername,
+      label: displayLabel,
+      requested: { site: rec.site, username: rec.username, label: rec.label || '' },
       reason: rec.reason,
       page: rec.page,
+      siteInfo,
+      sameSiteOtherUsers,
+      laneCheck: rec.laneCheck ?? { checked: false, ok: null, url: null, message: null },
       expiresAt: rec.expiresAt,
       serverTime: now(),
       matches,
@@ -487,18 +559,31 @@ export function createSecureLogin(options = {}) {
     if (password.length === 0) return { status: 400, body: { ok: false, error: 'invalid_entry', message: 'Enter a password.' } };
     if (password.length > 1024) return { status: 400, body: { ok: false, error: 'invalid_entry', message: 'The password is too long (1024 characters at most).' } };
 
+    // 3.2.1 (M-22..M-27): add-vs-update is re-resolved HERE, at save time, from
+    // the confirmed canonical site + normalized username. A model-supplied
+    // entryId is only a hint for the card's preselection and never decides the
+    // target on its own: an edit of site or username recomputes the match, so a
+    // different site/user creates a new login and can never overwrite another
+    // account. Several exact matches need an explicit choice among them.
+    const matches = matchesFor(site, username);
     const target = body.target && typeof body.target === 'object' && !Array.isArray(body.target) ? body.target : null;
-    let mode = target?.mode === 'update' || target?.mode === 'create' ? target.mode : (body.mode === 'update' || body.mode === 'create' ? body.mode : null);
-    let entryId = typeof target?.entryId === 'string' ? target.entryId.trim() : (typeof body.entryId === 'string' ? body.entryId.trim() : '');
-    if (!mode) {
-      const matches = matchesFor(site, username);
-      if (matches.length === 0) mode = 'create';
-      else if (matches.length === 1) { mode = 'update'; entryId = matches[0].id; }
-      else return { status: 409, body: { ok: false, error: 'choose_target', message: 'More than one saved login matches. Choose which login to update, or create a new one.' } };
+    const requestedTarget = typeof target?.entryId === 'string' ? target.entryId.trim() : (typeof body.entryId === 'string' ? body.entryId.trim() : '');
+    let mode;
+    let entryId = '';
+    if (matches.length === 0) {
+      mode = 'create';
+    } else if (matches.length === 1) {
+      mode = 'update';
+      entryId = matches[0].id;
+    } else {
+      if (!requestedTarget || !matches.some((m) => m.id === requestedTarget)) {
+        return { status: 409, body: { ok: false, error: 'choose_target', message: 'More than one saved login matches this site and username. Choose which login to update; nothing was saved.' } };
+      }
+      mode = 'update';
+      entryId = requestedTarget;
     }
+    let existing = null;
     if (mode === 'update') {
-      if (!entryId) return { status: 400, body: { ok: false, error: 'entry_required', message: 'Choose which saved login to update.' } };
-      let existing = null;
       try { existing = vault.findEntry(entryId, file); } catch (error) {
         return { status: 500, body: { ok: false, error: 'vault_error', message: safeMessageFor(error) } };
       }
@@ -512,7 +597,14 @@ export function createSecureLogin(options = {}) {
     let publicMeta;
     try {
       if (mode === 'update') {
-        const updated = vault.updateEntry(entryId, { site, username, label, password }, file);
+        // M-25: a password-only update changes ONLY secret and updatedAt. Site,
+        // username and label are patched only when the person actually changed
+        // them (compared canonically), so untouched metadata stays byte-identical.
+        const patch = { password };
+        if (!sameSiteSpec(site, existing.site)) patch.site = site;
+        if (normalizedUsername(username) !== normalizedUsername(existing.username)) patch.username = username;
+        if (label && label !== existing.label) patch.label = label;
+        const updated = vault.updateEntry(entryId, patch, file);
         if (!updated) throw new Error('entry_not_found');
         saved = updated;
         status = 'updated';
@@ -551,17 +643,15 @@ export function createSecureLogin(options = {}) {
     // Bootstrap token: same-origin only (guard above), never cross-origin readable.
     if (sub === '/capability') {
       if (method !== 'GET') return json(res, 405, { ok: false, error: 'method_not_allowed' });
+      // 3.2.1 (G-02): only the AryaCode renderer's own same-origin fetch() gets
+      // the token; a navigation, an image or a foreign page gets 403.
+      const boot = rendererBootstrapRequest(req);
+      if (!boot.ok) return json(res, 403, { ok: false, error: boot.error });
       return json(res, 200, { ok: true, token: capToken });
     }
-    if (!safeEqual(tokenFrom(req, url), capToken)) return json(res, 401, { ok: false, error: 'token_required' });
-
-    if (method === 'GET' && sub === '/state') {
-      if (state.pending) expireIfDue(state.pending);
-      return json(res, 200, {
-        ok: true, at: now(), pending: publicPending(state.pending),
-        last: state.last ? { id: state.last.id, status: state.last.status, at: state.last.at } : null,
-      });
-    }
+    // The card page is static HTML with no request data; the app window loads it
+    // in an iframe and hands over the per-request values by postMessage, so no
+    // token is ever put in a URL.
     if (method === 'GET' && sub === '/card') {
       let html;
       try { html = readFileSync(cardFile, 'utf8'); } catch { return json(res, 500, { ok: false, error: 'card_missing' }); }
@@ -574,14 +664,25 @@ export function createSecureLogin(options = {}) {
         return res.end(html);
       } catch { return; }
     }
+    if (!safeEqual(tokenFrom(req), capToken)) return json(res, 401, { ok: false, error: 'token_required' });
+
+    if (method === 'GET' && sub === '/state') {
+      if (state.pending) expireIfDue(state.pending);
+      return json(res, 200, {
+        ok: true, at: now(), pending: publicPending(state.pending),
+        last: state.last ? { id: state.last.id, status: state.last.status, at: state.last.at } : null,
+      });
+    }
     if (method === 'GET' && sub === '/card-data') {
-      const rec = activeFor(url.searchParams.get('id'), url.searchParams.get('cardToken'));
+      const cred = cardCredentials(req);
+      const rec = activeFor(cred.id, cred.cardToken);
       if (!rec) return json(res, 404, { ok: false, error: 'not_active', message: 'This password request is no longer active. Nothing was saved.' });
       if (expireIfDue(rec)) return json(res, 410, { ok: false, error: 'expired', message: 'This password request expired. Nothing was saved.' });
       return json(res, 200, cardData(rec));
     }
     if (method === 'GET' && sub === '/matches') {
-      const rec = activeFor(url.searchParams.get('id'), url.searchParams.get('cardToken'));
+      const cred = cardCredentials(req);
+      const rec = activeFor(cred.id, cred.cardToken);
       if (!rec) return json(res, 404, { ok: false, error: 'not_active' });
       if (expireIfDue(rec)) return json(res, 410, { ok: false, error: 'expired' });
       const siteInput = String(url.searchParams.get('site') ?? '').trim();
@@ -640,6 +741,6 @@ export function createSecureLogin(options = {}) {
     capabilityToken: () => capToken,
     state,
     auditFile,
-    _test: { state, raise, settle, resolveRequest, cardData, matchesFor, expireIfDue, _testSetPending },
+    _test: { state, raise, settle, resolveRequest, cardData, matchesFor, expireIfDue, _testSetPending, siteInfoOf },
   };
 }

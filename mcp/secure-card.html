@@ -27,6 +27,11 @@
   .lead { margin:0 0 10px; font-size:13.5px; overflow-wrap:anywhere; }
   .lead strong { font-weight:650; }
   .meta-row { display:flex; gap:8px; align-items:baseline; padding:7px 10px; margin:0 0 10px; background:var(--soft); border-radius:8px; font-size:12.5px; overflow-wrap:anywhere; }
+  .meta-row.warn { background:var(--warn-soft); color:var(--warn); font-weight:600; }
+  .site-display { font-family: ui-monospace, Consolas, monospace; font-size:12.5px; font-weight:650; }
+  .reason-quote { display:block; margin-top:5px; padding:7px 9px; border-left:3px solid var(--line); background:var(--soft); border-radius:6px; color:var(--fg); font-size:12.5px; overflow-wrap:anywhere; }
+  .reason-src { display:block; margin-top:2px; color:var(--muted); font-size:11px; font-weight:400; }
+  #consequence { margin-top:10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--soft); font-size:12.5px; }
   .meta-k { color:var(--muted); flex:none; font-weight:600; }
   .meta-v { font-family: ui-monospace, Consolas, monospace; font-size:12px; }
   .matches { margin:0 0 12px; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
@@ -86,7 +91,10 @@
 
     <div id="main" class="hidden">
       <p class="lead" id="reason-line"></p>
-      <div class="meta-row hidden" id="page-row"><span class="meta-k">Page</span><span class="meta-v" id="page-value"></span></div>
+      <div class="meta-row hidden" id="site-row"><span class="meta-k">Will be saved as</span><span class="meta-v site-display" id="site-value"></span></div>
+      <div class="meta-row warn hidden" id="insecure-row"></div>
+      <div class="meta-row warn hidden" id="lane-row"></div>
+      <div class="meta-row hidden" id="page-row"><span class="meta-k">Page reported by Arya</span><span class="meta-v" id="page-value"></span></div>
 
       <section class="matches hidden" id="matches-section" aria-label="Saved logins that match">
         <div class="matches-title" id="matches-title">Saved login for this site</div>
@@ -117,9 +125,11 @@
         </div>
         <p class="privacy" id="privacy-note">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          <span>This card belongs to Arya Computer Use. Arya never sees what you type here: the password goes straight into your Windows-encrypted vault on this PC, is never sent to a website from here, and is never written into chat.</span>
+          <span>This card belongs to Arya Computer Use. Arya never sees what you type here: the password goes straight into your Windows-encrypted vault on this PC, is never sent to a website from here, is never shown again, and is never written into chat. Saving is a standing permission: Arya can then sign in to this site with this password later, until you delete the login in Settings.</span>
         </p>
-        <p class="notice hidden" id="choice-hint">More than one saved login matches. Choose which one to update, or create a new login.</p>
+        <p class="notice hidden" id="choice-hint">More than one saved login matches this site and username. Choose which one to update.</p>
+        <p class="notice hidden" id="near-match"></p>
+        <p class="lead" id="consequence" data-arya-consequence></p>
         <div class="error hidden" id="error" role="alert"></div>
         <div class="actions">
           <button type="submit" class="btn primary" id="submit-btn">Save login</button>
@@ -134,17 +144,20 @@
       <p id="status-text"></p>
     </div>
   </div>
-  <footer>Saved locally with Windows DPAPI (your Windows account) · nothing is sent to Arya or any website</footer>
+  <footer>Saved locally with Windows DPAPI (your Windows account) · nothing is sent to Arya or any website · no reveal or copy button by design</footer>
 </div>
 
 <script>
 (function () {
   'use strict';
   var BASE = '/plugins/arya/secure';
-  var params = new URLSearchParams(location.search);
-  var id = params.get('id') || '';
-  var cardToken = params.get('cardToken') || '';
-  var token = params.get('token') || '';
+  // 3.2.1: no credential is ever read from the URL. The app window (parent)
+  // hands over the request id, its one-time card token and the host launch
+  // capability token by postMessage after this page announces itself.
+  var id = '';
+  var cardToken = '';
+  var token = '';
+  var initialized = false;
   var data = null;
   var matches = [];
   var selection = { mode: 'create', entryId: null };
@@ -159,14 +172,21 @@
     pageRow: $('#page-row'), pageValue: $('#page-value'), badge: $('#mode-badge'),
     matchesSection: $('#matches-section'), matchesTitle: $('#matches-title'), matchList: $('#match-list'), matchNote: $('#match-note'),
     form: $('#form'), site: $('#site-input'), username: $('#username-input'), label: $('#label-input'), password: $('#password-input'),
+    siteValue: $('#site-value'), siteRow: $('#site-row'), insecureRow: $('#insecure-row'), laneRow: $('#lane-row'),
+    consequence: $('#consequence'), nearMatch: $('#near-match'),
     error: $('#error'), choiceHint: $('#choice-hint'), submit: $('#submit-btn'), cancel: $('#cancel-btn'), countdown: $('#countdown'),
     statusPanel: $('#status-panel'), statusTitle: $('#status-title'), statusText: $('#status-text'),
   };
 
   function api(path, query, options) {
     var qs = new URLSearchParams(query || {});
-    qs.set('token', token);
-    return fetch(BASE + path + '?' + qs.toString(), options || {}).then(function (r) {
+    var opts = options || {};
+    var headers = Object.assign({}, opts.headers || {});
+    headers['x-aryasecure-token'] = token;
+    if (id) headers['x-arya-secure-id'] = id;
+    if (cardToken) headers['x-arya-secure-card'] = cardToken;
+    var url = BASE + path + (qs.toString() ? '?' + qs.toString() : '');
+    return fetch(url, Object.assign({}, opts, { headers: headers, credentials: 'same-origin' })).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: 'bad_response' }; }).then(function (body) { return { status: r.status, body: body }; });
     });
   }
@@ -176,7 +196,7 @@
   function reportHeight() {
     try {
       var h = Math.ceil(document.documentElement.getBoundingClientRect().height || document.body.scrollHeight || 0);
-      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'arya-secure-height', height: h }, '*');
+      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'arya-secure-height', height: h }, (window.location && window.location.origin) || '*');
     } catch (e) { /* no parent */ }
   }
   function setError(text) {
@@ -204,28 +224,71 @@
     for (var i = 0; i < matches.length; i++) if (matches[i].id === selection.entryId) return matches[i];
     return null;
   }
+  function hostOf() {
+    if (data && data.siteInfo && data.siteInfo.host) return data.siteInfo.host;
+    var m = /^(?:[a-z]+:\/\/)?(\*\.)?([^\/:]+)/i.exec(el.site.value.trim() || '');
+    return (m && m[2]) ? m[2].toLowerCase() : 'this site';
+  }
+  function otherAccountNote() {
+    var list = (data && data.sameSiteOtherUsers) || [];
+    if (!list.length) return '';
+    var named = list.slice(0, 3).map(function (x) { return '"' + (x.label || x.site) + '" (' + x.username + ')'; }).join(', ');
+    return 'A different saved login already exists on this site for another username: ' + named + '. This will NOT change ' + (list.length === 1 ? 'it' : 'them') + ' \u2014 it adds a new login for the username above.';
+  }
   function updateUi() {
     if (!data || closed) return;
     var sel = selectedMatch();
-    var mode = matches.length === 0 || selection.mode === 'create' ? 'create' : (sel ? 'update' : 'choose');
+    var mode = matches.length === 0 ? 'create' : (sel ? 'update' : 'choose');
     if (matches.length === 0) selection = { mode: 'create', entryId: null };
+    var host = hostOf();
     el.badge.textContent = mode === 'update' ? (sel && sel.hasPassword === false ? 'SET PASSWORD' : 'UPDATE PASSWORD') : mode === 'choose' ? 'CHOOSE LOGIN' : 'NEW LOGIN';
     el.badge.setAttribute('data-mode', mode);
     el.badge.className = 'badge ' + mode;
     if (mode === 'update') {
-      el.submit.textContent = sel && sel.hasPassword === false ? 'Set password' : 'Update password';
+      el.submit.textContent = sel && sel.hasPassword === false ? ('Set password for ' + host) : ('Replace saved password for ' + host);
+    } else if (mode === 'choose') {
+      el.submit.textContent = 'Choose a login above first';
     } else {
-      el.submit.textContent = 'Save login';
+      el.submit.textContent = 'Save password for ' + host;
     }
     var needChoice = mode === 'choose';
     el.choiceHint.classList.toggle('hidden', !needChoice);
+    var note = mode === 'choose' ? '' : otherAccountNote();
+    el.nearMatch.textContent = note;
+    el.nearMatch.classList.toggle('hidden', !note);
+    var consequence;
+    if (mode === 'update' && sel) {
+      consequence = 'This will REPLACE the saved password of "' + (sel.label || sel.site) + '" (' + sel.site + ' \u00b7 ' + sel.username + '). Its label, notes, browser lane and Remember-me choice stay; only the password changes. Saving is a standing permission: Arya can then sign in to this site with this password later, until you delete the login in Settings. The password is encrypted on this PC and will not be shown again.';
+    } else if (mode === 'create') {
+      consequence = 'This will ADD a new saved login for ' + host + ' and the username above. Saving is a standing permission: Arya can then sign in to this site with this password later, until you delete the login in Settings. The password is encrypted on this PC and will not be shown again.';
+    } else {
+      consequence = 'Choose which saved login to update. Nothing is saved until you pick one and press the button.';
+    }
+    el.consequence.textContent = consequence;
     el.submit.disabled = saving || closed || needChoice;
     el.cancel.disabled = saving || closed;
     el.site.disabled = saving || closed;
     el.username.disabled = saving || closed;
     el.label.disabled = saving || closed;
     el.password.disabled = saving || closed;
-    el.submit.textContent = saving ? 'Saving…' : el.submit.textContent;
+    if (saving) el.submit.textContent = 'Saving\u2026';
+    if (data.siteInfo) {
+      el.siteValue.textContent = data.siteInfo.display + (data.siteInfo.schemePinned ? '' : '  (scheme not pinned)');
+      el.siteRow.classList.remove('hidden');
+      var warns = [];
+      if (data.siteInfo.insecure) warns.push('This login is pinned to http:// \u2014 the sign-in page is NOT encrypted. Save only if this site really uses plain http.');
+      if (data.siteInfo.punycode) warns.push('This is an internationalized domain name shown in its encoded (punycode) form (xn--\u2026). Check it carefully.');
+      if (data.siteInfo.wildcard) warns.push('The wildcard (*.) matches any sub-domain of ' + data.siteInfo.host + ', not the bare domain.');
+      el.insecureRow.textContent = warns.join(' ');
+      el.insecureRow.classList.toggle('hidden', warns.length === 0);
+      var lc = data.laneCheck;
+      if (lc && lc.checked && lc.ok === false) {
+        el.laneRow.textContent = lc.message || 'Arya\'s browser is on a different site right now. Check before saving.';
+        el.laneRow.classList.remove('hidden');
+      } else {
+        el.laneRow.classList.add('hidden');
+      }
+    }
     reportHeight();
   }
   function renderMatches() {
@@ -235,45 +298,38 @@
       return;
     }
     el.matchesSection.classList.remove('hidden');
-    el.matchesTitle.textContent = matches.length === 1 ? 'Saved login for this site' : 'Saved logins for this site (' + matches.length + ')';
+    el.matchesTitle.textContent = matches.length === 1 ? 'Saved login for this site and username' : 'Saved logins for this site and username (' + matches.length + ')';
     matches.forEach(function (m) {
       var label = document.createElement('label');
       label.className = 'match';
       var radio = document.createElement('input');
       radio.type = 'radio'; radio.name = 'target'; radio.value = 'update:' + m.id;
       radio.checked = selection.mode === 'update' && selection.entryId === m.id;
-      radio.addEventListener('change', function () { if (radio.checked) { selection = { mode: 'update', entryId: m.id }; updateUi(); } });
+      radio.addEventListener('change', function () {
+        if (!radio.checked) return;
+        selection = { mode: 'update', entryId: m.id };
+        el.site.value = m.site; el.username.value = m.username; el.label.value = m.label || m.site;
+        updateUi();
+      });
       var main = document.createElement('span'); main.className = 'm-main';
       var l = document.createElement('span'); l.className = 'm-label'; l.textContent = m.label || m.site || m.id;
-      var s = document.createElement('span'); s.className = 'm-sub'; s.textContent = m.site + ' · ' + m.username;
+      var s = document.createElement('span'); s.className = 'm-sub'; s.textContent = m.site + ' \u00b7 ' + m.username;
       main.appendChild(l); main.appendChild(s);
       var pill = document.createElement('span'); pill.className = 'pill'; pill.textContent = m.hasPassword === false ? 'No password yet' : 'Password saved';
       label.appendChild(radio); label.appendChild(main); label.appendChild(pill);
       el.matchList.appendChild(label);
     });
-    var createLabel = document.createElement('label');
-    createLabel.className = 'match';
-    var radioC = document.createElement('input');
-    radioC.type = 'radio'; radioC.name = 'target'; radioC.value = 'create';
-    radioC.checked = selection.mode === 'create';
-    radioC.addEventListener('change', function () { if (radioC.checked) { selection = { mode: 'create', entryId: null }; updateUi(); } });
-    var mainC = document.createElement('span'); mainC.className = 'm-main';
-    var lc = document.createElement('span'); lc.className = 'm-label'; lc.textContent = 'Create a new login instead';
-    var sc = document.createElement('span'); sc.className = 'm-sub'; sc.textContent = 'Keeps the saved login unchanged; adds a new entry for this site and username.';
-    mainC.appendChild(lc); mainC.appendChild(sc);
-    createLabel.appendChild(radioC); createLabel.appendChild(mainC);
-    el.matchList.appendChild(createLabel);
     el.matchNote.classList.add('hidden');
   }
   function applyLookup(result, keepSelection) {
     matches = Array.isArray(result.matches) ? result.matches : [];
     var prev = selection;
     var stillThere = prev.mode === 'update' && matches.some(function (m) { return m.id === prev.entryId; });
-    if (keepSelection && prev.mode === 'create') selection = { mode: 'create', entryId: null };
-    else if (stillThere) selection = prev;
+    if (matches.length === 0) selection = { mode: 'create', entryId: null };
+    else if (keepSelection && stillThere) selection = prev;
     else if (result.selectedEntryId && matches.some(function (m) { return m.id === result.selectedEntryId; })) selection = { mode: 'update', entryId: result.selectedEntryId };
     else if (matches.length === 1) selection = { mode: 'update', entryId: matches[0].id };
-    else selection = { mode: 'create', entryId: null };
+    else selection = { mode: 'choose', entryId: null };
     renderMatches();
     updateUi();
   }
@@ -281,7 +337,7 @@
     if (!data || closed) return Promise.resolve();
     var site = el.site.value.trim();
     var username = el.username.value.trim();
-    return api('/matches', { id: id, cardToken: cardToken, site: site, username: username }).then(function (r) {
+    return api('/matches', { site: site, username: username }).then(function (r) {
       if (r.body && r.body.ok && r.body.valid) {
         setError('');
         applyLookup(r.body, true);
@@ -316,7 +372,7 @@
     if (!site) return 'Enter the site for this login (e.g. example.com).';
     if (!username) return 'Enter a username.';
     if (!el.password.value) return 'Enter a password.';
-    if (selection.mode === 'update' && !selectedMatch()) return 'Choose which saved login to update, or create a new login.';
+    if (matches.length > 0 && !selectedMatch()) return 'Choose which saved login to update.';
     return '';
   }
   function submit(evt) {
@@ -375,6 +431,9 @@
 
   el.form.addEventListener('submit', submit);
   el.cancel.addEventListener('click', cancel);
+  ['copy', 'cut', 'dragstart'].forEach(function (name) {
+    el.password.addEventListener(name, function (e) { e.preventDefault(); });
+  });
   el.site.addEventListener('input', scheduleLookup);
   el.username.addEventListener('input', scheduleLookup);
   el.label.addEventListener('input', reportHeight);
@@ -386,46 +445,68 @@
   }
   window.addEventListener('resize', reportHeight);
 
-  api('/card-data', { id: id, cardToken: cardToken }).then(function (r) {
-    if (!r.body || !r.body.ok) {
-      var expired = r.status === 410 || (r.body && r.body.error === 'expired');
+  function start() {
+    if (initialized) return;
+    initialized = true;
+    api('/card-data').then(function (r) {
+      if (!r.body || !r.body.ok) {
+        var expired = r.status === 410 || (r.body && r.body.error === 'expired');
+        el.loading.classList.add('hidden');
+        showStatus('warn', expired ? 'This request expired' : 'This request is no longer active', 'Nothing was saved. Ask Arya to open a new secure card if the login is still needed.');
+        return;
+      }
+      data = r.body;
+      matches = Array.isArray(data.matches) ? data.matches : [];
+      el.site.value = data.site || '';
+      el.username.value = data.username || '';
+      el.label.value = data.label || '';
+      el.reason.textContent = '';
+      var strong = document.createElement('strong');
+      strong.textContent = 'Arya needs a sign-in \u00b7 Arya\u2019s reason';
+      el.reason.appendChild(strong);
+      var src = document.createElement('span'); src.className = 'reason-src';
+      src.textContent = 'The reason below was written by the model for this task (untrusted text), not by AryaCode.';
+      el.reason.appendChild(src);
+      var quote = document.createElement('span'); quote.className = 'reason-quote';
+      quote.textContent = '\u201c' + (data.reason || 'No reason given.') + '\u201d';
+      el.reason.appendChild(quote);
+      if (data.page && data.page.url) {
+        el.pageRow.classList.remove('hidden');
+        el.pageValue.textContent = data.page.url;
+      }
+      if (data.selectedEntryId && matches.some(function (m) { return m.id === data.selectedEntryId; })) {
+        selection = { mode: 'update', entryId: data.selectedEntryId };
+      } else if (matches.length === 1) {
+        selection = { mode: 'update', entryId: matches[0].id };
+      } else if (matches.length > 1) {
+        selection = { mode: 'choose', entryId: null };
+      } else {
+        selection = { mode: 'create', entryId: null };
+      }
+      renderMatches();
       el.loading.classList.add('hidden');
-      showStatus('warn', expired ? 'This request expired' : 'This request is no longer active', 'Nothing was saved. Ask Arya to open a new secure card if the login is still needed.');
-      return;
-    }
-    data = r.body;
-    matches = Array.isArray(data.matches) ? data.matches : [];
-    el.site.value = data.site || '';
-    el.username.value = data.username || '';
-    el.label.value = data.label || '';
-    el.reason.innerHTML = '';
-    var strong = document.createElement('strong'); strong.textContent = 'Arya needs a sign-in';
-    el.reason.appendChild(strong);
-    el.reason.appendChild(document.createTextNode(' · ' + (data.reason || 'No reason given.')));
-    if (data.page && data.page.url) {
-      el.pageRow.classList.remove('hidden');
-      el.pageValue.textContent = data.page.url;
-    }
-    if (data.selectedEntryId && matches.some(function (m) { return m.id === data.selectedEntryId; })) {
-      selection = { mode: 'update', entryId: data.selectedEntryId };
-    } else if (matches.length === 1) {
-      selection = { mode: 'update', entryId: matches[0].id };
-    } else if (matches.length > 1) {
-      selection = { mode: 'choose', entryId: null };
-    } else {
-      selection = { mode: 'create', entryId: null };
-    }
-    renderMatches();
-    el.loading.classList.add('hidden');
-    el.main.classList.remove('hidden');
-    updateUi();
-    tickCountdown();
-    countdownTimer = setInterval(tickCountdown, 250);
-    setTimeout(function () { try { el.password.focus({ preventScroll: true }); } catch (e) { /* fallback */ } reportHeight(); }, 30);
-  }).catch(function () {
-    el.loading.classList.add('hidden');
-    showStatus('err', 'Could not load this request', 'Nothing was saved. Close this card and ask Arya to try again.');
+      el.main.classList.remove('hidden');
+      updateUi();
+      tickCountdown();
+      countdownTimer = setInterval(tickCountdown, 250);
+      setTimeout(function () { try { el.password.focus({ preventScroll: true }); } catch (e) { /* fallback */ } reportHeight(); }, 30);
+    }).catch(function () {
+      el.loading.classList.add('hidden');
+      showStatus('err', 'Could not load this request', 'Nothing was saved. Close this card and ask Arya to try again.');
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (!e || e.source !== window.parent || !e.data || e.data.type !== 'arya-secure-init') return;
+    if (initialized) return;
+    var init = e.data;
+    if (typeof init.id !== 'string' || typeof init.cardToken !== 'string' || typeof init.token !== 'string') return;
+    id = init.id; cardToken = init.cardToken; token = init.token;
+    start();
   });
+  function hello() { try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'arya-secure-hello' }, window.location.origin); } catch (e) { /* no parent */ } }
+  hello();
+  setTimeout(hello, 250);
+  setTimeout(hello, 1000);
 })();
 </script>
 </body>

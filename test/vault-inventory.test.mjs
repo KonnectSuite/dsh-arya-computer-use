@@ -40,7 +40,7 @@ async function startServer(handler) {
   return { server, port: server.address().port };
 }
 async function call(port, method, path, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = { 'x-aryavault-token': 'test-vault-token', ...(options.headers || {}) };
   let body;
   if (typeof options.body === 'string') body = options.body;
   else if (options.body !== undefined) { body = JSON.stringify(options.body); headers['Content-Type'] = 'application/json'; }
@@ -335,7 +335,7 @@ test('2.3.0 inventory import with a real DPAPI entry (Windows): the backup holds
 test('2.3.0 inventory route: export-all and a backup through the same import action; guards hold; a backup larger than the old 80 KB body cap imports while other actions keep the 16 KB ceiling', async () => {
   const dir = tempDir();
   const file = vaultFile(dir, [ENTRIES[0]]);
-  const { server, port } = await startServer(createVaultHandler({ file }));
+  const { server, port } = await startServer(createVaultHandler({ file, capabilityToken: 'test-vault-token' }));
   try {
     // foreign origin refused on the new verbs too
     for (const body of [{ action: 'export-all' }, { action: 'import', guide: '{}', dryRun: true }]) {

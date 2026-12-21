@@ -1898,7 +1898,10 @@ window.__ModuleLoader__.load({
       const approval = approvalId ? pendingGuides.find((p) => p.id === approvalId) || null : null;
       const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setWhenToUse(''); setInstructions(''); setRememberMe(''); setLane(''); setLaneShared(false); setDialogError(''); setFocusPassword(false); };
       const resetImport = () => { setImportText(''); setImportFile(''); setImportPreview(null); setImportInventory(null); setImportError(''); setImportBusy(false); setImportReady(false); };
-      const load = React.useCallback(() => fetch(VAULT_PATH, { credentials: 'same-origin' })
+      // 3.2.1: the vault route needs the app-session capability token in a custom
+      // header (never a query string). Same renderer bootstrap as the secure card.
+      const vaultGet = () => Promise.resolve(secureCapability()).then((tok) => fetch(VAULT_PATH, { credentials: 'same-origin', headers: { 'x-aryavault-token': tok } }));
+      const load = React.useCallback(() => vaultGet()
         .then((response) => (response.ok ? response.json() : Promise.reject(Error(String(response.status)))))
         .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
         .catch(() => { setLoaded(true); setLoadError(tr('vaultLoaded')); }), []);
@@ -1910,7 +1913,7 @@ window.__ModuleLoader__.load({
         const timer = setInterval(() => {
           if (editingId !== null || sheet !== null || approvalId !== null) return;
           if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-          fetch(VAULT_PATH, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null))
+          vaultGet().then((r) => (r.ok ? r.json() : null))
             .then((body) => { if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); } })
             .catch(() => { /* the next tick tries again */ });
         }, 2500);
@@ -2002,7 +2005,8 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer);
       }, [sheet, importText]);
       const post = async (payload) => {
-        const response = await fetch(VAULT_PATH, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const tok = await secureCapability();
+        const response = await fetch(VAULT_PATH, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-aryavault-token': tok }, body: JSON.stringify(payload) });
         let body = null;
         try { body = await response.json(); } catch { body = null; }
         if (!response.ok || !body || body.ok !== true) throw Error((body && (body.message || body.error)) || ('HTTP ' + response.status));
@@ -2983,7 +2987,7 @@ window.__ModuleLoader__.load({
     // chat reads it once from the plugin's bootstrap route; a cross-origin page cannot read it.
     let liveTokenPromise = null;
     function liveCapability() {
-      if (!liveTokenPromise) liveTokenPromise = fetch(LIVE + '/capability').then((r) => r.json()).then((j) => (j && j.ok ? String(j.token || '') : '')).catch(() => '');
+      if (!liveTokenPromise) liveTokenPromise = fetch(LIVE + '/capability', { headers: { 'x-arya-client': 'aryacode' }, credentials: 'same-origin' }).then((r) => r.json()).then((j) => (j && j.ok ? String(j.token || '') : '')).catch(() => '');
       return liveTokenPromise;
     }
     function liveAuthed(url, token) { return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token || ''); }
@@ -3331,7 +3335,7 @@ window.__ModuleLoader__.load({
     let securePollBusy = false;
     function secureCapability() {
       if (!secureTokenPromise) {
-        secureTokenPromise = fetch(SECURE + '/capability').then((r) => r.json()).then((j) => {
+        secureTokenPromise = fetch(SECURE + '/capability', { headers: { 'x-arya-client': 'aryacode' }, credentials: 'same-origin' }).then((r) => r.json()).then((j) => {
           const tok = j && j.ok ? String(j.token || '') : '';
           if (!tok) secureTokenPromise = null;
           return tok;
@@ -3376,7 +3380,9 @@ window.__ModuleLoader__.load({
         iframe.style.height = px + 'px';
       };
       iframe.style.cssText = 'width:100%;height:620px;border:0;border-radius:14px;background:transparent;box-shadow:0 24px 70px rgba(0,0,0,.45);display:block;';
-      iframe.src = SECURE + '/card?id=' + encodeURIComponent(pending.id) + '&cardToken=' + encodeURIComponent(pending.cardToken || '') + '&token=' + encodeURIComponent(token || '');
+      // 3.2.1: the card URL carries no credential; the id, one-time card token and
+      // capability token are handed over by postMessage after it announces itself.
+      iframe.src = SECURE + '/card';
       wrap.appendChild(iframe); host.appendChild(wrap);
       const restore = [];
       for (const node of Array.from(document.body.children)) {
@@ -3388,6 +3394,10 @@ window.__ModuleLoader__.load({
       try { document.documentElement.style.overflow = 'hidden'; } catch { /* ignore */ }
       const onMsg = (e) => {
         if (!e || !e.data || e.source !== iframe.contentWindow) return;
+        if (e.data.type === 'arya-secure-hello') {
+          try { iframe.contentWindow.postMessage({ type: 'arya-secure-init', id: String(pending.id), cardToken: String(pending.cardToken || ''), token: String(token || '') }, window.location.origin); } catch { /* iframe gone */ }
+          return;
+        }
         if (e.data.type === 'arya-secure-height') applyHeight(e.data.height);
         if (e.data.type === 'arya-secure-done') securePollOnce();
       };
@@ -3401,7 +3411,7 @@ window.__ModuleLoader__.load({
       securePollBusy = true;
       return secureCapability().then((tok) => {
         if (!tok) return null;
-        return fetch(SECURE + '/state?token=' + encodeURIComponent(tok)).then((r) => r.json()).then((j) => ({ tok, j }));
+        return fetch(SECURE + '/state', { headers: { 'x-aryasecure-token': tok }, credentials: 'same-origin' }).then((r) => r.json()).then((j) => ({ tok, j }));
       }).then((res) => {
         if (!secureAlive || !res) return;
         const j = res.j || {};
@@ -3415,8 +3425,8 @@ window.__ModuleLoader__.load({
         if (e.key !== 'Escape' || !secureActive) return;
         const cur = secureActive;
         e.preventDefault(); e.stopPropagation();
-        secureCapability().then((tok) => fetch(SECURE + '/resolve?token=' + encodeURIComponent(tok), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+        secureCapability().then((tok) => fetch(SECURE + '/resolve', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-aryasecure-token': tok },
           body: JSON.stringify({ id: cur.id, cardToken: cur.cardToken, action: 'cancel' }),
         })).catch(() => {}).then(() => securePollOnce());
       };

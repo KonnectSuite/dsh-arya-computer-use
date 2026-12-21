@@ -54,7 +54,11 @@ failed the task. Before you do either:
    returns them as `ownerGuide` so you can follow the next step. `submit: true`
    also submits. A two-step sign-in (username or e-mail first, password on the
    next page) is handled: `vault_fill` fills the username step, keeps the
-   password encrypted, and says to call it again on the password page.
+   password encrypted, and says to call it again on the password page. After a
+   `vault_fill` without `submit: true`, submit the form or navigate on; never try
+   to read the password back from the page — the relay replaces that exact value
+   with `[redacted]` in `eval` / `get_html` / `read` / `snapshot` results until a
+   submit or a navigation.
 5. After a sign-in taught you a new step, `vault_learn` proposes a note for the
    entry; the person approves it in the vault page. It never changes the entry
    by itself.

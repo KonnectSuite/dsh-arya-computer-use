@@ -31,11 +31,16 @@
 //
 // The store and DPAPI live in mcp/vault.mjs; this file is only the wire.
 
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { sameOriginRequest } from './live-hub.mjs';
 import { addEntry, deleteEntry, listPageEntries, updateEntry, vaultFilePath, exportGuide, importGuide, exportInventory, importInventory, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
 import { looksLikeInventory } from './login-inventory.mjs';
 import { livePendingProposals, proposalsFilePath } from './vault-proposals.mjs';
 
 export const VAULT_PATH = '/plugins/arya/vault';
+// 3.2.1: the app-session capability token travels in this header only (never a
+// query string, never a cookie).
+export const VAULT_TOKEN_HEADER = 'x-aryavault-token';
 export const MAX_BODY_BYTES = 16 * 1024;
 // A single guide is at most 12 KB (MAX_GUIDE_BYTES) and a whole-inventory
 // backup at most 2 MB (MAX_INVENTORY_BYTES); a JSON body can be up to about
@@ -157,13 +162,29 @@ function safeVaultMessage(error) {
 export function createVaultHandler(options = {}) {
   const file = options.file ?? vaultFilePath();
   const loopback = options.isLoopback ?? isLoopbackAddress;
+  // 3.2.1 (G-01): every vault request (GET and POST) also needs this host
+  // launch's capability token in a custom header. index.js passes the secure
+  // login host's token, so one renderer bootstrap covers both routes.
+  const capToken = typeof options.capabilityToken === 'string' && options.capabilityToken ? options.capabilityToken : randomBytes(24).toString('hex');
+  const tokenOk = (candidate) => {
+    const a = Buffer.from(String(candidate ?? ''), 'utf8');
+    const b = Buffer.from(capToken, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
   // 2.4.0: the settings let an entry that uses the shared browser session show
   // the lane it really lands in (the host default session).
   const settingsNow = () => { try { return typeof options.getSettings === 'function' ? (options.getSettings() || {}) : {}; } catch { return {}; } };
 
-  return async function vaultHandler(req, res) {
+  const vaultHandler = async function vaultHandler(req, res) {
     try {
       if (!loopback(req?.socket?.remoteAddress)) return sendJson(res, 403, { ok: false, error: 'loopback_only' });
+      // 3.2.1 (G-01): loopback peer + loopback Host allowlist + same Origin
+      // when present refuses DNS rebinding and cross-origin pages; the token
+      // header then refuses anything that is not the app renderer.
+      const hostGuard = sameOriginRequest(req);
+      if (!hostGuard.ok) return sendJson(res, 403, { ok: false, error: hostGuard.error });
+      const headerTok = req?.headers?.[VAULT_TOKEN_HEADER];
+      if (!tokenOk(Array.isArray(headerTok) ? headerTok[0] : headerTok)) return sendJson(res, 401, { ok: false, error: 'token_required' });
 
       const method = String(req.method || '').toUpperCase();
       if (method === 'GET' || method === 'HEAD') {
@@ -180,14 +201,7 @@ export function createVaultHandler(options = {}) {
         return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'GET, HEAD, POST' });
       }
 
-      // Same-origin guard for the state-changing verb.
-      const origin = req.headers?.origin;
-      const host = req.headers?.host;
-      if (origin !== undefined) {
-        let same = false;
-        try { same = new URL(String(origin)).host === String(host ?? ''); } catch { same = false; }
-        if (!same) return sendJson(res, 403, { ok: false, error: 'origin_mismatch' });
-      }
+      // Origin/Host were already checked by the guard above.
       const contentType = String(req.headers?.['content-type'] || '').toLowerCase();
       if (!contentType.startsWith('application/json')) {
         return sendJson(res, 415, { ok: false, error: 'json_required' });
@@ -282,4 +296,6 @@ export function createVaultHandler(options = {}) {
       try { return sendJson(res, 500, { ok: false, error: 'vault_error' }); } catch { /* socket gone */ }
     }
   };
+  try { vaultHandler.capabilityToken = capToken; } catch { /* frozen */ }
+  return vaultHandler;
 }

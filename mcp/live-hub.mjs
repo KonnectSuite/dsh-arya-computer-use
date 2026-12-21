@@ -214,6 +214,23 @@ export function sameOriginRequest(req) {
   return { ok: true };
 }
 
+// 3.2.1 (G-02): which requests may read the per-launch capability bootstrap.
+// A page the agent's browser lane can open (top-level navigation, <img>, form,
+// or a cross-origin fetch) cannot set a custom header and is not Sec-Fetch-Mode
+// cors; only the AryaCode renderer's own same-origin fetch() carries all three.
+export const CLIENT_BOOTSTRAP_HEADER = 'x-arya-client';
+export function rendererBootstrapRequest(req) {
+  const client = String(req?.headers?.[CLIENT_BOOTSTRAP_HEADER] ?? '').trim().toLowerCase();
+  if (client !== 'aryacode') return { ok: false, error: 'renderer_only' };
+  const site = String(req?.headers?.['sec-fetch-site'] ?? '').trim().toLowerCase();
+  const mode = String(req?.headers?.['sec-fetch-mode'] ?? '').trim().toLowerCase();
+  const dest = String(req?.headers?.['sec-fetch-dest'] ?? '').trim().toLowerCase();
+  if (site !== 'same-origin') return { ok: false, error: 'renderer_only' };
+  if (mode !== 'cors' && mode !== 'same-origin') return { ok: false, error: 'renderer_only' };
+  if (dest && dest !== 'empty') return { ok: false, error: 'renderer_only' };
+  return { ok: true };
+}
+
 export function normalizeReason(value) {
   const reason = String(value ?? '').toLowerCase();
   return HELP_REASONS.includes(reason) ? reason : 'other';
@@ -1089,6 +1106,10 @@ export function createLiveHub(options = {}) {
     // origin/host guard above refuses its requests before this line.
     if (sub === '/capability') {
       if (method !== 'GET') return json(res, 405, { ok: false, error: 'method_not_allowed' });
+      // 3.2.1 (G-02): the token is issued only to the AryaCode renderer's own
+      // same-origin fetch; a top-level navigation or foreign page gets nothing.
+      const boot = rendererBootstrapRequest(req);
+      if (!boot.ok) return json(res, 403, { ok: false, error: boot.error });
       return json(res, 200, { ok: true, token: capToken });
     }
     // Every other live route needs the capability token (header or ?token=).
