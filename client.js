@@ -3318,7 +3318,140 @@ window.__ModuleLoader__.load({
         settled && outcomeLine && h('div', { className: 'outcome', 'data-arya-help-outcome': 'true' }, outcomeLine),
         settled && afterSnap && h('div', { className: 'after', 'data-arya-help-after': 'true' }, h('img', { src: snapSrc(afterSnap), alt: 'After you — the page as you left it' }), h('span', { className: 'det' }, 'After you · ' + fmtTime(afterSnap.takenAt))));
     }
+    // ---- 3.2: secure password card (plugin-owned modal in the app) ----
+    // The host opens one request at a time on its loopback route. This watcher
+    // polls only metadata (id, site, label, reason, card token) and mounts the
+    // plugin's own modal iframe over the whole app window. The password is typed
+    // inside that card and posted straight to the host vault store; it never
+    // passes through React state, the chat, a tool result or this watcher.
+    const SECURE = '/plugins/arya/secure';
+    let secureTokenPromise = null;
+    let secureActive = null;
+    let secureAlive = false;
+    let securePollBusy = false;
+    function secureCapability() {
+      if (!secureTokenPromise) {
+        secureTokenPromise = fetch(SECURE + '/capability').then((r) => r.json()).then((j) => {
+          const tok = j && j.ok ? String(j.token || '') : '';
+          if (!tok) secureTokenPromise = null;
+          return tok;
+        }).catch(() => { secureTokenPromise = null; return ''; });
+      }
+      return secureTokenPromise;
+    }
+    function secureModalRemove() {
+      const cur = secureActive;
+      if (!cur) return;
+      secureActive = null;
+      try { window.removeEventListener('message', cur.onMsg); } catch { /* gone */ }
+      for (const item of cur.restore) {
+        try {
+          item.node.inert = item.inert;
+          if (item.aria === null) item.node.removeAttribute('aria-hidden'); else item.node.setAttribute('aria-hidden', item.aria);
+        } catch { /* node gone */ }
+      }
+      try { document.documentElement.style.overflow = cur.overflow; } catch { /* gone */ }
+      try { cur.host.remove(); } catch { /* gone */ }
+    }
+    function secureModalShow(pending, token) {
+      if (!pending || !pending.id) return;
+      if (secureActive && secureActive.id === pending.id) return;
+      secureModalRemove();
+      if (!document.body) return;
+      const host = document.createElement('div');
+      host.setAttribute('data-arya-secure-modal', 'true');
+      host.setAttribute('data-request-id', String(pending.id));
+      host.style.cssText = 'position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,10,14,.58);backdrop-filter:blur(3px);box-sizing:border-box;';
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'width:min(640px,94vw);max-height:92vh;display:flex;box-sizing:border-box;';
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('title', 'Secure password entry \u2014 Arya never sees what you type');
+      iframe.setAttribute('data-arya-secure-card', 'true');
+      iframe.setAttribute('referrerpolicy', 'no-referrer');
+      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+      const applyHeight = (raw) => {
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n <= 0) return;
+        const px = Math.max(320, Math.min(900, Math.round(n)));
+        iframe.style.height = px + 'px';
+      };
+      iframe.style.cssText = 'width:100%;height:620px;border:0;border-radius:14px;background:transparent;box-shadow:0 24px 70px rgba(0,0,0,.45);display:block;';
+      iframe.src = SECURE + '/card?id=' + encodeURIComponent(pending.id) + '&cardToken=' + encodeURIComponent(pending.cardToken || '') + '&token=' + encodeURIComponent(token || '');
+      wrap.appendChild(iframe); host.appendChild(wrap);
+      const restore = [];
+      for (const node of Array.from(document.body.children)) {
+        if (node === host) continue;
+        restore.push({ node, inert: Boolean(node.inert), aria: node.getAttribute('aria-hidden') });
+        try { node.inert = true; node.setAttribute('aria-hidden', 'true'); } catch { /* ignore */ }
+      }
+      const overflow = document.documentElement.style.overflow;
+      try { document.documentElement.style.overflow = 'hidden'; } catch { /* ignore */ }
+      const onMsg = (e) => {
+        if (!e || !e.data || e.source !== iframe.contentWindow) return;
+        if (e.data.type === 'arya-secure-height') applyHeight(e.data.height);
+        if (e.data.type === 'arya-secure-done') securePollOnce();
+      };
+      window.addEventListener('message', onMsg);
+      document.body.appendChild(host);
+      secureActive = { id: String(pending.id), cardToken: String(pending.cardToken || ''), host, iframe, restore, overflow, onMsg, token };
+      setTimeout(() => { try { iframe.focus(); } catch { /* ignore */ } }, 40);
+    }
+    function securePollOnce() {
+      if (!secureAlive || securePollBusy) return Promise.resolve();
+      securePollBusy = true;
+      return secureCapability().then((tok) => {
+        if (!tok) return null;
+        return fetch(SECURE + '/state?token=' + encodeURIComponent(tok)).then((r) => r.json()).then((j) => ({ tok, j }));
+      }).then((res) => {
+        if (!secureAlive || !res) return;
+        const j = res.j || {};
+        if (j.ok && j.pending) secureModalShow(j.pending, res.tok); else secureModalRemove();
+      }).catch(() => {}).then(() => { securePollBusy = false; });
+    }
+    function startSecurePromptWatcher() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      secureAlive = true;
+      const onKey = (e) => {
+        if (e.key !== 'Escape' || !secureActive) return;
+        const cur = secureActive;
+        e.preventDefault(); e.stopPropagation();
+        secureCapability().then((tok) => fetch(SECURE + '/resolve?token=' + encodeURIComponent(tok), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: cur.id, cardToken: cur.cardToken, action: 'cancel' }),
+        })).catch(() => {}).then(() => securePollOnce());
+      };
+      window.addEventListener('keydown', onKey, true);
+      const timer = setInterval(() => { securePollOnce(); }, 700);
+      securePollOnce();
+      return () => {
+        secureAlive = false;
+        clearInterval(timer);
+        window.removeEventListener('keydown', onKey, true);
+        secureModalRemove();
+      };
+    }
+    function SecureLoginRow({ phase, block }) {
+      const args = helpArgsOf(block);
+      const settled = phase === 'result';
+      const text = settled ? (block?.message?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text).join(' ').trim() : '';
+      let payload = null;
+      try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
+      const site = String(args.site || args.url || 'a site').slice(0, 140);
+      let line;
+      if (!settled) line = 'Waiting for the person to type the password for ' + site + ' in the secure card \u2014 Arya never sees it.';
+      else if (payload && (payload.status === 'saved' || payload.status === 'updated')) {
+        const label = payload.entry && payload.entry.label ? ' \u2014 ' + payload.entry.label : '';
+        line = (payload.status === 'updated' ? 'Password updated in the vault' : 'Login saved to the vault') + label + '.';
+      } else if (payload && payload.status === 'cancelled') line = 'Cancelled \u2014 nothing was saved.';
+      else if (payload && payload.status === 'timeout') line = 'Timed out \u2014 nothing was saved.';
+      else line = (payload && payload.message) ? String(payload.message).slice(0, 320) : 'Nothing was saved.';
+      return h('div', { className: 'arya-secure-row', 'data-arya-secure-row': settled ? 'settled' : 'open', role: 'status' },
+        h('style', null, '.arya-secure-row{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--dsw-alias-border-l2,#8885);border-radius:12px;padding:9px 11px;margin:6px 0;max-width:680px;font-size:13px;line-height:1.45}.arya-secure-row .pill{flex:none;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--dsw-alias-bg-layer-2,#f4f4f6);color:var(--dsw-alias-label-secondary,#666)}'),
+        h('span', { className: 'pill' }, settled ? 'Secure card' : 'Secure card \u00b7 waiting'),
+        h('span', null, line));
+    }
     function reduceSeries(state, event) {
+
       const data = event.data || {};
       if (event.type === 'tool/call' && desktopTool(data.name)) return { ...state, calls: [...state.calls, { id: data.callId, name: data.name, args: data.arguments, seq: event.seq, status: 'working' }] };
       if (event.type === 'tool/result') return { ...state, calls: state.calls.map((call) => call.id === data.message?.callId ? { ...call, message: data.message, status: resultStatus(data.message) } : call) };
@@ -3347,6 +3480,8 @@ window.__ModuleLoader__.load({
       ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__agent_browser_request_user_help', locale: NS }, HelpToolRow));
       // 3.1 rework: our own approval prompt (agent_browser_request_approval) uses the same first-class chat card.
       ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__agent_browser_request_approval', locale: NS }, HelpToolRow));
+      // 3.2: the secure password card row (metadata-only outcome; the password is typed in the plugin modal).
+      ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: 'mcp__arya_browser__vault_request_login', locale: NS }, SecureLoginRow));
       // 3.1: the picture inside the harness's own approval card (tool-permission approval).
       ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({ name: 'conversation.approval.detail', priority: -1 }, ApprovalPicture));
       // 3.1: confirm-actions question card ("Approve this change", 2 options) -> the
@@ -3359,6 +3494,7 @@ window.__ModuleLoader__.load({
     }
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, dictionaries));
+      ctx.effect(() => startSecurePromptWatcher());
       registerActivity(ctx);
       const t = ctx.locale.bind ? ctx.locale.bind(NS) : (key) => key;
       tr = t;

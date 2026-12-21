@@ -1,6 +1,6 @@
 # Arya 电脑操控（Arya Computer Use）
 
-[![Version](https://img.shields.io/badge/version-3.1.2-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.2.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)

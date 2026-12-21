@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Arya — secure password entry</title>
+<style>
+  :root { color-scheme: light dark; --bg:#ffffff; --fg:#18181b; --muted:#66666e; --line:#e2e2e8; --soft:#f5f5f7; --accent:#0a66c2; --accent-fg:#ffffff; --ok:#1a7f37; --ok-soft:#e8f5ec; --danger:#b42318; --danger-soft:#fdeceb; --warn-soft:#fff7e0; --warn:#7a4d00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1c1f; --fg:#f2f2f4; --muted:#a2a2ab; --line:#3a3b41; --soft:#25262a; --accent:#5aa9ff; --accent-fg:#0b1a2b; --ok:#57d17a; --ok-soft:#173023; --danger:#ff7b72; --danger-soft:#3a1d1b; --warn-soft:#3a2f12; --warn:#e3b341; } }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:transparent; }
+  body { color:var(--fg); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing:antialiased; }
+  .card { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  header { display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line); }
+  .lock { width:34px; height:34px; border-radius:9px; background:var(--soft); display:grid; place-items:center; flex:none; color:var(--accent); }
+  .lock svg { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .headtext { flex:1; min-width:0; }
+  h1 { margin:0; font-size:15px; font-weight:650; letter-spacing:-.01em; }
+  .sub { color:var(--muted); font-size:12px; margin-top:1px; }
+  .badge { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:.03em; background:var(--soft); color:var(--muted); white-space:nowrap; flex:none; }
+  .badge.update { background:#dbeafe; color:#1e429f; }
+  .badge.create { background:var(--ok-soft); color:var(--ok); }
+  .badge.choose { background:var(--warn-soft); color:var(--warn); }
+  @media (prefers-color-scheme: dark) { .badge.update { background:#17304f; color:#8fc4ff; } }
+  .body { padding:14px 16px 12px; }
+  .lead { margin:0 0 10px; font-size:13.5px; overflow-wrap:anywhere; }
+  .lead strong { font-weight:650; }
+  .meta-row { display:flex; gap:8px; align-items:baseline; padding:7px 10px; margin:0 0 10px; background:var(--soft); border-radius:8px; font-size:12.5px; overflow-wrap:anywhere; }
+  .meta-k { color:var(--muted); flex:none; font-weight:600; }
+  .meta-v { font-family: ui-monospace, Consolas, monospace; font-size:12px; }
+  .matches { margin:0 0 12px; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
+  .matches-title { font-size:12.5px; font-weight:650; margin:0 0 6px; }
+  .match-list { display:flex; flex-direction:column; gap:6px; }
+  .match { display:flex; align-items:flex-start; gap:8px; padding:8px 9px; border:1px solid transparent; border-radius:8px; background:var(--bg); cursor:pointer; }
+  .match:hover { border-color:var(--line); }
+  .match:has(input:checked) { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .match input { margin:3px 0 0; accent-color:var(--accent); flex:none; }
+  .m-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+  .m-label { font-weight:600; font-size:13px; overflow-wrap:anywhere; }
+  .m-sub { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+  .pill { font-size:11px; color:var(--muted); background:var(--soft); border-radius:999px; padding:1px 7px; white-space:nowrap; align-self:center; flex:none; }
+  .match-note { font-size:12.5px; color:var(--muted); margin:0; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:10px 12px; }
+  .field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .field.wide { grid-column: 1 / -1; }
+  .lab { font-size:12px; font-weight:600; color:var(--fg); }
+  .hint { font-size:11.5px; color:var(--muted); }
+  input[type="text"], input[type="password"] { width:100%; font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); outline:none; }
+  input[type="text"]:focus, input[type="password"]:focus { border-color:var(--accent); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+  input:disabled { opacity:.6; }
+  .privacy { display:flex; align-items:flex-start; gap:6px; margin:10px 0 0; font-size:12px; color:var(--muted); }
+  .privacy svg { width:13px; height:13px; margin-top:2px; flex:none; stroke:var(--ok); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .error { margin:10px 0 0; padding:8px 10px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-size:12.5px; font-weight:600; overflow-wrap:anywhere; }
+  .notice { margin:8px 0 0; font-size:12px; color:var(--warn); }
+  .actions { display:flex; align-items:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
+  .btn { font:inherit; font-weight:600; padding:8px 14px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer; }
+  .btn:hover:not(:disabled) { background:var(--soft); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+  .btn.primary:hover:not(:disabled) { filter:brightness(1.06); background:var(--accent); }
+  .btn:disabled { opacity:.48; cursor:not-allowed; }
+  .count { margin-left:auto; font-size:12px; color:var(--muted); font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .status { padding:10px 0 2px; }
+  .status h2 { margin:0 0 4px; font-size:15px; font-weight:650; }
+  .status p { margin:0; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .status.ok h2 { color:var(--ok); }
+  .status.err h2 { color:var(--danger); }
+  .status.warn h2 { color:var(--warn); }
+  footer { padding:8px 16px 10px; border-top:1px solid var(--line); color:var(--muted); font-size:11.5px; }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } .count { width:100%; margin-left:0; } }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="card" id="secure-card">
+  <header>
+    <div class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+    <div class="headtext">
+      <h1 id="card-title">Secure sign-in request</h1>
+      <div class="sub" id="card-sub">Arya Computer Use · password entry</div>
+    </div>
+    <span class="badge" id="mode-badge" data-mode="create">NEW LOGIN</span>
+  </header>
+  <div class="body">
+    <div id="loading" class="status"><p>Loading request…</p></div>
+
+    <div id="main" class="hidden">
+      <p class="lead" id="reason-line"></p>
+      <div class="meta-row hidden" id="page-row"><span class="meta-k">Page</span><span class="meta-v" id="page-value"></span></div>
+
+      <section class="matches hidden" id="matches-section" aria-label="Saved logins that match">
+        <div class="matches-title" id="matches-title">Saved login for this site</div>
+        <div class="match-list" id="match-list" role="radiogroup" aria-label="Choose which saved login to update"></div>
+        <p class="match-note hidden" id="match-note"></p>
+      </section>
+
+      <form id="form" novalidate autocomplete="off">
+        <div class="grid">
+          <label class="field" for="site-input">
+            <span class="lab">Site</span>
+            <input id="site-input" name="site" type="text" autocomplete="off" spellcheck="false" placeholder="example.com" maxlength="300">
+            <span class="hint">Host pattern, e.g. example.com or https://example.com/login</span>
+          </label>
+          <label class="field" for="username-input">
+            <span class="lab">Username</span>
+            <input id="username-input" name="username" type="text" autocomplete="off" spellcheck="false" maxlength="200" placeholder="you@example.com">
+          </label>
+          <label class="field wide" for="label-input">
+            <span class="lab">Label for this login</span>
+            <input id="label-input" name="label" type="text" autocomplete="off" spellcheck="false" maxlength="80" placeholder="Example portal">
+          </label>
+          <label class="field wide" for="password-input">
+            <span class="lab">Password</span>
+            <input id="password-input" name="password" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" aria-describedby="privacy-note">
+            <span class="hint" id="password-hint">Masked. Arya can never see or read this field.</span>
+          </label>
+        </div>
+        <p class="privacy" id="privacy-note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span>This card belongs to Arya Computer Use. Arya never sees what you type here: the password goes straight into your Windows-encrypted vault on this PC, is never sent to a website from here, and is never written into chat.</span>
+        </p>
+        <p class="notice hidden" id="choice-hint">More than one saved login matches. Choose which one to update, or create a new login.</p>
+        <div class="error hidden" id="error" role="alert"></div>
+        <div class="actions">
+          <button type="submit" class="btn primary" id="submit-btn">Save login</button>
+          <button type="button" class="btn" id="cancel-btn">Cancel</button>
+          <span class="count" id="countdown" aria-live="off"></span>
+        </div>
+      </form>
+    </div>
+
+    <div id="status-panel" class="status hidden" role="status" aria-live="polite">
+      <h2 id="status-title"></h2>
+      <p id="status-text"></p>
+    </div>
+  </div>
+  <footer>Saved locally with Windows DPAPI (your Windows account) · nothing is sent to Arya or any website</footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var BASE = '/plugins/arya/secure';
+  var params = new URLSearchParams(location.search);
+  var id = params.get('id') || '';
+  var cardToken = params.get('cardToken') || '';
+  var token = params.get('token') || '';
+  var data = null;
+  var matches = [];
+  var selection = { mode: 'create', entryId: null };
+  var saving = false;
+  var closed = false;
+  var lookupTimer = null;
+  var countdownTimer = null;
+
+  var $ = function (sel) { return document.querySelector(sel); };
+  var el = {
+    loading: $('#loading'), main: $('#main'), reason: $('#reason-line'),
+    pageRow: $('#page-row'), pageValue: $('#page-value'), badge: $('#mode-badge'),
+    matchesSection: $('#matches-section'), matchesTitle: $('#matches-title'), matchList: $('#match-list'), matchNote: $('#match-note'),
+    form: $('#form'), site: $('#site-input'), username: $('#username-input'), label: $('#label-input'), password: $('#password-input'),
+    error: $('#error'), choiceHint: $('#choice-hint'), submit: $('#submit-btn'), cancel: $('#cancel-btn'), countdown: $('#countdown'),
+    statusPanel: $('#status-panel'), statusTitle: $('#status-title'), statusText: $('#status-text'),
+  };
+
+  function api(path, query, options) {
+    var qs = new URLSearchParams(query || {});
+    qs.set('token', token);
+    return fetch(BASE + path + '?' + qs.toString(), options || {}).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'bad_response' }; }).then(function (body) { return { status: r.status, body: body }; });
+    });
+  }
+  function postJson(path, query, body) {
+    return api(path, query, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+  function reportHeight() {
+    try {
+      var h = Math.ceil(document.documentElement.getBoundingClientRect().height || document.body.scrollHeight || 0);
+      if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'arya-secure-height', height: h }, '*');
+    } catch (e) { /* no parent */ }
+  }
+  function setError(text) {
+    if (!text) { el.error.textContent = ''; el.error.classList.add('hidden'); reportHeight(); return; }
+    el.error.textContent = text; el.error.classList.remove('hidden'); reportHeight();
+  }
+  function showStatus(kind, title, text) {
+    closed = true;
+    el.main.classList.add('hidden');
+    el.statusPanel.className = 'status ' + kind;
+    el.statusPanel.classList.remove('hidden');
+    el.statusTitle.textContent = title;
+    el.statusText.textContent = text || '';
+    el.loading.classList.add('hidden');
+    reportHeight();
+  }
+  function fmtRemaining(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function selectedMatch() {
+    if (selection.mode !== 'update') return null;
+    for (var i = 0; i < matches.length; i++) if (matches[i].id === selection.entryId) return matches[i];
+    return null;
+  }
+  function updateUi() {
+    if (!data || closed) return;
+    var sel = selectedMatch();
+    var mode = matches.length === 0 || selection.mode === 'create' ? 'create' : (sel ? 'update' : 'choose');
+    if (matches.length === 0) selection = { mode: 'create', entryId: null };
+    el.badge.textContent = mode === 'update' ? (sel && sel.hasPassword === false ? 'SET PASSWORD' : 'UPDATE PASSWORD') : mode === 'choose' ? 'CHOOSE LOGIN' : 'NEW LOGIN';
+    el.badge.setAttribute('data-mode', mode);
+    el.badge.className = 'badge ' + mode;
+    if (mode === 'update') {
+      el.submit.textContent = sel && sel.hasPassword === false ? 'Set password' : 'Update password';
+    } else {
+      el.submit.textContent = 'Save login';
+    }
+    var needChoice = mode === 'choose';
+    el.choiceHint.classList.toggle('hidden', !needChoice);
+    el.submit.disabled = saving || closed || needChoice;
+    el.cancel.disabled = saving || closed;
+    el.site.disabled = saving || closed;
+    el.username.disabled = saving || closed;
+    el.label.disabled = saving || closed;
+    el.password.disabled = saving || closed;
+    el.submit.textContent = saving ? 'Saving…' : el.submit.textContent;
+    reportHeight();
+  }
+  function renderMatches() {
+    el.matchList.textContent = '';
+    if (matches.length === 0) {
+      el.matchesSection.classList.add('hidden');
+      return;
+    }
+    el.matchesSection.classList.remove('hidden');
+    el.matchesTitle.textContent = matches.length === 1 ? 'Saved login for this site' : 'Saved logins for this site (' + matches.length + ')';
+    matches.forEach(function (m) {
+      var label = document.createElement('label');
+      label.className = 'match';
+      var radio = document.createElement('input');
+      radio.type = 'radio'; radio.name = 'target'; radio.value = 'update:' + m.id;
+      radio.checked = selection.mode === 'update' && selection.entryId === m.id;
+      radio.addEventListener('change', function () { if (radio.checked) { selection = { mode: 'update', entryId: m.id }; updateUi(); } });
+      var main = document.createElement('span'); main.className = 'm-main';
+      var l = document.createElement('span'); l.className = 'm-label'; l.textContent = m.label || m.site || m.id;
+      var s = document.createElement('span'); s.className = 'm-sub'; s.textContent = m.site + ' · ' + m.username;
+      main.appendChild(l); main.appendChild(s);
+      var pill = document.createElement('span'); pill.className = 'pill'; pill.textContent = m.hasPassword === false ? 'No password yet' : 'Password saved';
+      label.appendChild(radio); label.appendChild(main); label.appendChild(pill);
+      el.matchList.appendChild(label);
+    });
+    var createLabel = document.createElement('label');
+    createLabel.className = 'match';
+    var radioC = document.createElement('input');
+    radioC.type = 'radio'; radioC.name = 'target'; radioC.value = 'create';
+    radioC.checked = selection.mode === 'create';
+    radioC.addEventListener('change', function () { if (radioC.checked) { selection = { mode: 'create', entryId: null }; updateUi(); } });
+    var mainC = document.createElement('span'); mainC.className = 'm-main';
+    var lc = document.createElement('span'); lc.className = 'm-label'; lc.textContent = 'Create a new login instead';
+    var sc = document.createElement('span'); sc.className = 'm-sub'; sc.textContent = 'Keeps the saved login unchanged; adds a new entry for this site and username.';
+    mainC.appendChild(lc); mainC.appendChild(sc);
+    createLabel.appendChild(radioC); createLabel.appendChild(mainC);
+    el.matchList.appendChild(createLabel);
+    el.matchNote.classList.add('hidden');
+  }
+  function applyLookup(result, keepSelection) {
+    matches = Array.isArray(result.matches) ? result.matches : [];
+    var prev = selection;
+    var stillThere = prev.mode === 'update' && matches.some(function (m) { return m.id === prev.entryId; });
+    if (keepSelection && prev.mode === 'create') selection = { mode: 'create', entryId: null };
+    else if (stillThere) selection = prev;
+    else if (result.selectedEntryId && matches.some(function (m) { return m.id === result.selectedEntryId; })) selection = { mode: 'update', entryId: result.selectedEntryId };
+    else if (matches.length === 1) selection = { mode: 'update', entryId: matches[0].id };
+    else selection = { mode: 'create', entryId: null };
+    renderMatches();
+    updateUi();
+  }
+  function lookupNow() {
+    if (!data || closed) return Promise.resolve();
+    var site = el.site.value.trim();
+    var username = el.username.value.trim();
+    return api('/matches', { id: id, cardToken: cardToken, site: site, username: username }).then(function (r) {
+      if (r.body && r.body.ok && r.body.valid) {
+        setError('');
+        applyLookup(r.body, true);
+      } else {
+        matches = [];
+        renderMatches();
+        updateUi();
+      }
+      reportHeight();
+    }).catch(function () { /* keep the previous list; the server validates on submit */ });
+  }
+  function scheduleLookup() {
+    if (lookupTimer) clearTimeout(lookupTimer);
+    lookupTimer = setTimeout(function () { lookupTimer = null; lookupNow(); }, 300);
+  }
+  function isExpired() {
+    return Boolean(data && Date.now() > data.expiresAt);
+  }
+  function tickCountdown() {
+    if (!data) return;
+    var left = data.expiresAt - Date.now();
+    if (left <= 0) {
+      if (!closed && !saving) showStatus('warn', 'This request expired', 'Nothing was saved. Ask Arya to open a new secure card if the login is still needed.');
+      if (el.countdown) el.countdown.textContent = 'Expired';
+      return;
+    }
+    if (!closed) el.countdown.textContent = 'Expires in ' + fmtRemaining(left);
+  }
+  function validateBeforeSubmit() {
+    var site = el.site.value.trim();
+    var username = el.username.value.trim();
+    if (!site) return 'Enter the site for this login (e.g. example.com).';
+    if (!username) return 'Enter a username.';
+    if (!el.password.value) return 'Enter a password.';
+    if (selection.mode === 'update' && !selectedMatch()) return 'Choose which saved login to update, or create a new login.';
+    return '';
+  }
+  function submit(evt) {
+    if (evt) evt.preventDefault();
+    if (saving || closed) return;
+    if (isExpired()) { tickCountdown(); return; }
+    var msg = validateBeforeSubmit();
+    if (msg) { setError(msg); if (!el.password.value) el.password.focus(); return; }
+    setError('');
+    saving = true;
+    updateUi();
+    var payload = {
+      id: id, cardToken: cardToken, action: 'submit',
+      site: el.site.value.trim(), username: el.username.value.trim(), label: el.label.value.trim(),
+      password: el.password.value,
+      target: selection.mode === 'update' ? { mode: 'update', entryId: selection.entryId } : { mode: 'create' },
+    };
+    el.password.value = '';
+    postJson('/resolve', {}, payload).then(function (r) {
+      payload.password = null;
+      saving = false;
+      if (r.body && r.body.ok && (r.body.status === 'saved' || r.body.status === 'updated')) {
+        var e = r.body.entry || {};
+        var updated = r.body.status === 'updated';
+        showStatus('ok', updated ? 'Password updated' : 'Password saved',
+          updated
+            ? 'The saved login “' + (e.label || '') + '” was updated in your vault. Arya can use it now — it was never shown to her or written in chat.'
+            : 'A new login “' + (e.label || '') + '” is in your vault. Arya can use it now — the password was never shown to her or written in chat.');
+        return;
+      }
+      if (r.status === 404 || r.status === 410 || (r.body && (r.body.error === 'not_active' || r.body.error === 'expired'))) {
+        showStatus('warn', 'This request expired', 'Nothing was saved. Ask Arya to open a new secure card if the login is still needed.');
+        return;
+      }
+      updateUi();
+      setError((r.body && r.body.message) || 'The vault could not save this login. Nothing was changed. Please try again or cancel.');
+    }).catch(function () {
+      payload.password = null;
+      saving = false;
+      updateUi();
+      setError('Could not reach the vault on this PC. Nothing was saved. Please try again or cancel.');
+    });
+  }
+  function cancel() {
+    if (saving || closed) return;
+    saving = true;
+    updateUi();
+    postJson('/resolve', {}, { id: id, cardToken: cardToken, action: 'cancel' }).then(function () {
+      saving = false;
+      showStatus('warn', 'Cancelled', 'Nothing was saved or changed.');
+    }).catch(function () {
+      saving = false;
+      showStatus('warn', 'Cancelled', 'Nothing was saved or changed.');
+    });
+  }
+
+  el.form.addEventListener('submit', submit);
+  el.cancel.addEventListener('click', cancel);
+  el.site.addEventListener('input', scheduleLookup);
+  el.username.addEventListener('input', scheduleLookup);
+  el.label.addEventListener('input', reportHeight);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !closed && !saving) { e.preventDefault(); cancel(); }
+  });
+  if (typeof ResizeObserver === 'function') {
+    try { new ResizeObserver(function () { reportHeight(); }).observe(el.statusPanel); new ResizeObserver(function () { reportHeight(); }).observe(el.main); } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('resize', reportHeight);
+
+  api('/card-data', { id: id, cardToken: cardToken }).then(function (r) {
+    if (!r.body || !r.body.ok) {
+      var expired = r.status === 410 || (r.body && r.body.error === 'expired');
+      el.loading.classList.add('hidden');
+      showStatus('warn', expired ? 'This request expired' : 'This request is no longer active', 'Nothing was saved. Ask Arya to open a new secure card if the login is still needed.');
+      return;
+    }
+    data = r.body;
+    matches = Array.isArray(data.matches) ? data.matches : [];
+    el.site.value = data.site || '';
+    el.username.value = data.username || '';
+    el.label.value = data.label || '';
+    el.reason.innerHTML = '';
+    var strong = document.createElement('strong'); strong.textContent = 'Arya needs a sign-in';
+    el.reason.appendChild(strong);
+    el.reason.appendChild(document.createTextNode(' · ' + (data.reason || 'No reason given.')));
+    if (data.page && data.page.url) {
+      el.pageRow.classList.remove('hidden');
+      el.pageValue.textContent = data.page.url;
+    }
+    if (data.selectedEntryId && matches.some(function (m) { return m.id === data.selectedEntryId; })) {
+      selection = { mode: 'update', entryId: data.selectedEntryId };
+    } else if (matches.length === 1) {
+      selection = { mode: 'update', entryId: matches[0].id };
+    } else if (matches.length > 1) {
+      selection = { mode: 'choose', entryId: null };
+    } else {
+      selection = { mode: 'create', entryId: null };
+    }
+    renderMatches();
+    el.loading.classList.add('hidden');
+    el.main.classList.remove('hidden');
+    updateUi();
+    tickCountdown();
+    countdownTimer = setInterval(tickCountdown, 250);
+    setTimeout(function () { try { el.password.focus({ preventScroll: true }); } catch (e) { /* fallback */ } reportHeight(); }, 30);
+  }).catch(function () {
+    el.loading.classList.add('hidden');
+    showStatus('err', 'Could not load this request', 'Nothing was saved. Close this card and ask Arya to try again.');
+  });
+})();
+</script>
+</body>
+</html>

@@ -18,6 +18,39 @@ written in plain text on disk: it is encrypted with your Windows account (DPAPI)
 
 You manage the vault in AryaCode at **Settings → Plugins → Computer Use → Password vault**.
 
+## When the agent needs a password: the secure card (3.2.0)
+
+The agent never asks you to type or paste a password (or a one-time code) into chat.
+When a task needs a sign-in the vault does not have — no login for that site yet, an
+entry shared as a guide with no password on this PC (`hasPassword: false`), or a saved
+password the site rejected — the agent calls `vault_request_login` with metadata only:
+the site (and optionally the login page URL it is on), the username if known, a label,
+a short reason, and optionally the id of the entry to update.
+
+AryaCode then opens a **secure password card** on top of the app, owned by the Computer
+Use plugin (not a web page the browser lane is on, and not the chat):
+
+- It shows the exact site and origin, the label, the username and **why** Arya is asking.
+- It says plainly whether it will **create a new vault login** or **update an existing one**.
+- You can correct the site, username or label on the card before saving, so a mistyped
+  site is never stored.
+- If a login matching the same site and username already exists it defaults to
+  **update in place** (every other detail you saved is kept: when to use it, the sign-in
+  steps, remember me, its browser lane, dates); if several match, you choose which one
+  (or create a new one); otherwise a new login is created.
+- The password field is masked. Its value goes straight from the card to the plugin's
+  own loopback vault route and into the Windows-encrypted vault. The agent, the chat,
+  logs and screenshots never see it; the agent's tool result carries only the status
+  (`saved`, `updated`, `cancelled` or `timeout`), the entry id, label, site, username and
+  browser lane.
+
+**Cancel** (or Esc) and letting the card time out change nothing. A finished or expired
+request cannot be submitted again. One card is open at a time. If the card cannot be
+shown, the request fails closed with a clear status — the agent is told never to fall
+back to asking for a password in chat.
+
+One-time codes, CAPTCHA and consent prompts are not passwords: they keep using the
+existing `agent_browser_request_user_help` live panel, where you type them yourself.
 ## The list at a glance
 
 ![Password vault: four saved sign-ins as cards, each with its keyword line and, where sign-in steps are saved, an Agent guide chip](vault/vault-01-list.png)

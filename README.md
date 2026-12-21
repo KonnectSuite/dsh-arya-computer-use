@@ -1,6 +1,6 @@
 # Arya Computer Use
 
-[![Version](https://img.shields.io/badge/version-3.1.2-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.2.0-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -39,6 +39,8 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
 
 [docs/3.1.0.md](docs/3.1.0.md).
 
+**3.2.0 hardens sign-in — the person types every password in a secure card inside AryaCode, never in chat.** New browser-lane tool **`vault_request_login`** takes metadata only (`site`/`url`, optional `username`, `label`, `reason`, optional `entryId`, `timeoutSeconds`) and opens the Computer Use plugin's own modal card on the person's screen (an iframe served from the plugin's loopback route, not a web page and not chat). The card shows the exact site/origin, label and username, whether it CREATES a new vault login or UPDATES an existing one, and why Arya is asking; the person can correct the site, username or label before saving. A matching saved login (same site and username, normalized) is updated in place by default and keeps every other field (`whenToUse`, `instructions`, `rememberMe`, browser lane, created dates); several matches make the person choose; otherwise a new login is created. The password is masked, posted straight from the card to the trusted local host vault store (existing DPAPI vault), and never enters a tool argument, a tool result, the chat, a session log, an audit line or a screenshot — the tool returns only metadata (`status` saved/updated/cancelled/timeout, entry id, label, site, username, browser lane). No tool accepts or returns a plaintext password — `vault_get` never decrypts it; `vault_fill` fills without revealing it. A request id is unguessable and bound to the session; one card is open at a time; cancel, timeout and replay change nothing; with the UI unavailable the call fails closed. The skill and tool descriptions now say: for a missing login call `vault_request_login` to create, and for a rejected or expired saved login request an update for that entry, then `vault_fill`. One-time codes and CAPTCHAs stay with the existing `agent_browser_request_user_help` live panel (the person types them there, never in chat). Docs: [docs/3.2.0.md](docs/3.2.0.md).
+
 **3.1.2 is guidance only — skill and docs, no engine change, no new tool.** The `arya-desktop` skill's Everyday rules now say: wait on something observable (`wait_for_text` / `wait_for_selector` / `wait_for_load`) instead of `wait_ms` (kept to 1–2 s, only when nothing observable exists); pass `observe: true` on page-changing calls as the norm for act-and-look instead of click → `wait_ms` → `snapshot`; write rich-text / contenteditable fields with real keystrokes (click the editor ref, Ctrl+A, type/press Enter, Save, reload, wait_for_text, re-read); fill date and time inputs with ISO then verify a value that depends on them, or use the page's own picker with real clicks; treat `eval` as an escape hatch for values the read tools do not expose (no eval clicks, no DOM tagging); and recover from a `covered by …` click by dismissing or scrolling the target to mid-view, taking a fresh snapshot and retrying once. From two exported sessions reviewed 2026-12-20.
 
 ## What it does
@@ -51,7 +53,7 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
   `desktop_batch`, …) and **80 browser tools in the default `core,debug,tabs` profile**
   (`agent_browser_open`, `agent_browser_snapshot`, `agent_browser_fill`, `agent_browser_download`,
   `agent_browser_batch`, `agent_browser_console`, `agent_browser_tabs_*`, …), plus the plugin's
-  four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`), and since 3.1.0 the two host-answered request tools (`agent_browser_request_user_help`, `agent_browser_request_approval`) — **82 browser + 4 vault = 86 tools** listed to Arya in the default profile.
+  five vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`, `vault_request_login`), and since 3.1.0 the two host-answered request tools (`agent_browser_request_user_help`, `agent_browser_request_approval`) — **82 browser + 4 vault = 86 tools** listed to Arya in the default profile.
 - **The tool surface is unlocked (3.0.0).** Up to 2.4.3 the browser lane listed `core` only (36
   tools), which left upload, download, wait_for_download, pdf, console, errors, clipboard, batch,
   diff, confirm/deny, frame switching, hover, drag, find and get_html unreachable without hunting
@@ -284,6 +286,7 @@ agent-browser tools:
 | `vault_get {id}` | One entry in full, instructions included. The password is never returned and is not decrypted; no host check applies to reading. |
 | `vault_fill {id, session?, submit?}` | Fills the entry's sign-in in the entry's own browser lane: with no `session` (or the entry's lane) it uses the entry's `browserSession`; a different `session` is refused `wrong_lane` (naming the lane) before anything is decrypted or a browser call is made. Checks the current page URL of that lane against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries the entry's instructions as `ownerGuide`. |
 | `vault_learn {id, whenToUse?, instructions?, rememberMe?, append?}` | The agent proposes new "For your agent" notes for an entry after it learned the site. The host validates them with the dialog’s limits and keeps them as a **pending proposal** — `vault.json` is not written. The person approves or rejects the proposal on the Password vault page (Now vs Proposed); Approve writes the exact proposed text, Reject changes nothing. The password is never read, returned or touched. |
+| `vault_request_login {site, reason, url?, username?, label?, entryId?, timeoutSeconds?}` | **3.2.0.** Opens the plugin's secure password card on the person's screen inside AryaCode for a login that is missing, has no saved password, or was rejected. Metadata in, metadata out — never a password: the person types it in the card and it goes straight to the DPAPI vault. A matching saved login is updated by default (other fields kept); `entryId` pins one; none creates a new login. Result: `status` saved / updated / cancelled / timeout, entry id, label, site, username, browser lane. |
 
 **How the agent knows a sign-in exists.** `vault_list`'s tool description states the rule — call
 `vault_list` before saying you cannot access a site, before asking the person for a login, and
@@ -318,6 +321,8 @@ add/update/delete).
 browser own password store has; there is no master password in this version. The vault file is
 `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\vault.json` and holds no key. Vault tools are on
 the web lane only; the desktop lane has none.
+
+**Secure password card (3.2.0).** `vault_request_login` never opens a form in chat: it opens the plugin's own modal card over the AryaCode window. The card shows the exact site/origin, the label, the username and why Arya is asking, says whether it creates a new vault login or updates an existing one, and lets the person correct the site, username or label first. The password field is masked; submitting posts it straight from the card to the plugin's loopback vault route and the DPAPI store — it is never in a tool argument, a tool result, the chat, the session log, the audit log or a screenshot. The tool returns metadata only: `status` (`saved` | `updated` | `cancelled` | `timeout`), entry id, label, site, username and browser lane. Updating replaces only the secret, site, username and label; `whenToUse`, `instructions`, `rememberMe`, `browserSession`, `createdAt` and guides stay. Several matching logins make the person choose. Cancel, timeout and replays change nothing; one card at a time; available only while AryaCode's UI is running (the relay answers `host_required` otherwise). See [docs/3.2.0.md](docs/3.2.0.md).
 
 ## Configuration
 

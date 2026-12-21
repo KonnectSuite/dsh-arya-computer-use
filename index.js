@@ -39,6 +39,7 @@ import { createLiveHub, LIVE_PREFIX, HELP_TOOL_WIRE, APPROVAL_TOOL_WIRE } from '
 import { browserEnv } from './mcp/policy-relay.mjs';
 import { runAgentBrowser } from './mcp/browser-data.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
+import { createSecureLogin, SECURE_PREFIX, REQUEST_TOOL_WIRE } from './mcp/secure-login.mjs';
 import { readJsonBody } from './mcp/vault-http.mjs';
 import { createBrowserDataHandler, BROWSER_PATH } from './mcp/browser-data.mjs';
 import { listEntries, vaultFilePath } from './mcp/vault.mjs';
@@ -552,6 +553,11 @@ export async function apply(ctx, config) {
   };
   const liveHub = createLiveHub({ controlDir: root, getSettings: () => desired, cli: hubCli, desktopCapture, version: PLUGIN_VERSION, log: (message) => ctx.logger.warn('dsh-arya-computer-use live: %s', message) });
   ctx.effect(() => () => { try { liveHub.close(); } catch { /* closed */ } });
+  // 3.2: secure password entry. The modal card runs on its own loopback route;
+  // the password the person types goes straight from that card to the vault
+  // store and is never part of a tool argument, a tool result or a log line.
+  const secureLogin = createSecureLogin({ controlDir: root, file: vaultFilePath(), getSettings: () => desired, version: PLUGIN_VERSION, log: (message) => ctx.logger.warn('dsh-arya-computer-use secure: %s', message) });
+  ctx.effect(() => () => { try { secureLogin.close(); } catch { /* closed */ } });
 
   // One gate for the person's takeover and for the blocking request-user-help
   // tool: while a person holds the browser, every computer-use tool call is
@@ -559,6 +565,11 @@ export async function apply(ctx, config) {
   // (the engine never sees it) and stays open while the person works.
   ctx.on('tools/execute', async (exec, next) => {
     const toolName = String(exec?.name ?? '');
+    if (toolName === REQUEST_TOOL_WIRE) {
+      const answer = await secureLogin.handleToolCall(exec);
+      const blocks = Array.isArray(answer?.content) ? answer.content : [];
+      return { isError: answer?.isError === true, content: blocks, value: { content: blocks } };
+    }
     if (toolName === HELP_TOOL_WIRE || toolName === APPROVAL_TOOL_WIRE) {
       // The harness validates a tool result's `value` against the tool output schema
       // and snapshots it as lossless JSON (ToolOutputError "value is not lossless JSON"
@@ -736,6 +747,7 @@ export async function apply(ctx, config) {
     web.effect(() => web.webServer.register({ kind: 'exact', path: BROWSER_PATH, handler: browserDataHandler }), 'arya-computer-use: browser data route');
     web.effect(() => web.webServer.register({ kind: 'exact', path: LANES_PATH, handler: lanesHandler }), 'arya-computer-use: lanes route');
     web.effect(() => web.webServer.register({ kind: 'prefix', path: LIVE_PREFIX, handler: liveHub.handler }), 'arya-computer-use: live view route');
+    web.effect(() => web.webServer.register({ kind: 'prefix', path: SECURE_PREFIX, handler: secureLogin.handler }), 'arya-computer-use: secure login route');
   });
   function statusHandler(req, res) {
     if (!isLoopbackAddress(req?.socket?.remoteAddress)) return sendJson(res, 403, { error: 'loopback_only' });

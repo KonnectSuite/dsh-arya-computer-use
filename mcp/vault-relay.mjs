@@ -34,7 +34,7 @@ export const VAULT_TOOLS = [
   {
     name: 'vault_list',
     title: 'List saved sign-ins',
-    description: "List the saved sign-ins in the Arya password vault: {id, label, site, username, whenToUse, instructions, rememberMe, browserSession, hasPassword}. rememberMe true means the person wants that site's \"Remember me\" box ticked when signing in, false means not, null means they never set it. Passwords are never returned. The vault may already hold a sign-in for the site or system a task is about: call vault_list BEFORE saying you cannot access a site, BEFORE asking the person for a login, and whenever a task names a system (a knowledge base, Outlook, Concur, a supplier portal). Each entry's whenToUse says what it unlocks and how the person would ask for it; optional query narrows the list (every word must appear in the entry's label, site, username, whenToUse or instructions, e.g. query \"knowledge base\"). Pick the entry that fits, then call vault_fill with its id and the same browser session you browse in. Never ask the person for a password and never type one from chat. Entries with hasPassword:false were shared as a guide and have no password on this PC yet. vault_learn proposes updates to these notes; the person approves them. Each entry's browserSession is its own browser lane: pass that name as session to the agent_browser_* tools while you work on that sign-in (start with agent_browser_open {url, session}). Two saved sign-ins on the same site (two Microsoft accounts) never share cookies because each has its own lane; vault_fill uses the entry's lane automatically.",
+    description: "List the saved sign-ins in the Arya password vault: {id, label, site, username, whenToUse, instructions, rememberMe, browserSession, hasPassword}. rememberMe true means the person wants that site's \"Remember me\" box ticked when signing in, false means not, null means they never set it. Passwords are never returned. The vault may already hold a sign-in for the site or system a task is about: call vault_list BEFORE saying you cannot access a site, BEFORE asking the person for a login, and whenever a task names a system (a knowledge base, Outlook, Concur, a supplier portal). Each entry's whenToUse says what it unlocks and how the person would ask for it; optional query narrows the list (every word must appear in the entry's label, site, username, whenToUse or instructions, e.g. query \"knowledge base\"). Pick the entry that fits, then call vault_fill with its id and the same browser session you browse in. Never ask the person for a password and never type one from chat: if no saved login fits, or a saved login has no password or its password is rejected, call vault_request_login so the person can type it in a secure card. Entries with hasPassword:false were shared as a guide and have no password on this PC yet: call vault_request_login with their id to ask the person to set the password in the secure card. vault_learn proposes updates to these notes; the person approves them. Each entry's browserSession is its own browser lane: pass that name as session to the agent_browser_* tools while you work on that sign-in (start with agent_browser_open {url, session}). Two saved sign-ins on the same site (two Microsoft accounts) never share cookies because each has its own lane; vault_fill uses the entry's lane automatically.",
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -60,7 +60,7 @@ export const VAULT_TOOLS = [
   {
     name: 'vault_fill',
     title: 'Fill a saved sign-in',
-    description: "Fill the username and password of a saved vault entry into the login form of the current page of the browser session you name. The entry has its own browser lane (its browserSession): omit session and vault_fill fills that lane, and you pass the same lane name as session to the agent_browser_* tools for this sign-in (agent_browser_open {url, session: '<lane>'}). Passing a different session is refused (wrong_lane): never fill a sign-in in another sign-in's lane. When vault_fill refuses for any reason, the error names the session it checked. Refuses unless the page host matches the entry site (exact host as stored, or a *.domain pattern; a stored scheme or path prefix must match too). The password is never returned, logged or echoed. With submit:true it also clicks the form submit control, or presses Enter when there is none. Default submit:false leaves the form filled so you can check it or handle a multi-step login: on a username-only step it fills the username and says the password step follows - call vault_fill again on the password page. When the entry has sign-in instructions written by the person, a successful result carries them as ownerGuide: follow them for the next step (MFA, what to pick on the site's prompts). Call vault_list first to get the id. The entry's rememberMe says whether the person wants the site's \"Remember me\" / \"Keep me signed in\" box ticked (true = tick it, false = do not tick it, null or absent = not set: use your judgement). After a successful fill, if you learned steps the entry did not already have (two-step sign-in, MFA, what to pick on prompts) or words that identify this sign-in, call vault_learn with the same id to propose them; the person approves the update before it takes effect. An entry with hasPassword:false (imported from a guide) cannot be filled until its owner sets a password on this PC.",
+    description: "Fill the username and password of a saved vault entry into the login form of the current page of the browser session you name. The entry has its own browser lane (its browserSession): omit session and vault_fill fills that lane, and you pass the same lane name as session to the agent_browser_* tools for this sign-in (agent_browser_open {url, session: '<lane>'}). Passing a different session is refused (wrong_lane): never fill a sign-in in another sign-in's lane. When vault_fill refuses for any reason, the error names the session it checked. Refuses unless the page host matches the entry site (exact host as stored, or a *.domain pattern; a stored scheme or path prefix must match too). The password is never returned, logged or echoed. With submit:true it also clicks the form submit control, or presses Enter when there is none. Default submit:false leaves the form filled so you can check it or handle a multi-step login: on a username-only step it fills the username and says the password step follows - call vault_fill again on the password page. When the entry has sign-in instructions written by the person, a successful result carries them as ownerGuide: follow them for the next step (MFA, what to pick on the site's prompts). Call vault_list first to get the id. The entry's rememberMe says whether the person wants the site's \"Remember me\" / \"Keep me signed in\" box ticked (true = tick it, false = do not tick it, null or absent = not set: use your judgement). After a successful fill, if you learned steps the entry did not already have (two-step sign-in, MFA, what to pick on prompts) or words that identify this sign-in, call vault_learn with the same id to propose them; the person approves the update before it takes effect. An entry with hasPassword:false (imported from a guide) cannot be filled until its owner sets a password on this PC: call vault_request_login with entryId set to this entry id to open the secure card, then vault_fill.",
     annotations: { readOnlyHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -87,6 +87,26 @@ export const VAULT_TOOLS = [
         append: { type: 'boolean', description: 'Add to the text already saved instead of replacing it (whenToUse joined with "; ", instructions with a new line). Default false.' },
       },
       required: ['id'],
+    },
+  },
+  {
+    name: 'vault_request_login',
+    title: 'Ask the person to enter a password in a secure card',
+    description: "Ask the person to type a site password themselves in a secure card on their screen. Use this instead of ever asking for a password or one-time code in chat. Call it when vault_list shows no saved login for the site the task needs, when a saved entry has hasPassword:false (a shared guide), or when a sign-in was rejected or the saved password looks expired and you want it replaced. Give metadata only: site (the sign-in site, e.g. example.com or https://example.com/login), url (the login page you are on if any), username if known, label (the name to show in the vault), a short reason saying why Arya needs this login, optional entryId to pin an existing login to update, and optional timeoutSeconds. NEVER pass a password, one-time code or other secret as an argument - the person types it in the card and Arya never sees it. The call waits while the secure card is open (the person can submit, cancel, or let it time out; default 180 seconds, most 240). Result metadata only: status saved (new login) or updated (existing login changed in place, its other saved details kept), entry {id, label, site, username, browserSession, hasPassword}, or cancelled/timeout with nothing changed. Then call vault_fill with the returned entry id on the login page in that browser lane. If cancelled or timed out, never fall back to asking for the password in chat; call vault_request_login again if the login is still needed.",
+    annotations: { readOnlyHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        site: { type: 'string', description: 'The sign-in site: a host such as example.com, a wildcard *.example.com, or a URL such as https://example.com/login.' },
+        url: { type: 'string', description: 'Optional: the login page the browser lane is on (http or https). Shown to the person so they can confirm the site.' },
+        username: { type: 'string', description: 'Optional: the username or e-mail for this login, if known. Shown on the card and used to find a matching saved login.' },
+        label: { type: 'string', description: 'Optional: the label to save in the vault (at most 80 characters). Defaults to the site host.' },
+        reason: { type: 'string', description: 'Required: one plain sentence shown to the person saying why Arya needs this login (for example to read the knowledge base article). Never include a password or code.' },
+        entryId: { type: 'string', description: 'Optional: the id of an existing vault entry to update (from vault_list). When omitted, a matching saved login (same site and username) is updated by default; otherwise a new login is created.' },
+        timeoutSeconds: { type: 'integer', minimum: 30, maximum: 240, description: 'How long to wait for the person (30 to 240 seconds; default 180).' },
+      },
+      required: ['site', 'reason'],
     },
   },
 ];
@@ -486,6 +506,13 @@ export async function callVaultTool(name, args = {}, { call, file, decrypt, getS
   const session = requested || 'default';
   const cdpNote = () => (typeof cfg.browserCdp === 'string' && cfg.browserCdp.trim() ? ' ' + LANE_NOTE_CDP : '');
 
+  if (name === 'vault_request_login') {
+    // Answered by the AryaCode host in tools/execute (the secure card modal). If a call ever reaches this relay process instead, refuse it rather than failing silently.
+    return errResult({
+      ok: false, error: 'host_required',
+      message: 'vault_request_login is answered by the AryaCode host, which opens the secure password card. Nothing was opened or saved; restart AryaCode or reload the Computer Use plugin so the host intercepts it.',
+    });
+  }
   if (name === 'vault_list') {
     try {
       const all = listEntries(file, cfg);
@@ -529,7 +556,7 @@ export async function callVaultTool(name, args = {}, { call, file, decrypt, getS
     const own = isOwnLane(entry);
     // A guide-imported entry has keywords and steps but no password on this PC
     // yet: refuse before any page read, any decrypt and any browser call.
-    if (!hasPassword(entry)) return errResult({ ok: false, error: 'no_password', session: requested || lane, browserSession: lane, message: 'This saved sign-in has no password saved on this PC yet (it was shared as a guide). Tell the person to set its password in Settings -> Plugins -> Computer Use -> Password vault, then call vault_fill again.' });
+    if (!hasPassword(entry)) return errResult({ ok: false, error: 'no_password', session: requested || lane, browserSession: lane, message: 'This saved sign-in has no password saved on this PC yet (it was shared as a guide). Call vault_request_login with entryId set to this entry id to ask the person to enter its password in the secure card (never ask in chat), then call vault_fill again.' });
     // 2.4.0 "one login, one lane": vault_fill fills the entry's own lane. A
     // call naming a different session is refused BEFORE any page read, decrypt
     // or browser call - an entry can never be filled into a lane that holds
