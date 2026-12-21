@@ -356,9 +356,33 @@ export function createSecureLogin(options = {}) {
   function okPayload(payload) {
     return { isError: false, payload };
   }
+  // 3.2.2: every outcome is plain JSON in the harness' authored tool-result
+  // shape. A success is { isError: false, content, value: { content } } (the
+  // canonical MCP value). A failure is { isError: true, content, error } and
+  // carries NO `value`: the tool registry's normalizeDispatchResult keeps
+  // result.error, and materializeFinalResult then requires lossless JSON.
+  // Returning a value beside isError:true (3.2.1) produced
+  // { isError:true, error: undefined, content } and the model saw only
+  // "Error: tool result must be losslessly JSON-serializable" instead of the
+  // timeout/cancelled payload.
   function asResult({ isError, payload }) {
     const text = JSON.stringify(payload);
-    return { isError, content: [{ type: 'text', text }] };
+    const content = [{ type: 'text', text }];
+    if (isError) {
+      const code = typeof payload?.error === 'string' && payload.error ? payload.error : 'vault_request_login_failed';
+      return {
+        isError: true,
+        content,
+        error: { message: 'vault_request_login: ' + code, info: { name: 'VaultRequestLoginError', code, ...(typeof payload?.status === 'string' ? { reason: payload.status } : {}) } },
+      };
+    }
+    return { isError: false, content, value: { content } };
+  }
+  // Last-resort failure for an unexpected throw inside handleToolCall: still
+  // the same plain failure shape, never a secret and never a non-JSON value.
+  function failureResult(error) {
+    void error;
+    return asResult(errPayload('internal_error', 'The secure password card could not be completed because of an internal error. Nothing was saved or changed.'));
   }
 
   async function handleToolCall(exec) {
@@ -630,7 +654,7 @@ export function createSecureLogin(options = {}) {
     return { status: 200, body: { ok: true, status, requestId: rec.id, entry: publicMeta } };
   }
 
-  function handleRequest(req, res) {
+  function handleRequest(req, res, peer) {
     const guard = sameOriginRequest(req);
     if (!guard.ok) return json(res, 403, { ok: false, error: guard.error });
     let url;
@@ -645,7 +669,7 @@ export function createSecureLogin(options = {}) {
       if (method !== 'GET') return json(res, 405, { ok: false, error: 'method_not_allowed' });
       // 3.2.1 (G-02): only the AryaCode renderer's own same-origin fetch() gets
       // the token; a navigation, an image or a foreign page gets 403.
-      const boot = rendererBootstrapRequest(req);
+      const boot = rendererBootstrapRequest(req, peer);
       if (!boot.ok) return json(res, 403, { ok: false, error: boot.error });
       return json(res, 200, { ok: true, token: capToken });
     }
@@ -737,6 +761,7 @@ export function createSecureLogin(options = {}) {
     prefix: SECURE_PREFIX,
     handler: handleRequest, handleRequest,
     handleToolCall,
+    toolFailureResult: failureResult,
     close,
     capabilityToken: () => capToken,
     state,

@@ -581,9 +581,13 @@ export async function apply(ctx, config) {
   ctx.on('tools/execute', async (exec, next) => {
     const toolName = String(exec?.name ?? '');
     if (toolName === REQUEST_TOOL_WIRE) {
-      const answer = await secureLogin.handleToolCall(exec);
-      const blocks = Array.isArray(answer?.content) ? answer.content : [];
-      return { isError: answer?.isError === true, content: blocks, value: { content: blocks } };
+      // 3.2.2: the secure broker already answers in the harness' authored
+      // tool-result shape: { isError:false, content, value } on success and
+      // { isError:true, content, error:{ message, info } } on failure - never a
+      // value beside isError:true (that failed the lossless-JSON check and hid
+      // the timeout/cancelled payload from the model).
+      try { return await secureLogin.handleToolCall(exec); }
+      catch (error) { return secureLogin.toolFailureResult(error); }
     }
     if (toolName === HELP_TOOL_WIRE || toolName === APPROVAL_TOOL_WIRE) {
       // The harness validates a tool result's `value` against the tool output schema

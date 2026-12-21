@@ -217,18 +217,41 @@ export function sameOriginRequest(req) {
 // 3.2.1 (G-02): which requests may read the per-launch capability bootstrap.
 // A page the agent's browser lane can open (top-level navigation, <img>, form,
 // or a cross-origin fetch) cannot set a custom header and is not Sec-Fetch-Mode
-// cors; only the AryaCode renderer's own same-origin fetch() carries all three.
+// cors; only the AryaCode renderer's own fetch carries all three.
+// 3.2.2 (packaged path): Electron main's forwardWebRequest() proxies every
+// dsh-app://app request to the owned Host and deletes `host`, `origin`,
+// `cookie` and `sec-fetch-site` from it, then injects the desktop-private
+// `dsh-desktop-session` cookie. The Host verifies that cookie before dispatch
+// (host-authentication-desktop) and hands this route an owner Peer
+// (peer.principal.kind === 'owner'); an unauthenticated request is refused
+// before the handler runs. So exactly two request shapes may bootstrap:
+//   direct   the renderer talks to its own origin (web host, tests):
+//            Sec-Fetch-Site: same-origin
+//   proxied  the packaged Electron renderer came through main:
+//            NO Sec-Fetch-Site and NO Origin (the proxy deleted both) AND the
+//            Host admitted the request with an owner Peer
+// Both still need the renderer-only custom header (a foreign page cannot send
+// it without a CORS preflight, which the origin guard refuses) and a fetch
+// metadata (Sec-Fetch-Mode cors|same-origin, Sec-Fetch-Dest empty). A page in
+// the agent's browser lane carries no desktop cookie, so it never gets a Peer;
+// a script that omits Sec-Fetch-Site by hand gets no Peer either.
 export const CLIENT_BOOTSTRAP_HEADER = 'x-arya-client';
-export function rendererBootstrapRequest(req) {
-  const client = String(req?.headers?.[CLIENT_BOOTSTRAP_HEADER] ?? '').trim().toLowerCase();
+export function isOwnerPeer(peer) {
+  try { return Boolean(peer) && peer.principal?.kind === 'owner'; } catch { return false; }
+}
+export function rendererBootstrapRequest(req, peer) {
+  const headers = req?.headers ?? {};
+  const client = String(headers[CLIENT_BOOTSTRAP_HEADER] ?? '').trim().toLowerCase();
   if (client !== 'aryacode') return { ok: false, error: 'renderer_only' };
-  const site = String(req?.headers?.['sec-fetch-site'] ?? '').trim().toLowerCase();
-  const mode = String(req?.headers?.['sec-fetch-mode'] ?? '').trim().toLowerCase();
-  const dest = String(req?.headers?.['sec-fetch-dest'] ?? '').trim().toLowerCase();
-  if (site !== 'same-origin') return { ok: false, error: 'renderer_only' };
+  const site = String(headers['sec-fetch-site'] ?? '').trim().toLowerCase();
+  const mode = String(headers['sec-fetch-mode'] ?? '').trim().toLowerCase();
+  const dest = String(headers['sec-fetch-dest'] ?? '').trim().toLowerCase();
+  const origin = String(headers['origin'] ?? '').trim();
   if (mode !== 'cors' && mode !== 'same-origin') return { ok: false, error: 'renderer_only' };
   if (dest && dest !== 'empty') return { ok: false, error: 'renderer_only' };
-  return { ok: true };
+  if (site === 'same-origin') return { ok: true, via: 'direct' };
+  if (site === '' && origin === '' && isOwnerPeer(peer)) return { ok: true, via: 'electron-proxy' };
+  return { ok: false, error: 'renderer_only' };
 }
 
 export function normalizeReason(value) {
@@ -1089,7 +1112,7 @@ export function createLiveHub(options = {}) {
     } catch { json(res, 404, { ok: false, error: 'snap_gone' }); }
   }
 
-  function handleRequest(req, res) {
+  function handleRequest(req, res, peer) {
     // Security guard for every live route: loopback peer, loopback Host, same Origin.
     const guard = sameOriginRequest(req);
     if (!guard.ok) return json(res, 403, { ok: false, error: guard.error });
@@ -1108,7 +1131,7 @@ export function createLiveHub(options = {}) {
       if (method !== 'GET') return json(res, 405, { ok: false, error: 'method_not_allowed' });
       // 3.2.1 (G-02): the token is issued only to the AryaCode renderer's own
       // same-origin fetch; a top-level navigation or foreign page gets nothing.
-      const boot = rendererBootstrapRequest(req);
+      const boot = rendererBootstrapRequest(req, peer);
       if (!boot.ok) return json(res, 403, { ok: false, error: boot.error });
       return json(res, 200, { ok: true, token: capToken });
     }
