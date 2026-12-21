@@ -331,7 +331,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   assert.equal(relay.facts().toolsDenied.length, 1);
   assert.equal(relay.facts().toolCount, 2); // Vercel's own tools listed after the deny filter: open + get_url
   assert.equal(relay.facts().toolsTotal, 4);
-  assert.equal(relay.facts().vaultTools, 4); // the 4 vault tools only (rework #2 split)
+  assert.equal(relay.facts().vaultTools, 5); // the 5 vault tools (4 + vault_request_login, 3.2.0)
   assert.equal(relay.facts().hostTools, 2); // request_user_help + request_approval are host-answered browser tools
 
   // A later single-page listing still yields exactly one of each.
