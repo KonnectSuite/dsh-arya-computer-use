@@ -3133,7 +3133,7 @@ window.__ModuleLoader__.load({
     // Exit or settling closes it and the chat slot keeps its pre-expand height.
     let closeOtherExpanded = null;
     const LIVE_EXPANDED_CSS = 'html.arya-live-expanded-open,html.arya-live-expanded-open body{overflow:hidden!important}';
-    function LiveFrame({ title, minHeight, maxHeight }) {
+    function LiveFrame({ title, minHeight, maxHeight, sessionId }) {
       const ref = React.useRef(null);
       const liveTok = useLiveToken();
       // The panel reports its height every second (postMessage) and, same-origin, the
@@ -3245,7 +3245,7 @@ window.__ModuleLoader__.load({
         : { width: '100%', maxWidth: '680px', display: 'block', height: frozen + 'px', border: '1px solid var(--dsw-alias-border-l2,#8885)', borderRadius: '8px', marginTop: '6px', background: '#0e0f11' };
       return h('div', { 'data-arya-live-slot': 'true', 'data-arya-expanded': expanded ? 'true' : undefined, role: expanded ? 'dialog' : undefined, 'aria-modal': expanded ? 'true' : undefined, 'aria-label': expanded ? 'Live browser — full screen' : undefined, style: expanded ? { height: frozen + 'px', maxWidth: '680px', overflow: 'visible' } : { maxWidth: '680px' } },
         h('style', null, LIVE_FIT_CSS + (expanded ? LIVE_EXPANDED_CSS : '')),
-        h('iframe', { ref, title: expanded ? 'Live browser — full screen' : title, src: liveTok ? liveAuthed(LIVE + '/panel', liveTok) : 'about:blank', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: frameStyle }));
+        h('iframe', { ref, title: expanded ? 'Live browser — full screen' : title, src: liveTok ? (liveAuthed(LIVE + '/panel', liveTok) + (sessionId ? '&session=' + encodeURIComponent(String(sessionId)) : '')) : 'about:blank', allow: 'clipboard-read; clipboard-write', 'data-arya-live-view': 'true', style: frameStyle }));
     }
 
     function outcomeFromText(text) {
@@ -3257,7 +3257,7 @@ window.__ModuleLoader__.load({
       if (/^Timed out/i.test(s)) return 'Timed out — nothing was approved';
       return '';
     }
-    function MouseToolRow({ toolName, phase, block, renderFactorySlot, loadImage, inspect, t }) {
+    function MouseToolRow({ toolName, phase, block, sessionId, renderFactorySlot, loadImage, inspect, t }) {
       // Rework #4 (D-12): feature off = 3.0.1 DOM - no live iframe on working browser rows
       // when Live view is off (capabilities read once from the host; unknown = not yet mounted).
       const caps = useLiveCaps();
@@ -3268,7 +3268,7 @@ window.__ModuleLoader__.load({
       const desktop = /^mcp__arya_desktop__/.test(String(toolName || ''));
       const callId = block?.call?.id ?? block?.callId ?? message?.callId ?? block?.id ?? null;
       return h('div', { 'data-arya-tool-wrap': desktop ? 'desktop' : 'browser' },
-        isBrowserTool(toolName) && phase !== 'result' && caps && caps.liveView !== false && h(LiveFrame, { title: 'Live browser view', minHeight: 520, maxHeight: 900 }),
+        isBrowserTool(toolName) && phase !== 'result' && caps && caps.liveView !== false && h(LiveFrame, { title: 'Live browser view', minHeight: 520, maxHeight: 900, sessionId }),
         desktop && callId && h(DesktopSnapshot, { callId, phase }),
         h('details', { className: 'arya-activity', 'data-arya-action': true },
           h('style', null, activityCss),
@@ -3290,7 +3290,7 @@ window.__ModuleLoader__.load({
       }
       return {};
     }
-    function HelpToolRow({ phase, block }) {
+    function HelpToolRow({ phase, block, sessionId }) {
       const args = helpArgsOf(block);
       const settled = phase === 'result';
       const callId = block?.call?.id ?? block?.callId ?? block?.message?.callId ?? block?.id ?? null;
@@ -3315,7 +3315,7 @@ window.__ModuleLoader__.load({
         // Rework #2b: the open card IS the live panel — its own header carries the state pill, the site,
         // the reason, the ask and the private line, so the outer row no longer repeats them and the whole
         // card fits one screen with no inner scroll. Text-only approval (snapshots off) is the same panel.
-        !settled && h(LiveFrame, { title: 'Browser — live view, take control, approve with a picture', minHeight: 420, maxHeight: 1400 }),
+        !settled && h(LiveFrame, { title: 'Browser — live view, take control, approve with a picture', minHeight: 420, maxHeight: 1400, sessionId }),
         settled && (outcomeLine
           ? (ourTitle && ourTitle !== outcomeLine && h('div', { className: 'ttl' }, ourTitle))
           : h('div', { className: 'ttl' }, ourTitle || 'A request for your help')),

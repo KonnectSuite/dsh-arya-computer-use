@@ -141,7 +141,7 @@
   </header>
   <div class="viewport" id="viewport" tabindex="0" aria-label="Page the browser lane is on. While you are in control, clicks and typing go to the page.">
     <img id="frame" alt="Screen of the page Arya is working on" class="hidden" draggable="false">
-    <div class="empty" id="empty">No picture yet.</div>
+    <div class="empty" id="empty">Waiting for browser activity…</div>
     <div class="targethl hidden" id="targethl"><span id="targlabel">Target</span></div>
   </div>
   <div class="prompt hidden" id="prompt" role="alert">
@@ -284,7 +284,7 @@
     if (shotsOff) emptyEl.textContent = "Screenshots are off, so there's no picture. Turn on 'Let Arya take screenshots' in Settings → Plugins → Computer Use.";
     else if (liveOff) emptyEl.textContent = 'Live view is off — pictures are snapshots only.';
     else if (reconnecting) emptyEl.textContent = lastFrameAt ? 'Live view disconnected — reconnecting… Showing the last picture.' : 'Live view disconnected — reconnecting…';
-    else emptyEl.textContent = 'No picture yet.';
+    else emptyEl.textContent = 'Waiting for browser activity…';
     const ht = hostAndTitle(live);
     $('title').textContent = ht.host || 'Browser';
     const showSecond = Boolean(ht.title) && ht.title !== ht.host && ht.title !== (ht.host || 'Browser');
@@ -424,8 +424,12 @@
   setInterval(countdown, 500);
   setInterval(reportHeight, 1000);
 
+  let liveGen = null;
   function showFrame(f) {
     if (!f || !f.data) return;
+    // 3.2.3: a frame from another lane/generation or another conversation never paints here.
+    if (f.gen !== undefined && liveGen !== null && f.gen !== liveGen) return;
+    if (f.convId && session && String(f.convId) !== String(session)) return;
     if (seq && f.seq && f.seq < seq) return;
     seq = f.seq || seq; lastFrameAt = Date.now();
     if (Number(f.w) > 0 && Number(f.h) > 0) { frameW = Number(f.w); frameH = Number(f.h); }
@@ -443,9 +447,20 @@
   let es;
   function connect() {
     es = new EventSource(withToken('/plugins/arya/live/stream?session=' + encodeURIComponent(session)));
-    es.addEventListener('hello', e => { state = JSON.parse(e.data); lease = state.lease; render(); });
+    es.addEventListener('hello', e => { state = JSON.parse(e.data); lease = state.lease; liveGen = (state.live && state.live.gen !== undefined) ? state.live.gen : null; render(); });
     es.addEventListener('frame', e => showFrame(JSON.parse(e.data)));
-    es.addEventListener('status', e => { if (state) state.live = JSON.parse(e.data); render(); });
+    // 3.2.3: the hub switched lane or conversation: forget the old picture and show a neutral card.
+    es.addEventListener('reset', e => {
+      let d = {}; try { d = JSON.parse(e.data) || {}; } catch (err) { d = {}; }
+      liveGen = d.gen !== undefined ? d.gen : liveGen;
+      seq = 0; lastFrameAt = 0; frameW = 0; frameH = 0;
+      const img = $('frame'); img.classList.add('hidden'); img.removeAttribute('src'); img.style.opacity = '';
+      $('empty').classList.remove('hidden');
+      document.documentElement.classList.remove('has-frame');
+      if (state) { state.live = { ...(state.live || {}), wanted: false, connected: false, screencasting: false, url: '', title: '', frameAt: null, seq: null, gen: liveGen, lane: d.lane || '' }; }
+      render();
+    });
+    es.addEventListener('status', e => { const s = JSON.parse(e.data); if (state) state.live = s; if (s && s.gen !== undefined) liveGen = s.gen; render(); });
     es.addEventListener('lease', e => { lease = JSON.parse(e.data); if (state) state.lease = lease; render(); });
     es.addEventListener('prompt', e => { const p = JSON.parse(e.data); if (state) state.prompt = p.cleared ? null : p; render(); });
     es.addEventListener('snapshot', () => {});

@@ -308,6 +308,43 @@ export function holdMessage(sessionId, lease) {
   return `${HELD_BY_PERSON}: another conversation is listening — the person is in control of the browser right now. Wait for that request to finish.`;
 }
 
+/* ------------------------------------------------- lane helpers (pure) */
+
+// agent-browser keeps one daemon per --session name; '' is its default daemon.
+// A tool call's `session` argument names another lane, and the literal 'default'
+// sentinel (used by the vault tools for the host's default lane) resolves to the
+// configured default session.
+export function resolveLaneName(value, defaultLane = '') {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw || raw === 'default') return String(defaultLane ?? '').trim();
+  return raw;
+}
+
+// The lane a browser tool call runs in: its explicit `session` argument, else
+// the lane the relay itself defaults to (settings.browserSession).
+export function laneFromToolArgs(args, defaultLane = '') {
+  const p = parseArgs(args);
+  return resolveLaneName(p?.session, defaultLane);
+}
+
+// A vault_fill with no explicit session fills its entry's own lane; its result
+// payload { session, browserSession } names the lane it actually used.
+export function laneFromToolResult(result, defaultLane = '') {
+  let payload = null;
+  try { payload = result?.structuredContent ?? null; } catch { payload = null; }
+  if (!payload) {
+    try {
+      const text = Array.isArray(result?.content) ? result.content.filter((c) => c && c.type === 'text').map((c) => c.text).join('') : '';
+      if (text) payload = JSON.parse(text);
+    } catch { payload = null; }
+  }
+  if (!payload || typeof payload !== 'object') return '';
+  for (const key of ['session', 'browserSession']) {
+    if (typeof payload[key] === 'string' && payload[key].trim()) return resolveLaneName(payload[key], defaultLane);
+  }
+  return '';
+}
+
 /* ---------------------------------------------------------------- the hub */
 
 export function createLiveHub(options = {}) {
@@ -339,8 +376,12 @@ export function createLiveHub(options = {}) {
   const withToken = (urlPath) => urlPath + (urlPath.includes('?') ? '&' : '?') + 'token=' + capToken;
 
   const state = {
-    frame: null,                 // {seq, data, meta, at}
-    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null, lastRealTabId: null, blankRecover: null, blankPending: null, activeTabId: '', lastBrowserTool: '', lastBrowserToolAt: 0 },
+    frame: null,                 // {seq, data, meta, at, lane}
+    stream: { wanted: false, enabled: false, port: null, ws: null, connected: false, screencasting: false, viewport: null, url: '', title: '', lastError: null, retry: 0, timer: null, lastRealTabId: null, blankRecover: null, blankPending: null, activeTabId: '', lastBrowserTool: '', lastBrowserToolAt: 0, lane: defaultLaneName(), engine: null },
+    conversationId: null,        // the conversation whose browser action the hub follows
+    lane: defaultLaneName(),     // active browser lane (agent-browser --session name; '' = default daemon)
+    laneByConversation: new Map(), // conversationId -> lane it last browsed in
+    streamGen: 0,                // bumped on every lane/conversation switch; stale sockets and frames are dropped
     lease: null,                 // {sessionId, token, since, lastSeen, expiresAt}
     prompt: null,                // {id, sessionId, kind, reason, title, detail, snapId, createdAt, expiresAt, resolve, controlled}
     approval: null,              // {sessionId, callId, toolName, at, snapId}
@@ -366,6 +407,110 @@ export function createLiveHub(options = {}) {
     } catch { /* audit is best effort */ }
   }
   ensureDirs();
+
+  /* -------------------------------------------------- lanes + conversations */
+
+  function defaultLaneName() {
+    const s = getSettings() || {};
+    return String(s.browserSession ?? '').trim();
+  }
+
+  // The lane a conversation last browsed in; a conversation never seen before
+  // starts on the configured default lane (not on whatever lane was shown last).
+  function laneForConversation(conversationId) {
+    const key = conversationId == null ? '' : String(conversationId);
+    if (key && state.laneByConversation.has(key)) return state.laneByConversation.get(key);
+    if (!key || key === String(state.conversationId ?? '')) return state.lane;
+    return defaultLaneName();
+  }
+
+  // A viewer belongs to one conversation (the panel iframe's ?session=). A viewer
+  // with no conversation (standalone panel, legacy) sees whatever is followed; a
+  // viewer whose conversation the hub has not followed yet (conversationId null)
+  // also sees the active view, so a standalone panel keeps working.
+  function viewerMatches(viewer, conversationId = state.conversationId) {
+    if (!viewer || !viewer.sessionId) return true;
+    if (conversationId == null) return true;
+    return String(viewer.sessionId) === String(conversationId);
+  }
+
+  function viewerSeesSnapshot(viewer, rec) {
+    if (!viewer || !viewer.sessionId) return true;
+    if (!rec || rec.sessionId == null) return true;
+    return String(rec.sessionId) === String(viewer.sessionId);
+  }
+
+  // Forget everything the old lane/conversation showed: the picture, url, title,
+  // tabs and any in-flight socket. The generation bump makes every late frame or
+  // status from the old socket a no-op.
+  function resetView() {
+    state.streamGen += 1;
+    const ws = state.stream.ws;
+    state.stream.ws = null;
+    try { ws?.close(); } catch { /* closed */ }
+    if (state.stream.timer) { clearTimeout(state.stream.timer); state.stream.timer = null; }
+    state.frame = null;
+    state.lastSnapshot = null;
+    cancelBlankPending();
+    state.stream.connected = false; state.stream.screencasting = false; state.stream.viewport = null;
+    state.stream.enabled = false; state.stream.port = null; state.stream.retry = 0;
+    state.stream.url = ''; state.stream.title = ''; state.stream.activeTabId = '';
+    state.stream.lastRealTabId = null; state.stream.blankRecover = null;
+    state.stream.lastBrowserTool = ''; state.stream.lastBrowserToolAt = 0;
+    state.stream.engine = null;
+  }
+
+  function notifyReset() {
+    const payload = { gen: state.streamGen, lane: state.lane, conversationId: state.conversationId, at: now() };
+    for (const viewer of [...state.viewers]) if (viewerMatches(viewer)) sendEvent(viewer, 'reset', payload);
+    broadcastStatus();
+  }
+
+  // Make `lane` the lane the hub shows and follows for `conversationId`. Switching
+  // lane OR conversation clears the old picture and restarts the stream on the new
+  // lane (when opts.start); while the person holds control for another conversation
+  // the view is never moved away from them.
+  function activateLane(lane, conversationId = null, opts = {}) {
+    const target = resolveLaneName(lane, defaultLaneName());
+    const conv = conversationId == null ? null : String(conversationId);
+    const convChanged = Boolean(conv && state.conversationId != null && conv !== String(state.conversationId));
+    const laneChanged = target !== state.lane;
+    const oldLane = state.stream.lane || state.lane;
+    if (conv) state.laneByConversation.set(conv, target);
+    if (!laneChanged && !convChanged) {
+      if (conv) state.conversationId = conv;
+      state.lane = target;
+      return { switched: false, lane: target, conversationId: state.conversationId };
+    }
+    const lease = leaseActive();
+    if (lease && lease.sessionId != null && conv && String(lease.sessionId) !== conv) {
+      return { switched: false, lane: state.lane, conversationId: state.conversationId, held: true };
+    }
+    const wasStreaming = Boolean(state.stream.wanted || state.stream.enabled || state.stream.ws);
+    resetView();
+    state.lane = target;
+    state.stream.lane = target;
+    if (conv) state.conversationId = conv;
+    const liveOn = getSettings().liveViewEnabled !== false && getSettings().pixelTools !== false;
+    const shouldStream = liveOn && opts.start === true;
+    audit({ type: 'view.follow', lane: target, fromLane: oldLane, conversationId: state.conversationId, why: opts.why || null, laneChanged, convChanged, stream: shouldStream });
+    notifyReset();
+    if (oldLane !== target && wasStreaming) { try { cli(['stream', 'disable', '--json'], 4000, oldLane); } catch { /* best effort */ } }
+    if (shouldStream) startStream(target);
+    else state.stream.wanted = false; // nothing is streaming on the new lane until its own call starts it
+    return { switched: true, lane: target, conversationId: state.conversationId };
+  }
+
+  // A prompt-raising call (help / approval) follows its own conversation; the lane
+  // is the one that conversation last browsed in.
+  function followConversation(exec, opts = {}) {
+    const conv = sessionIdOf(exec);
+    if (!conv) return { switched: false };
+    const remembered = state.laneByConversation.get(String(conv));
+    const lane = typeof opts.lane === 'string' ? opts.lane : (remembered !== undefined ? remembered : defaultLaneName());
+    const liveOn = getSettings().liveViewEnabled !== false && getSettings().pixelTools !== false;
+    return activateLane(lane, conv, { why: opts.why || 'prompt', start: liveOn });
+  }
 
   /* ---------------------------------------------------------- snapshots */
 
@@ -433,22 +578,25 @@ export function createLiveHub(options = {}) {
     try {
       ensureDirs();
       const sessionId = extra.sessionId ?? state.lease?.sessionId ?? null;
+      const lane = extra.lane !== undefined ? resolveLaneName(extra.lane, defaultLaneName()) : laneForConversation(sessionId);
       const frame = state.frame;
       const id = randomBytes(12).toString('hex');
       let rec;
       // Rework #8: a frame drawn while the stream sat on a blank popup tab is never
       // saved as a snapshot; fall back to the CLI screenshot, which follows the tab
       // the hub switched back to.
-      if (frame && frame.blankTab !== true && !isBlankTabUrl(state.stream.url) && now() - frame.at < FRAME_FRESH_MS) {
+      // 3.2.3: only a frame from the lane this snapshot is for can be used, and the
+      // CLI fallback asks that same lane (--session), never a different daemon.
+      if (frame && (frame.lane ?? state.lane) === lane && frame.blankTab !== true && !isBlankTabUrl(state.stream.url) && now() - frame.at < FRAME_FRESH_MS) {
         const bytes = Buffer.from(frame.data, 'base64');
         const file = join(snapsDir, `${id}.jpg`);
         writeFileSync(file, bytes);
-        rec = { id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/jpeg', w: frame.meta?.deviceWidth ?? null, h: frame.meta?.deviceHeight ?? null, takenAt: frame.at, source: 'frame', hash: pictureHash(bytes) };
+        rec = { id, sessionId, lane, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? (lane === state.lane ? state.stream.title : '') ?? ''), file, mime: 'image/jpeg', w: frame.meta?.deviceWidth ?? null, h: frame.meta?.deviceHeight ?? null, takenAt: frame.at, source: 'frame', hash: pictureHash(bytes) };
       } else {
         const file = join(snapsDir, `${id}.png`);
-        const r = cli(['screenshot', file, '--json'], 8000);
+        const r = cli(['screenshot', file, '--json'], 8000, lane);
         if (!r?.ok || !existsSync(file) || statSync(file).size < 100) { try { unlinkSync(file); } catch { /* none */ } return null; }
-        rec = { id, sessionId, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? state.stream.title ?? ''), file, mime: 'image/png', w: null, h: null, takenAt: now(), source: 'cli', hash: pictureHash(readFileSync(file)) };
+        rec = { id, sessionId, lane, kind, callId: extra.callId ?? null, caption: scrubCaption(extra.caption ?? (lane === state.lane ? state.stream.title : '') ?? ''), file, mime: 'image/png', w: null, h: null, takenAt: now(), source: 'cli', hash: pictureHash(readFileSync(file)) };
       }
       if (extra.changeGate) {
         const key = String(sessionId ?? '');
@@ -477,7 +625,7 @@ export function createLiveHub(options = {}) {
   function frameEvent() {
     const f = state.frame;
     if (!f) return null;
-    return { seq: f.seq, data: f.data, w: f.meta?.deviceWidth ?? null, h: f.meta?.deviceHeight ?? null, ts: f.meta?.timestamp ?? f.at, at: f.at };
+    return { seq: f.seq, data: f.data, w: f.meta?.deviceWidth ?? null, h: f.meta?.deviceHeight ?? null, ts: f.meta?.timestamp ?? f.at, at: f.at, lane: f.lane ?? state.lane, gen: state.streamGen, convId: state.conversationId };
   }
 
   function streamPublic() {
@@ -490,33 +638,48 @@ export function createLiveHub(options = {}) {
       port: st.port, url: scrubCaption(st.url), title: oneLine(st.title, 120), viewport: st.viewport,
       frameAt: state.frame?.at ?? null, seq: state.frame?.seq ?? null, lastError: st.lastError,
       maxFps: STREAM_MAX_FPS,
+      lane: st.lane || state.lane, conversationId: state.conversationId, gen: state.streamGen,
     };
   }
 
+  // 3.2.3: a viewer of another conversation is never shown the active lane's
+  // address, title, status or connection: it gets the same shape, neutral.
+  function streamPublicFor(viewer) {
+    const pub = streamPublic();
+    if (viewerMatches(viewer)) return pub;
+    return { ...pub, wanted: false, enabledNow: false, connected: false, screencasting: false, port: null, url: '', title: '', viewport: null, frameAt: null, seq: null, lastError: null, lane: laneForConversation(viewer?.sessionId), conversationId: viewer?.sessionId ?? null, gen: 0 };
+  }
+
+  function broadcastStatus() {
+    for (const viewer of [...state.viewers]) sendEvent(viewer, 'status', streamPublicFor(viewer));
+  }
+
   // One decoded message from agent-browser's stream socket (ws.onmessage and tests).
-  function handleStreamMessage(msg) {
+  function handleStreamMessage(msg, fromLane = state.stream.lane || state.lane) {
     if (!msg || typeof msg !== 'object') return;
+    const lane = resolveLaneName(fromLane, defaultLaneName());
+    if (lane !== (state.stream.lane || state.lane)) return; // a late message from a lane we no longer follow
     const ws = state.stream.ws;
     if (msg.type === 'frame' && typeof msg.data === 'string') {
       const blankTab = isBlankTabUrl(state.stream.url);
-      state.frame = { seq: msg.seq, data: msg.data, meta: msg.metadata ?? {}, at: now(), blankTab };
+      state.frame = { seq: msg.seq, data: msg.data, meta: msg.metadata ?? {}, at: now(), blankTab, lane: state.stream.lane || state.lane, gen: state.streamGen, convId: state.conversationId };
       try { ws?.send(JSON.stringify({ type: 'ack', seq: msg.seq })); } catch { /* closed */ }
       const payload = frameEvent();
-      for (const viewer of state.viewers) sendEvent(viewer, 'frame', payload);
+      for (const viewer of state.viewers) if (viewerMatches(viewer)) sendEvent(viewer, 'frame', payload);
       return;
     }
     if (msg.type === 'status') {
       state.stream.screencasting = Boolean(msg.screencasting);
       state.stream.viewport = Number.isFinite(msg.viewportWidth) ? { w: msg.viewportWidth, h: msg.viewportHeight } : null;
       if (msg.engine) state.stream.engine = msg.engine;
-      broadcast('status', streamPublic());
+      broadcastStatus();
       return;
     }
     if (msg.type === 'url') {
       const nextUrl = String(msg.url ?? '');
       state.stream.url = nextUrl;
       if (!isBlankTabUrl(nextUrl)) cancelBlankPending();
-      broadcast('status', streamPublic());
+      broadcastStatus();
       return;
     }
     if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
@@ -527,7 +690,7 @@ export function createLiveHub(options = {}) {
         state.stream.url = String(active.url ?? state.stream.url ?? '');
       }
       recoverBlankActiveTab(active, msg.tabs);
-      broadcast('status', streamPublic());
+      broadcastStatus();
     }
   }
 
@@ -585,7 +748,7 @@ export function createLiveHub(options = {}) {
     if (waitedSinceTool >= 0 && waitedSinceTool < TAB_INTENT_GRACE_MS && TAB_INTENT_TOOLS.has(st.lastBrowserTool)) return;
     // Has the page written anything into the popup? One bounded eval in the active tab.
     let content = -1;
-    try { content = popupContentLength(cli(['eval', POPUP_CONTENT_EVAL, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS)); } catch { content = -1; }
+    try { content = popupContentLength(cli(['eval', POPUP_CONTENT_EVAL, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS, state.stream.lane)); } catch { content = -1; }
     if (content > 0) {
       // The page filled the popup: it is a real page, leave it active and follow it.
       st.lastRealTabId = popupId;
@@ -596,56 +759,71 @@ export function createLiveHub(options = {}) {
     }
     st.blankRecover = { tabId: popupId, to: prevId, at: now(), outcome: 'still_blank' };
     audit({ type: 'stream.blank_tab_recover', from: popupId, to: prevId, tool: st.lastBrowserTool || null });
-    try { cli(['tab', prevId, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS); } catch { /* bounded: one try per popup tab */ }
+    try { cli(['tab', prevId, '--json'], BLANK_RECOVER_CLI_TIMEOUT_MS, state.stream.lane); } catch { /* bounded: one try per popup tab */ }
   }
 
-  function connectWs(port) {
+  function connectWs(port, gen = state.streamGen, lane = state.stream.lane || state.lane) {
     const WS = globalThis.WebSocket;
     if (typeof WS !== 'function') { state.stream.lastError = 'no_websocket'; return; }
     let ws;
     try { ws = new WS(`ws://127.0.0.1:${port}/?pacing=ack&maxFps=${STREAM_MAX_FPS}`); } catch (error) { state.stream.lastError = 'ws_open_failed'; scheduleRetry(); return; }
     state.stream.ws = ws;
+    const current = () => gen === state.streamGen && lane === (state.stream.lane || state.lane);
     ws.onopen = () => {
+      if (!current() || state.stream.ws !== ws) { try { ws.close(); } catch { /* closed */ } return; }
       state.stream.connected = true; state.stream.lastError = null; state.stream.retry = 0;
       try { ws.send(JSON.stringify({ type: 'config', maxFps: STREAM_MAX_FPS, pacing: 'ack' })); } catch { /* closed */ }
-      broadcast('status', streamPublic());
+      broadcastStatus();
     };
     ws.onmessage = (ev) => {
+      // 3.2.3: a late frame from an old lane's socket can never be painted into the
+      // lane the hub follows now (generation + lane guard).
+      if (!current()) return;
       let msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
-      handleStreamMessage(msg);
+      handleStreamMessage(msg, lane);
     };
     ws.onclose = () => {
       if (state.stream.ws === ws) state.stream.ws = null;
+      if (gen !== state.streamGen) return;
       state.stream.connected = false; state.stream.screencasting = false;
-      broadcast('status', streamPublic());
+      broadcastStatus();
       if (state.stream.wanted) scheduleRetry();
     };
-    ws.onerror = () => { state.stream.lastError = 'ws_error'; };
+    ws.onerror = () => { if (gen === state.streamGen) state.stream.lastError = 'ws_error'; };
   }
 
   function scheduleRetry() {
     if (state.stream.timer || !state.stream.wanted) return;
     const delay = Math.min(8000, 800 * Math.pow(2, Math.min(4, state.stream.retry)));
     state.stream.retry += 1;
-    state.stream.timer = setTimeout(() => { state.stream.timer = null; if (state.stream.wanted) startStream(); }, delay);
+    state.stream.timer = setTimeout(() => { state.stream.timer = null; if (state.stream.wanted) startStream(state.stream.lane || state.lane); }, delay);
     state.stream.timer.unref?.();
   }
 
-  function startStream() {
+  function startStream(lane = state.lane) {
     const s = getSettings() || {};
     if (s.liveViewEnabled === false) { state.stream.lastError = 'live_view_off'; return false; }
     if (s.pixelTools === false) { state.stream.lastError = 'screenshots_off'; return false; }
     if (typeof globalThis.WebSocket !== 'function') { state.stream.lastError = 'no_websocket'; return false; }
+    const target = resolveLaneName(lane, defaultLaneName());
+    if (state.stream.lane !== target && (state.stream.wanted || state.stream.ws)) {
+      // Never keep the old lane's socket under a new lane's name.
+      resetView();
+    }
+    state.stream.lane = target;
+    state.lane = target;
+    if (!state.stream.laneByConvSet) { state.stream.laneByConvSet = true; }
+    if (state.conversationId != null) state.laneByConversation.set(String(state.conversationId), target);
     state.stream.wanted = true;
     let r = null;
-    try { r = cli(['stream', 'enable', '--json'], 8000); } catch (error) { state.stream.lastError = 'cli_failed'; }
+    try { r = cli(['stream', 'enable', '--json'], 8000, target); } catch (error) { state.stream.lastError = 'cli_failed'; }
     const port = Number(r?.json?.data?.port ?? r?.json?.port ?? 0);
     if (r?.ok && port > 0) {
       state.stream.enabled = true; state.stream.port = port; state.stream.lastError = null;
-      if (!state.stream.ws || state.stream.ws.readyState > 1) connectWs(port);
+      if (!state.stream.ws || state.stream.ws.readyState > 1) connectWs(port, state.streamGen, target);
       return true;
     }
-    state.stream.lastError = r?.ok === false ? 'stream_enable_failed' : 'stream_enable_failed';
+    state.stream.lastError = 'stream_enable_failed';
     scheduleRetry();
     return false;
   }
@@ -653,30 +831,59 @@ export function createLiveHub(options = {}) {
   // Called when the browser lane runs a tool: with live view on, this is what
   // starts the stream so frames and free snapshots exist by the time the
   // person looks. With live view off, snapshots still come from the CLI.
+  // 3.2.3: a call's `session` argument names the lane it runs in; the hub follows
+  // that lane (a vault_fill without one names its lane only in its result).
   function noteBrowserStep(exec) {
     const s = getSettings() || {};
     state.lastActivityAt = now();
+    const name = String(exec?.name ?? '');
     // Rework #8: remember which browser tool is running, so a blank tab the agent
     // asked for (tab new / tab switch / click with newTab) is never undone.
-    const shortTool = String(exec?.name ?? '').replace(/^mcp__arya_browser__agent_browser_/, '');
+    const shortTool = name.replace(/^mcp__arya_browser__agent_browser_/, '');
     const toolArgs = parseArgs(exec?.arguments);
+    const conversationId = sessionIdOf(exec);
+    const liveOn = s.liveViewEnabled !== false && s.pixelTools !== false;
+    const isVaultFill = shortTool === 'vault_fill' || /(?:^|__)vault_fill$/.test(name);
+    const explicit = typeof toolArgs?.session === 'string' && toolArgs.session.trim() ? toolArgs.session.trim() : '';
     state.stream.lastBrowserTool = (toolArgs?.newTab === true || toolArgs?.new_tab === true) ? 'tab_new' : shortTool;
     state.stream.lastBrowserToolAt = now();
+    if (isVaultFill && !explicit) {
+      // Its lane is the entry's own lane, known only from the result: follow the
+      // conversation now (a conversation switch still clears the old picture) and
+      // let afterBrowserStep switch the lane to the one its answer names. Never
+      // start a stream on the default lane in the meantime.
+      const conv = conversationId == null ? null : String(conversationId);
+      if (conv && (state.conversationId == null || conv !== String(state.conversationId))) {
+        activateLane(laneForConversation(conv), conv, { why: shortTool, start: false });
+      }
+      return;
+    }
+    const lane = explicit ? resolveLaneName(explicit, defaultLaneName()) : defaultLaneName();
+    activateLane(lane, conversationId, { why: shortTool, start: liveOn });
     // Rework #4 (D-11): the live stream follows Live view and screenshots, never the
     // snapshot switch - snapshotsEnabled:false only removes the snapshot cards.
-    if (s.liveViewEnabled !== false && s.pixelTools !== false) {
-      if (!state.stream.wanted) startStream();
-    }
+    if (liveOn && !state.stream.wanted) startStream(state.lane);
   }
 
   function afterBrowserStep(exec, result) {
     const s = getSettings() || {};
+    const name = String(exec?.name ?? '');
+    const short = name.replace(/^mcp__arya_browser__agent_browser_/, '');
+    // 3.2.3: a vault_fill without an explicit session names its lane only in its
+    // answer (payload session / browserSession). Follow that lane for this
+    // conversation, then take the picture from it.
+    if (short === 'vault_fill' || /(?:^|__)vault_fill$/.test(name)) {
+      const answered = laneFromToolResult(result, defaultLaneName());
+      if (answered) {
+        const liveOn = s.liveViewEnabled !== false && s.pixelTools !== false;
+        activateLane(answered, sessionIdOf(exec), { why: 'vault_fill', start: liveOn });
+      }
+    }
     if (s.snapshotsEnabled === false || s.pixelTools === false) return;
-    const short = String(exec?.name ?? '').replace(/^mcp__arya_browser__agent_browser_/, '');
     const callId = callIdOf(exec);
     const isError = result?.isError === true;
     if (!isError && s.snapshotAfterSteps !== false && PAGE_CHANGING_TOOLS.has(short)) {
-      if (!state.stream.wanted && s.liveViewEnabled !== false && s.pixelTools !== false) startStream();
+      if (!state.stream.wanted && s.liveViewEnabled !== false && s.pixelTools !== false) startStream(state.lane);
       const sessionId = sessionIdOf(exec);
       const key = String(sessionId ?? '');
       const at = now();
@@ -725,13 +932,15 @@ export function createLiveHub(options = {}) {
 
   function stopStream() {
     const hadStream = Boolean(state.stream.enabled || state.stream.ws);
+    const lane = state.stream.lane || state.lane;
     state.stream.wanted = false;
+    state.streamGen += 1;
     if (state.stream.timer) { clearTimeout(state.stream.timer); state.stream.timer = null; }
     try { state.stream.ws?.close(); } catch { /* closed */ }
     state.stream.ws = null; state.stream.connected = false; state.stream.screencasting = false; state.stream.enabled = false; state.stream.port = null;
     cancelBlankPending();
     state.stream.lastRealTabId = null; state.stream.blankRecover = null; state.stream.activeTabId = ''; state.stream.lastBrowserTool = ''; state.stream.lastBrowserToolAt = 0;
-    try { if (hadStream) cli(['stream', 'disable', '--json'], 4000); } catch { /* best effort */ }
+    try { if (hadStream) cli(['stream', 'disable', '--json'], 4000, lane); } catch { /* best effort */ }
   }
 
   /* ---------------------------------------------------------------- lease */
@@ -759,12 +968,17 @@ export function createLiveHub(options = {}) {
   }
 
   function takeControl(sessionId) {
+    if (sessionId === '') sessionId = null;
+    // 3.2.3: control is only ever taken of the conversation (and lane) the hub shows.
+    if (sessionId != null && state.conversationId != null && String(sessionId) !== String(state.conversationId)) return { ok: false, error: 'not_the_shown_conversation', lease: leasePublic() };
     const current = leaseActive();
     if (current && current.sessionId !== sessionId) return { ok: false, error: 'other_session_in_control', lease: leasePublic() };
     const ttl = holdTtl();
+    const shownLane = state.stream.lane || state.lane;
     const lease = current ?? { sessionId: sessionId ?? null, token: randomBytes(16).toString('hex'), since: now() };
     lease.lastSeen = now();
     lease.expiresAt = Math.min(now() + ttl, lease.since + 15 * 60 * 1000);
+    lease.lane = shownLane;
     state.lease = lease;
     if (state.prompt && (state.prompt.sessionId === sessionId || sessionId == null)) { state.prompt.controlled = true; state.prompt.controlSince ??= now(); state.prompt.extend?.(ttl); }
     audit({ type: current ? 'lease.refresh' : 'lease.take', sessionId: lease.sessionId, expiresAt: lease.expiresAt });
@@ -798,6 +1012,7 @@ export function createLiveHub(options = {}) {
     if (!lease) return { ok: false, error: 'not_in_control' };
     if (sessionId != null && lease.sessionId !== sessionId) return { ok: false, error: 'not_yours' };
     if (!token || token !== lease.token) return { ok: false, error: 'bad_token' };
+    if (lease.lane !== undefined && lease.lane !== (state.stream.lane || state.lane)) return { ok: false, error: 'lane_changed' };
     const ws = state.stream.ws;
     if (!ws || ws.readyState !== 1) return { ok: false, error: 'stream_not_connected' };
     pruneInputRate();
@@ -965,6 +1180,7 @@ export function createLiveHub(options = {}) {
 
   async function handleHelpCall(exec) {
     const args = parseArgs(exec?.arguments);
+    followConversation(exec, { why: 'help' });
     if (getSettings().liveViewEnabled !== false && state.stream.wanted === false) startStream();
     const title = redactText(args.prompt ?? args.title ?? 'The agent needs your help', 200);
     const detail = redactText(args.detail ?? '', 500);
@@ -987,6 +1203,7 @@ export function createLiveHub(options = {}) {
   // before an action it should not take alone. The host answers the call itself.
   async function handleApprovalCall(exec) {
     const args = parseArgs(exec?.arguments);
+    followConversation(exec, { why: 'approval' });
     if (getSettings().liveViewEnabled !== false && state.stream.wanted === false) startStream();
     const action = redactText(args.action ?? args.prompt ?? args.title ?? 'Approve an action', 200);
     const changes = redactText(args.changes ?? args.detail ?? '', 300);
@@ -1071,13 +1288,13 @@ export function createLiveHub(options = {}) {
     return {
       ok: true, at: now(), version, sessionId,
       lease: leasePublic(),
-      live: streamPublic(),
-      snapshot: publicSnap(state.lastSnapshot),
+      live: streamPublicFor({ sessionId }),
+      snapshot: publicSnap(state.lastSnapshot && viewerSeesSnapshot({ sessionId }, state.lastSnapshot) ? state.lastSnapshot : ([...state.snapshots.values()].filter((rec) => viewerSeesSnapshot({ sessionId }, rec)).slice(-1)[0] ?? null)),
       prompt: promptPublic(),
       approval: approvalPublic(),
       question: questionPublic(),
       help: state.lastHelp ? { ...state.lastHelp, line: helpOutcomeLine(state.lastHelp) } : null,
-      snapshots: [...state.snapshots.values()].slice(-6).reverse().map(publicSnap),
+      snapshots: [...state.snapshots.values()].filter((rec) => viewerSeesSnapshot({ sessionId }, rec)).slice(-6).reverse().map(publicSnap),
       capabilities: { snapshots: s.snapshotsEnabled !== false && s.pixelTools !== false, liveView: s.liveViewEnabled !== false, screenshots: s.pixelTools !== false, desktopTakeover: false, desktopSnapshots: typeof options.desktopCapture === 'function' && s.snapshotsEnabled !== false, holdTimeoutSec: Math.round(holdTtl() / 1000), helpTimeoutSec: clampNumber(s.helpTimeoutSec, MIN_HELP_TIMEOUT_SEC, MAX_HELP_TIMEOUT_SEC, DEFAULT_HELP_TIMEOUT_SEC) },
     };
   }
@@ -1158,20 +1375,24 @@ export function createLiveHub(options = {}) {
       const viewer = { res, sessionId };
       state.viewers.add(viewer);
       sendEvent(viewer, 'hello', publicState(sessionId));
-      if (state.frame) sendEvent(viewer, 'frame', frameEvent());
+      // 3.2.3: only a viewer of the conversation the hub follows gets its picture.
+      if (state.frame && viewerMatches(viewer)) sendEvent(viewer, 'frame', frameEvent());
       const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* gone */ } }, 15000);
       ping.unref?.();
       const cleanup = () => { clearInterval(ping); state.viewers.delete(viewer); };
       req.on('close', cleanup); res.on('close', cleanup); res.on('error', cleanup);
-      if (s.liveViewEnabled !== false && s.pixelTools !== false) { if (!state.stream.wanted) startStream(); }
+      // 3.2.3: opening a live card never starts a stream on its own: the stream is
+      // started by the browser call of the conversation it belongs to (lane routing).
+      // A standalone panel with no conversation yet keeps the old auto-start.
+      if (s.liveViewEnabled !== false && s.pixelTools !== false && state.conversationId == null && !state.stream.wanted) startStream(state.lane);
       return;
     }
     if (method === 'GET' && sub === '/frame') {
       const f = state.frame;
-      if (!f) { try { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); } catch { return; } }
+      if (!f || !viewerMatches({ sessionId })) { try { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); } catch { return; } }
       try {
         const bytes = Buffer.from(f.data, 'base64');
-        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Aria-Seq': String(f.seq ?? '') });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Aria-Seq': String(f.seq ?? ''), 'X-Aria-Lane': encodeURIComponent(f.lane ?? state.lane), 'X-Aria-Gen': String(state.streamGen) });
         return res.end(bytes);
       } catch { return; }
     }

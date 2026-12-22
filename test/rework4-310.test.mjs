@@ -248,7 +248,7 @@ test('rework4 D-12: the working-row live card mounts only when the host says liv
   assert.ok(client.includes("LIVE + '/state'"), 'capabilities come from the host state route');
   assert.ok(client.includes('function readLiveCaps()'));
   // the request / approval card is the prompt itself and still mounts (with snapshots and without Take control)
-  assert.ok(client.includes("!settled && h(LiveFrame, { title: 'Browser — live view, take control, approve with a picture', minHeight: 420, maxHeight: 1400 })"));
+  assert.ok(client.includes("!settled && h(LiveFrame, { title: 'Browser — live view, take control, approve with a picture', minHeight: 420, maxHeight: 1400, sessionId })"));
 });
 
 /* --------------------------------------------------------- small notes */

@@ -531,10 +531,14 @@ export async function apply(ctx, config) {
   // request_user_help prompts, approval/question snapshots). All its CLI calls
   // reach the same lane daemon the browser relay drives: same --session /
   // --namespace and the same browserEnv(settings).
-  const hubCli = (args, timeoutMs) => {
+  const hubCli = (args, timeoutMs, lane) => {
     const flags = [];
-    const session = String(desired.browserSession ?? '').trim();
-    if (session) flags.push('--session', session);
+    // 3.2.3: the live hub follows the browser lane a conversation's tool calls use.
+    // `lane` is that lane's --session name ('' = the default daemon, 'default' = the
+    // same); without it the configured default lane is used, exactly as before.
+    const fromLane = lane !== undefined && lane !== null;
+    const session = fromLane ? String(lane).trim() : String(desired.browserSession ?? '').trim();
+    if (session && !(fromLane && session === 'default')) flags.push('--session', session);
     const namespace = String(desired.browserNamespace ?? '').trim();
     if (namespace) flags.push('--namespace', namespace);
     const env = { ...browserEnv(desired, process.env), AGENT_BROWSER_STREAM_MAX_WIDTH: '1280', AGENT_BROWSER_STREAM_QUALITY: '60' };

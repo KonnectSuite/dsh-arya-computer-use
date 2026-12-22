@@ -363,7 +363,7 @@ test('rework2 copy: the needs-you card and the in-control state say what the UX 
   assert.ok(client.includes('liveCapability()'));
   assert.ok(client.includes("LIVE + '/capability'"));
   assert.ok(client.includes("liveAuthed(LIVE + '/state', tok)"));
-  assert.ok(client.includes("liveTok ? liveAuthed(LIVE + '/panel', liveTok) : 'about:blank'"));
+  assert.ok(client.includes("liveTok ? (liveAuthed(LIVE + '/panel', liveTok) + (sessionId ? '&session=' + encodeURIComponent(String(sessionId)) : '')) : 'about:blank'"));
 });
 
 test('rework2 hand-back: done takes an After you picture keyed by the call and /help-of answers the settled row', async () => {
