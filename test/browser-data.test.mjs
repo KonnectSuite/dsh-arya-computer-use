@@ -42,7 +42,7 @@ test('2.3.0/2.4.0 clear browser data: the lane follows browserArgs — session n
   // the restart-stable session name: nothing in the lane randomises it per task
   const relay = readFileSync(join(ROOT, 'mcp', 'policy-relay.mjs'), 'utf8');
   assert.ok(relay.includes("if (session) args.push('--session', session);"), 'only the configured session name is passed; no per-task random name');
-  assert.ok(relay.includes("const session = text(settings.browserSession);"));
+  assert.ok(relay.includes("const session = text(lane) || text(settings.browserSession);"), '3.3.0: a lane child gets its own --session; the configured one is the default');
   // 2.4.0: no server-wide restore key and no --restore flag; persistence is per call (restore: true on open / tab_new)
   assert.equal('AGENT_BROWSER_RESTORE' in browserEnv({ browserSession: 'arya', browserRememberSessions: true }, {}), false);
   assert.equal('AGENT_BROWSER_RESTORE' in browserEnv({}, { AGENT_BROWSER_RESTORE: 'stray' }), false);

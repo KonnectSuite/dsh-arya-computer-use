@@ -29,7 +29,8 @@
 //    this relay actually started and how many tools were listed.
 
 import { spawn } from 'node:child_process';
-import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, platform, arch } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -253,6 +254,123 @@ export function rememberRestoreEnabled(settings = {}) {
   return true;
 }
 
+// 3.3.0: a private, persistent Chrome profile for every browser lane.
+//
+// Remember used to be a snapshot only: cookies + localStorage/sessionStorage
+// restored into a brand-new temp Chrome profile on every run. Everything else a
+// signed-in site keeps (IndexedDB, service workers, cache, cookies for domains
+// other than the first URL's host, device bindings) was thrown away, so SSO
+// sites such as Microsoft/Outlook and Infor CSD asked for a password again the
+// next day even with "stay signed in" ticked. With Remember on, and no
+// operator-chosen browserProfile / browserStateFile / browserCdp / Allowed
+// domains, every lane now launches Chrome on its own user-data-dir under
+// ~/.agent-browser/profiles/<namespace>/<lane dir>/, so that lane's whole
+// browser state survives the browser closing and the app restarting, and two
+// lanes (two saved sign-ins, or the default lane) never share a Chrome profile.
+// The directory name carries a hash of the exact lane name, so names that
+// differ only by case cannot collide on Windows.
+//
+// Remember off, or any explicit operator profile/state file, CDP attachment or
+// Allowed domains list, keeps the previous behaviour (fresh temp profile).
+export const LANE_DIR_NAME = /^[\p{L}\p{N}_-]{1,64}$/u;
+
+// One filesystem-safe directory name for a lane or namespace ("lane-default-…").
+export function profileDirPart(name) {
+  const value = text(name) || 'default';
+  const hash = createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 10);
+  const safe = LANE_DIR_NAME.test(value) ? value : 'x';
+  return `lane-${safe}-${hash}`;
+}
+
+export function laneProfilesEnabled(settings = {}) {
+  if (!rememberRestoreEnabled(settings)) return false;
+  if (text(settings.browserProfile)) return false;
+  if (text(settings.browserStateFile)) return false;
+  return true;
+}
+
+export function laneProfileRoot(settings = {}, home = homedir()) {
+  const namespace = text(settings.browserNamespace) || 'default';
+  return join(home, '.agent-browser', 'profiles', profileDirPart(namespace));
+}
+
+// The profile directory a lane owns (whether or not Remember is on right now).
+export function browserProfileDir(settings = {}, lane = '', home = homedir()) {
+  const name = text(lane) || text(settings.browserSession) || 'default';
+  return join(laneProfileRoot(settings, home), profileDirPart(name));
+}
+
+// The directory browserEnv() passes for this lane, or null when lanes keep the
+// old temp-profile behaviour.
+export function laneProfileDir(settings = {}, lane = '', home = homedir()) {
+  if (!laneProfilesEnabled(settings)) return null;
+  return browserProfileDir(settings, lane, home);
+}
+
+// Create the lane's profile folder (user-only where the platform has POSIX
+// modes; on Windows the folder inherits the private %USERPROFILE% ACL). Returns
+// the directory, or null when this configuration does not use one.
+export function ensureLaneProfile(settings = {}, lane = '', home = homedir()) {
+  const dir = laneProfileDir(settings, lane, home);
+  if (!dir) return null;
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { chmodSync(dir, 0o700); } catch { /* Windows: no POSIX mode */ }
+    return dir;
+  } catch (error) {
+    process.stderr.write(`arya browser lane: could not create the profile folder for '${lane}': ${error.message}\n`);
+    return null;
+  }
+}
+
+// Which lane a tool call belongs to: its own `session` argument, else the
+// configured default lane ('default' when none is set).
+export function laneNameOf(args, settings = {}) {
+  const given = args && typeof args === 'object' && typeof args.session === 'string' ? args.session.trim() : '';
+  return given || text(settings.browserSession) || 'default';
+}
+
+export const LANE_INIT_ID = 'arya-lane-init-';
+
+// 3.3.0 one-time migration: a lane that already has an agent-browser saved
+// state snapshot (~/.agent-browser/sessions/v2@.<lane>.*.json, written by the
+// 2.4.0-3.2.x Remember snapshots) keeps its files. When the lane's NEW
+// persistent profile has never been launched, the first open replays that
+// snapshot once (restore: true) so its cookies are written into the profile;
+// from then on restore stays off and the profile is the source of truth. A
+// profile Chrome has already written to is never seeded (that is the stale
+// overwrite measured beside a live profile), and no state file is deleted
+// here: old snapshots stay on disk until the person clears browser data.
+export const LANE_SEED_MARKER = '.arya-seeded';
+
+export function savedStateDir(home = homedir()) { return join(home, '.agent-browser', 'sessions'); }
+
+export function savedStateForLane(lane, home = homedir()) {
+  const key = text(lane) || 'default';
+  let names = [];
+  try { names = readdirSync(savedStateDir(home)); } catch { return false; }
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const v2 = new RegExp('^v2@\\.' + esc + '\\.[^/\\\\]+\\.json(?:\\.enc)?$');
+  const legacy = new RegExp('^' + esc + '\\.json(?:\\.enc)?$');
+  return names.some((name) => v2.test(name) || legacy.test(name));
+}
+
+export function laneSeedPending(settings = {}, lane = '', home = homedir()) {
+  if (!laneProfilesEnabled(settings)) return false;
+  const dir = browserProfileDir(settings, lane, home);
+  try {
+    if (existsSync(join(dir, LANE_SEED_MARKER))) return false;
+    if (existsSync(join(dir, 'Default'))) return false;
+  } catch { return false; }
+  return savedStateForLane(lane, home);
+}
+
+export function markLaneSeeded(settings = {}, lane = '', home = homedir()) {
+  if (!laneProfilesEnabled(settings)) return false;
+  const dir = browserProfileDir(settings, lane, home);
+  try { mkdirSync(dir, { recursive: true, mode: 0o700 }); writeFileSync(join(dir, LANE_SEED_MARKER), JSON.stringify({ at: new Date().toISOString() })); return true; } catch { return false; }
+}
+
 // The agent-browser MCP server command line (flags after `mcp`). Only --tools
 // (the tool profile, chosen once at server start) and --session (the default
 // session name) are passed here: those are the only two the 0.45.1 MCP server
@@ -261,7 +379,7 @@ export function rememberRestoreEnabled(settings = {}) {
 // --headed, --idle-timeout, --confirm-actions, --cdp and --executable-path on
 // `mcp` are dropped for the CLI child it starts per tool call. Every such
 // setting goes through browserEnv() instead.
-export function browserArgs(settings = {}) {
+export function browserArgs(settings = {}, lane = '') {
   const args = [shimPath(), 'mcp'];
   const tools = text(settings.browserTools);
   if (tools) args.push('--tools', tools);
@@ -284,7 +402,7 @@ export function browserArgs(settings = {}) {
   // (One --confirm-actions flag per action was also wrong for a flag parser:
   // the CLI keeps only the last value. One comma-joined
   // AGENT_BROWSER_CONFIRM_ACTIONS replaces the loop.)
-  const session = text(settings.browserSession);
+  const session = text(lane) || text(settings.browserSession);
   if (session) args.push('--session', session);
   // 2.4.0 Remember me, per lane: agent-browser's `mcp` server takes only --tools
   // and --session from us, so no restore flag is passed here. The relay adds
@@ -310,7 +428,7 @@ export function idleTimeoutMs(value) {
 }
 
 // Environment for the daemon (see browserArgs for why these go through env).
-export function browserEnv(settings = {}, base = process.env) {
+export function browserEnv(settings = {}, base = process.env, lane = '') {
   const env = { ...base };
   const executablePath = text(settings.browserExecutablePath);
   if (executablePath) env.AGENT_BROWSER_EXECUTABLE_PATH = executablePath;
@@ -350,6 +468,13 @@ export function browserEnv(settings = {}, base = process.env) {
   // _CA_CERT, _USE_SYSTEM_CA, _CONFIRM_ACTIONS).
   const profile = text(settings.browserProfile);
   if (profile) env.AGENT_BROWSER_PROFILE = profile;
+  // 3.3.0: per-lane persistent profile (see laneProfileDir). Only the lane
+  // named here gets its own directory; callers with no lane (pure settings
+  // inspection) get the old environment.
+  else if (lane) {
+    const laneDir = laneProfileDir(settings, lane);
+    if (laneDir) env.AGENT_BROWSER_PROFILE = laneDir;
+  }
   const state = text(settings.browserStateFile);
   if (state) env.AGENT_BROWSER_STATE = state;
   if (settings.browserHeaded === true) env.AGENT_BROWSER_HEADED = '1';
@@ -560,7 +685,7 @@ function attachDownloads(result, got) {
   return { ...result, content, structuredContent: next };
 }
 
-export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDenied = null, vault = false, vaultOptions = {}, restore = null, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null, downloads = null, audit = null, maxWaitMs = MAX_RELAY_WAIT_MS } = {}) {
+export function createPolicyRelay({ lane = 'desktop', child, childFor = null, laneOf = null, primaryKey = '', seed = null, denied = [], getDenied = null, vault = false, vaultOptions = {}, restore = null, write = (line) => process.stdout.write(line + '\n'), observe = null, onFacts = null, downloads = null, audit = null, maxWaitMs = MAX_RELAY_WAIT_MS } = {}) {
   const pendingVault = new Map();
   const pendingList = new Set();
   const pendingCalls = new Map();
@@ -577,12 +702,59 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
   const facts = { toolCount: null, toolsTotal: null, toolsDenied: null, vaultTools: null, hostTools: null };
   const deniedNow = () => new Set(typeof getDenied === 'function' ? (getDenied() ?? []) : denied);
 
+  // 3.3.0 per-lane children (browser lane). Without childFor the relay is the
+  // single-child relay it always was: every line goes to `child`. With childFor
+  // the relay keeps one `agent-browser mcp` child per browser lane, because
+  // agent-browser 0.45.1 reads AGENT_BROWSER_PROFILE from the environment of
+  // the process it runs in: a tools/call naming session X is written to lane
+  // X's child (started on first use with that lane's profile), while
+  // initialize / tools/list and notifications stay on the primary child.
+  const pool = typeof childFor === 'function';
+  const laneFn = typeof laneOf === 'function' ? laneOf : () => primaryKey;
+  const poolChildren = new Map();
+  function addPoolChild(key, c) {
+    const entry = { child: c, outBuf: '', outDecoder: new StringDecoder('utf8'), key };
+    poolChildren.set(key, entry);
+    if (c.stdout) {
+      c.stdout.on('data', (chunk) => {
+        entry.outBuf += typeof chunk === 'string' ? chunk : entry.outDecoder.write(chunk);
+        let cut;
+        while ((cut = entry.outBuf.indexOf('\n')) >= 0) {
+          const line = entry.outBuf.slice(0, cut);
+          entry.outBuf = entry.outBuf.slice(cut + 1);
+          if (line.length) handleChildLine(line, key);
+        }
+      });
+      c.stdout.on('end', () => {
+        entry.outBuf += entry.outDecoder.end();
+        if (entry.outBuf) { handleChildLine(entry.outBuf, key); entry.outBuf = ''; }
+      });
+    }
+    if (typeof c.on === 'function') {
+      c.on('exit', () => { if (poolChildren.get(key) === entry) poolChildren.delete(key); });
+    }
+    return entry;
+  }
+  function poolEntryFor(key) {
+    let entry = poolChildren.get(key);
+    if (entry) return entry;
+    const c = childFor(key);
+    if (!c) throw new Error('no engine process for browser lane ' + key);
+    return addPoolChild(key, c);
+  }
+  function writeToPool(key, line) {
+    const entry = poolEntryFor(key);
+    entry.child.stdin.write(line + '\n');
+  }
+
   function callChildTool(name, args) {
     return new Promise((resolve) => {
       const id = `arya-vault-${++seq}`;
       pendingVault.set(id, resolve);
       try {
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+        const line = JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+        if (pool) writeToPool(laneFn(name, args), line);
+        else child.stdin.write(line + '\n');
       } catch (error) {
         pendingVault.delete(id);
         resolve({ isError: true, content: [{ type: 'text', text: String(error?.message ?? error) }] });
@@ -632,10 +804,13 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     } catch { /* observation must never break a call */ }
   }
 
-  function handleChildLine(line) {
+  function handleChildLine(line, fromKey = null) {
+    const fromPrimary = !pool || fromKey === primaryKey;
     let msg = null;
     try { msg = JSON.parse(line); } catch { /* not JSON: forward as-is */ }
-    if (!msg) { writeModel(line); return; }
+    if (!msg) { if (fromPrimary) writeModel(line); return; }
+    // The relay's own initialize greeting for a lane child: never shown to the host.
+    if (typeof msg.id === 'string' && msg.id.startsWith(LANE_INIT_ID)) return;
     if (msg.id !== undefined && pendingVault.has(msg.id)) {
       const resolve = pendingVault.get(msg.id);
       pendingVault.delete(msg.id);
@@ -698,6 +873,9 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         if (navigationClearsLiveSecret(call.name, result)) liveSecrets.release();
         if (result !== msg.result || annotated) writeModel(JSON.stringify({ ...msg, result }));
         else writeModel(line);
+        // 3.3.0: the one-time seed replay finished on a fresh persistent
+        // profile: remember it so later opens never replay the snapshot again.
+        if (call.restoreInjected && seed && typeof seed.done === 'function') { try { seed.done(call.key); } catch { /* best effort */ } }
       };
       // MCP-level errors (bad arguments and the like) come back at once: there is no
       // download to wait for (measured: "path must be a string" used to sit behind
@@ -722,14 +900,20 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       finishWith(msg.result, null);
       return;
     }
-    writeModel(line);
+    // A lane child's own notifications are noise to the host; only the primary
+    // child speaks for the lane (its tools/list is the one the host cached).
+    if (fromPrimary) writeModel(line);
   }
 
   function handleHostLine(line) {
     let msg = null;
     try { msg = JSON.parse(line); } catch { /* not JSON */ }
-    if (!msg) { child.stdin.write(line + '\n'); return; }
+    if (!msg) {
+      if (pool) { try { writeToPool(primaryKey, line); } catch { /* primary gone */ } return; }
+      child.stdin.write(line + '\n'); return;
+    }
     let rewritten = false;
+    let targetKey = primaryKey;
     if (msg.method === 'tools/call' && msg.id !== undefined) {
       const name = msg.params?.name;
       let args = msg.params?.arguments ?? {};
@@ -764,10 +948,12 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
       // not set (2.4.3: the engine refuses restore together with an allowlist). An explicit
       // restore from the caller is left alone; later calls in the session keep
       // restoring because the session's daemon keeps the setting.
+      if (pool) targetKey = laneFn(name, args);
+      let restoreInjected = false;
       if (restore !== null && args.restore === undefined && (name === 'agent_browser_open' || name === 'agent_browser_tab_new')) {
         let on = false;
-        try { on = typeof restore === 'function' ? Boolean(restore()) : Boolean(restore); } catch { on = false; }
-        if (on) { args = { ...args, restore: true }; msg.params.arguments = args; rewritten = true; }
+        try { on = typeof restore === 'function' ? Boolean(restore(targetKey)) : Boolean(restore); } catch { on = false; }
+        if (on) { args = { ...args, restore: true }; msg.params.arguments = args; rewritten = true; restoreInjected = true; }
       }
       // 3.0: agent_browser_download needs a destination (vendor schema: path is
       // required — without it the engine answers "path must be a string"). When the
@@ -787,12 +973,22 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
           }
         }
       }
-      pendingCalls.set(msg.id, { name, args, at: Date.now(), dl: downloads ? downloads.begin(name, args) : null });
+      pendingCalls.set(msg.id, { name, args, at: Date.now(), dl: downloads ? downloads.begin(name, args) : null, key: targetKey, restoreInjected });
       if (pendingCalls.size > MAX_PENDING_CALLS) pendingCalls.delete(pendingCalls.keys().next().value);
     }
     if (msg.method === 'tools/list' && msg.id !== undefined) {
       pendingList.add(msg.id);
       if (!msg.params?.cursor) { listingTotal = 0; listingKept = 0; }
+    }
+    if (pool) {
+      try {
+        writeToPool(targetKey, rewritten ? JSON.stringify(msg) : line);
+      } catch (error) {
+        if (msg.method === 'tools/call' && msg.id !== undefined) {
+          writeModel(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'browser lane unavailable: ' + String(error?.message ?? error) } }));
+        }
+      }
+      return;
     }
     child.stdin.write((rewritten ? JSON.stringify(msg) : line) + '\n');
   }
@@ -825,7 +1021,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
     inBuf += inDecoder.end();
     if (inBuf) { handleHostLine(inBuf); inBuf = ''; }
   }
-  return { onChildData, endChild, onHostData, endHost, pendingVault, pendingList, liveSecrets, facts: () => ({ ...facts }), state: () => ({ ...state }) };
+  return { onChildData, endChild, onHostData, endHost, addChild: (key, c) => addPoolChild(key, c), poolSize: () => poolChildren.size, pendingVault, pendingList, liveSecrets, facts: () => ({ ...facts }), state: () => ({ ...state }) };
 }
 
 // Re-list notification: the host's cached tools/list answer depends on the
@@ -887,6 +1083,11 @@ async function main() {
   let nativeMode = 'shim';
   let env = process.env;
   let base;
+  // 3.3.0 browser lane: per-lane persistent profiles (lanePool = spawn one MCP
+  // child per lane; null = the single-child relay used before).
+  let lanePool = null;
+  let defaultLaneKey = '';
+  let laneChildren = null;
 
   if (lane === 'desktop') {
     const found = desktopNativeBin();
@@ -917,7 +1118,7 @@ async function main() {
       trace: settings.desktopTrace === true ? traceFile : null,
     };
   } else {
-    const args = browserArgs(settings);
+    let args = browserArgs(settings);
     const found = await nativeBin();
     native = found?.bin ?? null;
     nativeMode = found?.mode ?? 'shim';
@@ -926,12 +1127,47 @@ async function main() {
     } else {
       ensureExecutable(native);
     }
-    env = browserEnv(settings);
-    child = native
-      ? spawn(native, args.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env })
-      : spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
+    if (laneProfilesEnabled(settings)) {
+      // 3.3.0: one private persistent Chrome profile per browser lane; one
+      // `agent-browser mcp` child per lane (its environment carries that
+      // lane's AGENT_BROWSER_PROFILE). Children start on first use; the default
+      // lane's child is also the primary MCP child for initialize / tools/list.
+      defaultLaneKey = text(settings.browserSession) || 'default';
+      laneChildren = new Set();
+      lanePool = (key) => {
+        const laneEnv = browserEnv(settings, process.env, key);
+        const laneArgs = browserArgs(settings, key);
+        const dir = laneProfileDir(settings, key);
+        if (dir) {
+          try { mkdirSync(dir, { recursive: true, mode: 0o700 }); try { chmodSync(dir, 0o700); } catch { /* Windows */ } }
+          catch (error) { process.stderr.write(`arya browser lane: profile folder for '${key}': ${error.message}\n`); }
+        }
+        const c = native
+          ? spawn(native, laneArgs.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: laneEnv })
+          : spawn(process.execPath, laneArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: laneEnv });
+        if (c.stderr) c.stderr.pipe(process.stderr);
+        c.on('error', (error) => { process.stderr.write(`arya browser lane (${key}): engine error: ${error.message}\n`); });
+        // Each lane child is its own MCP server: greet it once; the relay
+        // swallows the answer (LANE_INIT_ID).
+        try {
+          c.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: LANE_INIT_ID + key, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'arya-lane-relay', version: '1' } } }) + '\n');
+          c.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+        } catch { /* the first call reports a dead child */ }
+        laneChildren.add(c);
+        return c;
+      };
+      env = browserEnv(settings, process.env, defaultLaneKey);
+      args = browserArgs(settings, defaultLaneKey);
+      child = lanePool(defaultLaneKey);
+    } else {
+      env = browserEnv(settings);
+      child = native
+        ? spawn(native, args.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env })
+        : spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
+    }
     base = {
       lane, server: 'agent-browser mcp', native, nativeMode,
+      laneProfiles: laneProfilesEnabled(settings),
       toolsProfile: text(settings.browserTools) || 'core',
       flags: args.slice(args.indexOf('mcp') + 1),
       env: Object.keys(env).filter((k) => k.startsWith('AGENT_BROWSER_')),
@@ -962,22 +1198,44 @@ async function main() {
   const relay = createPolicyRelay({
     lane,
     child,
+    ...(lanePool ? { childFor: lanePool, laneOf: (_name, args) => laneNameOf(args, readSettings()), primaryKey: defaultLaneKey } : {}),
     getDenied: () => deniedTools(lane, readSettings()),
     downloads: lane === 'browser' ? createDownloadManager({ dir: downloadDirNow, sessionDefault: () => text(readSettings().browserSession) || 'default' }) : null,
     audit: (entry) => { try { if (entry?.tool) appendAudit(join(control, 'audit.jsonl'), entry); } catch { /* best effort */ } },
     vault: lane === 'browser',
     vaultOptions: lane === 'browser' ? { getSettings: readSettings } : {},
-    restore: lane === 'browser' ? () => rememberRestoreEnabled(readSettings()) : null,
+    // 3.3.0: with per-lane persistent profiles the profile is the source of
+    // truth; a restore replay would put the OLDER saved snapshot over newer
+    // profile state (measured: it replaced a cookie updated after the last
+    // save). Snapshot restore stays only where a profile cannot be used (an
+    // explicit browserProfile / state file, or Remember off).
+    restore: lane === 'browser' ? (key) => {
+      const now = readSettings();
+      if (!rememberRestoreEnabled(now)) return false;
+      if (!laneProfilesEnabled(now)) return true;
+      try { return laneSeedPending(now, key); } catch { return false; }
+    } : null,
+    seed: lane === 'browser' ? { done: (key) => { try { markLaneSeeded(readSettings(), key); } catch { /* best effort */ } } } : null,
     observe: lane === 'desktop' ? { file: join(control, 'target.json'), enabled: () => readSettings().overlayDefault !== false } : null,
     onFacts: (facts) => publishFacts(factsFile, { ...base, ...facts, denied: deniedTools(lane, readSettings()) }),
   });
   publishFacts(factsFile, { ...base, denied: deniedTools(lane, settings), toolCount: null, toolsTotal: null, toolsDenied: null });
 
   process.stdin.on('data', (chunk) => relay.onHostData(chunk));
-  process.stdin.on('end', () => { relay.endHost(); try { child.stdin.end(); } catch { /* child gone */ } });
-  child.stdout.on('data', (chunk) => relay.onChildData(chunk));
-  child.stdout.on('end', () => relay.endChild());
-  child.stderr.pipe(process.stderr);
+  process.stdin.on('end', () => {
+    relay.endHost();
+    try { child.stdin.end(); } catch { /* child gone */ }
+    if (laneChildren) for (const c of laneChildren) { try { c.stdin.end(); } catch { /* gone */ } }
+  });
+  if (lanePool) {
+    // The relay owns every lane child's stdout (one decoder per child); the
+    // primary child is the one that answered the host's initialize.
+    relay.addChild(defaultLaneKey, child);
+  } else {
+    child.stdout.on('data', (chunk) => relay.onChildData(chunk));
+    child.stdout.on('end', () => relay.endChild());
+    child.stderr.pipe(process.stderr);
+  }
   child.stdin.on('error', () => { /* child gone mid-write; the exit handler ends us */ });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => { try { child.kill(signal); } catch { /* already gone */ } });

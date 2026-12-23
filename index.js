@@ -36,7 +36,7 @@ import { TakeoverControl, atomicJson } from './mcp/takeover.mjs';
 import { installActivity } from './mcp/activity.mjs';
 import { isBrowserTool as isComputerUseBrowserTool } from './mcp/activity.mjs';
 import { createLiveHub, LIVE_PREFIX, HELP_TOOL_WIRE, APPROVAL_TOOL_WIRE } from './mcp/live-hub.mjs';
-import { browserEnv } from './mcp/policy-relay.mjs';
+import { browserEnv, ensureLaneProfile } from './mcp/policy-relay.mjs';
 import { runAgentBrowser } from './mcp/browser-data.mjs';
 import { createVaultHandler, VAULT_PATH } from './mcp/vault-http.mjs';
 import { createSecureLogin, SECURE_PREFIX, REQUEST_TOOL_WIRE } from './mcp/secure-login.mjs';
@@ -348,7 +348,7 @@ const fields = {
   browserCdp: z.string().default('').description('CDP endpoint of a browser to attach to instead of launching one'),
   browserExecutablePath: z.string().default('').description('Absolute path to a Chromium-family browser executable (Edge, Chrome, Brave) the web lane launches when it starts its own browser; empty lets agent-browser find system Chrome'),
   browserHeaded: z.boolean().default(false).description('Show the web lane browser window. The on-screen indicator and progress panel follow only visible work: desktop calls, or browser calls while this window is shown (or attached to your own browser over CDP) - headless browser work stays off screen'),
-  browserRememberSessions: z.boolean().default(true).description('Keep web lane sessions signed in: every browser lane saves and restores its own cookies and local storage between sessions (used with each login\'s Remember me setting and the new browser lane; Clear browser data wipes them); ignored when browserCdp attaches to a browser of your own'),
+  browserRememberSessions: z.boolean().default(true).description('Keep web lane sessions signed in: every browser lane (each saved sign-in has its own) keeps a private persistent Chrome profile on this PC — cookies, site storage and IndexedDB — between sessions, so sites stay signed in after the browser closes or the app restarts (used with each login\'s Remember me setting; Clear browser data wipes them); ignored when browserCdp attaches to a browser of your own or Allowed websites is set'),
   // Host-wide agent-browser flags. mcp/policy-relay.mjs applies them when it
   // spawns the agent-browser MCP server: flags on the command line and the rest
   // as AGENT_BROWSER_* environment variables (browserArgs / browserEnv there).
@@ -541,7 +541,13 @@ export async function apply(ctx, config) {
     if (session && !(fromLane && session === 'default')) flags.push('--session', session);
     const namespace = String(desired.browserNamespace ?? '').trim();
     if (namespace) flags.push('--namespace', namespace);
-    const env = { ...browserEnv(desired, process.env), AGENT_BROWSER_STREAM_MAX_WIDTH: '1280', AGENT_BROWSER_STREAM_QUALITY: '60' };
+    // 3.3.0: the live hub talks to the same lane daemon the relay's lane child
+    // starts; when it is the one that starts that daemon first (preview stream
+    // enable) it must start it on the lane's own persistent Chrome profile,
+    // exactly as the relay would: same lane name, same environment.
+    const laneName = session || 'default';
+    try { ensureLaneProfile(desired, laneName); } catch { /* Chrome creates the folder if needed */ }
+    const env = { ...browserEnv(desired, process.env, laneName), AGENT_BROWSER_STREAM_MAX_WIDTH: '1280', AGENT_BROWSER_STREAM_QUALITY: '60' };
     return runAgentBrowser([...flags, ...args], { env, timeoutMs: timeoutMs ?? 20000 });
   };
   // 3.1 desktop snapshots: one plain screenshot of this PC's screen, host-side. Used for
@@ -745,6 +751,26 @@ export async function apply(ctx, config) {
     try { return listEntries(vaultFilePath(), desired).map((entry) => entry.browserSession).filter((name) => typeof name === 'string' && name); } catch { return []; }
   };
   const browserDataHandler = createBrowserDataHandler({ getSettings: () => desired, getLanes: browserLaneNames });
+  // 3.3.0: graceful lane close when the plugin unloads (app quit or reload).
+  // Asking each known browser lane to close lets Chrome flush its persistent
+  // profile to disk instead of waiting for the next write. Best effort and
+  // bounded (3 s per lane); cookies persist without this, it is only the
+  // polite shutdown.
+  ctx.effect(() => () => {
+    try {
+      const names = [];
+      const addName = (value) => { const name = String(value ?? '').trim(); if (name && !names.includes(name)) names.push(name); };
+      addName(String(desired.browserSession ?? '').trim() || 'default');
+      for (const name of browserLaneNames()) addName(name);
+      const namespace = String(desired.browserNamespace ?? '').trim();
+      for (const name of names) {
+        try {
+          runAgentBrowser(['--session', name, ...(namespace ? ['--namespace', namespace] : []), 'close', '--json'],
+            { env: browserEnv(desired, process.env, name), timeoutMs: 3000 });
+        } catch { /* gone */ }
+      }
+    } catch { /* best effort */ }
+  });
   // 3.0: the settings page's Restart buttons call this loopback, same-origin
   // route (GET = the restart facts; POST {action:'restart', lane} = restart now).
   function lanesHandler(req, res) {

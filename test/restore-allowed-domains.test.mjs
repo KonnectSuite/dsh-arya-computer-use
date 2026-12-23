@@ -55,7 +55,9 @@ test('2.4.3 relay: with Allowed domains set no restore:true is injected on open 
 
 test('2.4.3 wiring: main() takes the Remember decision from rememberRestoreEnabled(readSettings()), and the relay never assigns a server-wide restore key', () => {
   const src = readFileSync(join(ROOT, 'mcp', 'policy-relay.mjs'), 'utf8');
-  assert.ok(src.includes("restore: lane === 'browser' ? () => rememberRestoreEnabled(readSettings()) : null,"), 'the relay restore callback is the gate');
+  assert.ok(src.includes('if (!rememberRestoreEnabled(now)) return false;'), 'Remember off still refuses a restore');
+  assert.ok(src.includes('if (!laneProfilesEnabled(now)) return true;'), 'the old snapshot mode (explicit profile / state file) still restores as before');
+  assert.ok(src.includes('try { return laneSeedPending(now, key); } catch { return false; }'), '3.3.0: with persistent profiles restore only happens once to seed a fresh profile');
   assert.equal(/\benv\.AGENT_BROWSER_RESTORE\s*=(?!=)/.test(src), false, 'AGENT_BROWSER_RESTORE is only ever deleted, never set');
   assert.ok(src.includes('delete env.AGENT_BROWSER_RESTORE;'), 'a stray machine value is still removed');
 });

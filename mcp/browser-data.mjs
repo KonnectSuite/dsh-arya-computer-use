@@ -34,8 +34,9 @@
 // sends an Origin header its host must equal the Host header (same-origin only).
 
 import { spawnSync } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { browserNativeBinSync } from './policy-relay.mjs';
+import { browserNativeBinSync, browserProfileDir, laneProfilesEnabled } from './policy-relay.mjs';
 import { isLoopbackAddress, readJsonBody } from './vault-http.mjs';
 
 export const BROWSER_PATH = '/plugins/arya/browser';
@@ -59,6 +60,9 @@ export function browserLane(settings = {}) {
     remember: settings.browserRememberSessions !== false && !attached,
     profile: Boolean(text(settings.browserProfile)),
     stateFile: Boolean(text(settings.browserStateFile)),
+    // 3.3.0: Remember keeps one private persistent Chrome profile per lane
+    // under ~/.agent-browser/profiles/<namespace>/ (see policy-relay.mjs).
+    laneProfiles: laneProfilesEnabled(settings),
   };
 }
 
@@ -183,17 +187,26 @@ export function browserDataStatus(settings = {}, options = {}) {
   const named = laneNames(settings, options.lanes);
   const orphans = orphanLaneKeys(list.files, named);
   const liveNames = liveSessionNames(run([...globalFlags(lane), 'session', 'list', '--json']));
-  const lanes = [...named, ...orphans].map((name) => ({
-    session: name,
-    live: liveNames.includes(name),
-    savedStates: stateFilesForKey(list.files, name).length,
-    ...(orphans.includes(name) ? { orphan: true } : {}),
-  }));
+  let profiles = 0;
+  const lanes = [...named, ...orphans].map((name) => {
+    // 3.3.0: the lane's own persistent Chrome profile (browserProfileDir is our
+    // fixed location under ~/.agent-browser/profiles/<namespace>/).
+    let hasProfile = false;
+    try { hasProfile = existsSync(browserProfileDir(settings, name)); } catch { hasProfile = false; }
+    if (hasProfile) profiles += 1;
+    return {
+      session: name,
+      live: liveNames.includes(name),
+      savedStates: stateFilesForKey(list.files, name).length,
+      ...(hasProfile ? { profile: true } : {}),
+      ...(orphans.includes(name) ? { orphan: true } : {}),
+    };
+  });
   const liveSessions = lanes.filter((item) => item.live).length;
   const savedStates = lanes.reduce((sum, item) => sum + item.savedStates, 0);
   return {
-    ...lane, live: liveSessions > 0, liveSessions, savedStates,
-    clearable: liveSessions > 0 || savedStates > 0, unavailable: false, directory: list.directory, lanes,
+    ...lane, live: liveSessions > 0, liveSessions, savedStates, profiles,
+    clearable: liveSessions > 0 || savedStates > 0 || profiles > 0, unavailable: false, directory: list.directory, lanes,
   };
 }
 
@@ -215,6 +228,7 @@ export function clearBrowserData(settings = {}, options = {}) {
   const all = [...named, ...orphans];
   let closedLanes = 0;
   let deleted = 0;
+  let profilesDeleted = 0;
   const touched = [];
   let failed = false;
   for (const name of all) {
@@ -227,11 +241,25 @@ export function clearBrowserData(settings = {}, options = {}) {
     const raw = clearRes.json?.data?.deleted;
     const count = Number.isFinite(raw) ? raw : 0;
     if (count > 0) { deleted += count; if (!touched.includes(name)) touched.push(name); }
+    // 3.3.0: delete the lane's own persistent Chrome profile folder as well, so
+    // "Clear browser data" really signs the lane out. Only directories under
+    // our fixed ~/.agent-browser/profiles/<namespace>/ are touched (never an
+    // operator-chosen browserProfile folder, never anything else).
+    if (!lane.attached) {
+      try {
+        const dir = browserProfileDir(settings, name);
+        if (dir && existsSync(dir)) {
+          rmSync(dir, { recursive: true, force: true });
+          profilesDeleted += 1;
+          if (!touched.includes(name)) touched.push(name);
+        }
+      } catch { failed = true; }
+    }
   }
-  if (failed && closedLanes === 0 && deleted === 0) {
-    return { ok: false, error: 'unavailable', cleared: false, closed: false, closedLanes: 0, deleted: 0, session: lane.session, namespace: lane.namespace, lanes: [] };
+  if (failed && closedLanes === 0 && deleted === 0 && profilesDeleted === 0) {
+    return { ok: false, error: 'unavailable', cleared: false, closed: false, closedLanes: 0, deleted: 0, profilesDeleted: 0, session: lane.session, namespace: lane.namespace, lanes: [] };
   }
-  return { ok: true, cleared: closedLanes > 0 || deleted > 0, closed: closedLanes > 0, closedLanes, deleted, session: lane.session, namespace: lane.namespace, lanes: touched };
+  return { ok: true, cleared: closedLanes > 0 || deleted > 0 || profilesDeleted > 0, closed: closedLanes > 0, closedLanes, deleted, profilesDeleted, session: lane.session, namespace: lane.namespace, lanes: touched };
 }
 
 function sendJson(res, code, body, extraHeaders = {}) {
