@@ -36,7 +36,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { browserNativeBinSync, browserProfileDir, laneProfilesEnabled } from './policy-relay.mjs';
+import { browserNativeBinSync, browserProfileDir, laneProfilesEnabled, laneProfileDirs, profileDirPart } from './policy-relay.mjs';
 import { isLoopbackAddress, readJsonBody } from './vault-http.mjs';
 
 export const BROWSER_PATH = '/plugins/arya/browser';
@@ -174,6 +174,17 @@ function orphanLaneKeys(files, named) {
 }
 
 // Is there anything to clear? Live lanes (close ends them) or saved state files.
+// 3.3.0: every lane profile folder this plugin has on disk, read fresh from the
+// fixed profiles root (all namespaces). A failure to list the folder is treated
+// as "no profiles", never as an error of the route.
+function laneProfilesNow(settings = {}) {
+  try { return laneProfileDirs(settings); } catch { return []; }
+}
+
+// Is there anything to clear? Live lanes (close ends them), saved state files or
+// lane profile folders: the default lane, every lane the vault names, an orphan
+// of a deleted vault entry still saved, and any leftover profile folder (a
+// deleted vault entry's lane, an ad-hoc session lane, an older namespace root).
 export function browserDataStatus(settings = {}, options = {}) {
   const lane = browserLane(settings);
   if (lane.attached) {
@@ -187,21 +198,37 @@ export function browserDataStatus(settings = {}, options = {}) {
   const named = laneNames(settings, options.lanes);
   const orphans = orphanLaneKeys(list.files, named);
   const liveNames = liveSessionNames(run([...globalFlags(lane), 'session', 'list', '--json']));
-  let profiles = 0;
-  const lanes = [...named, ...orphans].map((name) => {
-    // 3.3.0: the lane's own persistent Chrome profile (browserProfileDir is our
-    // fixed location under ~/.agent-browser/profiles/<namespace>/).
-    let hasProfile = false;
-    try { hasProfile = existsSync(browserProfileDir(settings, name)); } catch { hasProfile = false; }
-    if (hasProfile) profiles += 1;
-    return {
+  const disk = laneProfilesNow(settings);
+  const lanes = [];
+  const byName = new Map();
+  const entryFor = (name) => {
+    if (byName.has(name)) return byName.get(name);
+    const entry = {
       session: name,
       live: liveNames.includes(name),
       savedStates: stateFilesForKey(list.files, name).length,
-      ...(hasProfile ? { profile: true } : {}),
-      ...(orphans.includes(name) ? { orphan: true } : {}),
+      ...(named.includes(name) ? {} : { orphan: true }),
     };
-  });
+    byName.set(name, entry);
+    lanes.push(entry);
+    return entry;
+  };
+  for (const name of [...named, ...orphans]) entryFor(name);
+  // A folder belongs to the lane whose name it was made from (profileDirPart).
+  // A vault lane's or live session's name wins over the name read back from the
+  // folder (both hash to the same folder); a folder made for a lane nobody names
+  // any more - a deleted vault entry, an ad-hoc `session` a tool call used once -
+  // is still that lane and is listed as an orphan. A folder whose lane name
+  // cannot be read back is listed unnamed: still counted, still cleared.
+  const ownerByName = new Map();
+  for (const name of [...named, ...orphans, ...liveNames]) { const part = profileDirPart(name); if (!ownerByName.has(part)) ownerByName.set(part, name); }
+  let profiles = 0;
+  for (const item of disk) {
+    profiles += 1;
+    const name = ownerByName.get(item.part) || item.name || null;
+    if (name) { entryFor(name).profile = true; }
+    else { lanes.push({ session: null, live: false, savedStates: 0, orphan: true, profile: true, unnamed: true }); }
+  }
   const liveSessions = lanes.filter((item) => item.live).length;
   const savedStates = lanes.reduce((sum, item) => sum + item.savedStates, 0);
   return {
@@ -225,7 +252,20 @@ export function clearBrowserData(settings = {}, options = {}) {
   }
   const named = laneNames(settings, options.lanes);
   const orphans = orphanLaneKeys(list.files, named);
+  const disk = laneProfilesNow(settings);
+  const dirsByPart = new Map();
+  for (const item of disk) { if (!dirsByPart.has(item.part)) dirsByPart.set(item.part, []); dirsByPart.get(item.part).push(item.dir); }
+  // Every lane to close and clear: the lanes the vault names, state-file orphans,
+  // and every lane name a leftover profile folder still carries (a deleted vault
+  // entry's lane, an ad-hoc session lane). A folder whose name cannot be read
+  // back is removed by folder after the loop.
   const all = [...named, ...orphans];
+  const add = (name) => { if (name && !all.includes(name)) all.push(name); };
+  const unnamedDirs = [];
+  for (const item of disk) {
+    const name = item.name || all.find((known) => profileDirPart(known) === item.part) || null;
+    if (name) add(name); else unnamedDirs.push(item.dir);
+  }
   let closedLanes = 0;
   let deleted = 0;
   let profilesDeleted = 0;
@@ -241,20 +281,29 @@ export function clearBrowserData(settings = {}, options = {}) {
     const raw = clearRes.json?.data?.deleted;
     const count = Number.isFinite(raw) ? raw : 0;
     if (count > 0) { deleted += count; if (!touched.includes(name)) touched.push(name); }
-    // 3.3.0: delete the lane's own persistent Chrome profile folder as well, so
-    // "Clear browser data" really signs the lane out. Only directories under
-    // our fixed ~/.agent-browser/profiles/<namespace>/ are touched (never an
-    // operator-chosen browserProfile folder, never anything else).
-    if (!lane.attached) {
-      try {
-        const dir = browserProfileDir(settings, name);
+    // 3.3.0: delete the lane's own persistent Chrome profile folder(s): the one
+    // under the current root and any left under an older namespace root. Only
+    // the folder this lane's name maps to inside our own profiles root is
+    // deleted (never an operator-chosen browserProfile folder, never anything else).
+    try {
+      const dirs = new Set(dirsByPart.get(profileDirPart(name)) || []);
+      dirs.add(browserProfileDir(settings, name));
+      for (const dir of dirs) {
         if (dir && existsSync(dir)) {
           rmSync(dir, { recursive: true, force: true });
           profilesDeleted += 1;
           if (!touched.includes(name)) touched.push(name);
         }
-      } catch { failed = true; }
-    }
+      }
+    } catch { failed = true; }
+  }
+  for (const dir of unnamedDirs) {
+    try {
+      if (existsSync(dir)) {
+        rmSync(dir, { recursive: true, force: true });
+        profilesDeleted += 1;
+      }
+    } catch { failed = true; }
   }
   if (failed && closedLanes === 0 && deleted === 0 && profilesDeleted === 0) {
     return { ok: false, error: 'unavailable', cleared: false, closed: false, closedLanes: 0, deleted: 0, profilesDeleted: 0, session: lane.session, namespace: lane.namespace, lanes: [] };

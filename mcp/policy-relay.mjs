@@ -294,6 +294,57 @@ export function laneProfileRoot(settings = {}, home = homedir()) {
   return join(home, '.agent-browser', 'profiles', profileDirPart(namespace));
 }
 
+// The fixed parent of every profile root: ~/.agent-browser/profiles.
+export function profilesBase(home = homedir()) {
+  return join(home, '.agent-browser', 'profiles');
+}
+
+// The shape of a folder this plugin itself names: lane-<name or x>-<sha256[0:10]>.
+// Both a namespace root (laneProfileRoot) and a lane's own folder (browserProfileDir)
+// carry it; anything else under ~/.agent-browser/profiles is not ours and is never
+// counted or deleted (the person's own agent-browser CLI profiles live there too).
+export const LANE_PROFILE_PART = /^lane-(?:x|[\p{L}\p{N}_-]{1,64})-[0-9a-f]{10}$/u;
+
+// The lane name a folder name still carries, or null when it cannot be read back
+// (a name outside LANE_DIR_NAME was stored as 'x'). The hash is recomputed, so a
+// folder that was not made by profileDirPart() never yields a name.
+export function laneNameOfProfilePart(part) {
+  const m = /^lane-(.+)-[0-9a-f]{10}$/.exec(String(part || ''));
+  if (!m) return null;
+  const mid = m[1];
+  if (mid === 'x') return null;
+  return profileDirPart(mid) === String(part) ? mid : null;
+}
+
+// Every lane profile folder this plugin has on disk, across the current namespace
+// root and any older one (the browser namespace may have been changed since):
+// [{ dir, part, root, name }] where name is the lane name when recoverable, else
+// null. Only real directories directly inside one of our own roots, named like
+// our own lane folders, are returned: unrelated files, symlinks and the person's
+// own agent-browser profiles are never counted or removed.
+export function laneProfileDirs(settings = {}, home = homedir()) {
+  const out = [];
+  const base = profilesBase(home);
+  let roots = [];
+  try { roots = readdirSync(base, { withFileTypes: true }); } catch { return out; }
+  const rootsFound = roots
+    .filter((entry) => entry.isDirectory() && LANE_PROFILE_PART.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+  for (const root of rootsFound) {
+    let entries = [];
+    try { entries = readdirSync(join(base, root), { withFileTypes: true }); } catch { continue; }
+    const lanesFound = entries
+      .filter((entry) => entry.isDirectory() && LANE_PROFILE_PART.test(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+    for (const part of lanesFound) {
+      out.push({ dir: join(base, root, part), part, root, name: laneNameOfProfilePart(part) });
+    }
+  }
+  return out;
+}
+
 // The profile directory a lane owns (whether or not Remember is on right now).
 export function browserProfileDir(settings = {}, lane = '', home = homedir()) {
   const name = text(lane) || text(settings.browserSession) || 'default';

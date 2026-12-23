@@ -331,6 +331,122 @@ test('3.3.0 clear browser data: the lane profile is counted and wiped on Clear; 
   }
 });
 
+test('3.3.0 F1 clear browser data: every lane profile folder on disk is counted and cleared - a deleted vault entry lane and an ad-hoc session lane included; unrelated files, foreign profiles and symlinks are not', () => {
+  const sandbox = tempDir();
+  const savedProfile = process.env.USERPROFILE;
+  const savedHome = process.env.HOME;
+  process.env.USERPROFILE = sandbox; process.env.HOME = sandbox;
+  try {
+    const settings = {};
+    const lanes = ['login-v-aaaa00000011'];               // the vault's one entry
+    const cookies = 'COOKIE-CANARY-f1-0a9b8c7d';
+    const seed = (lane) => { const dir = browserProfileDir(settings, lane); mkdirSync(join(dir, 'Default'), { recursive: true }); writeFileSync(join(dir, 'Default', 'Cookies'), cookies); return dir; };
+    const dDefault = seed('default');
+    const dActive = seed('login-v-aaaa00000011');
+    const dDeletedAuto = seed('login-v-deadbeef0001');     // deleted vault entry; no state file left
+    const dDeletedNamed = seed('Purchasing');              // deleted vault entry with a custom lane name
+    const dAdhoc = seed('scratch-42');                    // a tool call used session: 'scratch-42' once
+    const dAnon = seed('my.lane');                        // a name outside LANE_DIR_NAME: the folder cannot carry it back
+    // another namespace root of ours (the browser namespace was changed since)
+    const oldNs = { ...settings, browserNamespace: 'work' };
+    const dOldNamespace = browserProfileDir(oldNs, 'login-v-cccc00000033');
+    mkdirSync(join(dOldNamespace, 'Default'), { recursive: true });
+    writeFileSync(join(dOldNamespace, 'Default', 'Cookies'), cookies);
+    // NOT ours: never counted, never removed
+    const profilesBase = join(sandbox, '.agent-browser', 'profiles');
+    const root = join(profilesBase, profileDirPart('default'));
+    mkdirSync(join(root, 'not-a-lane'), { recursive: true });
+    writeFileSync(join(root, 'not-a-lane', 'x'), 'keep');
+    writeFileSync(join(root, 'notes.txt'), 'keep');
+    const foreign = join(profilesBase, 'my-own-agent-browser-profile');
+    mkdirSync(join(foreign, 'Default'), { recursive: true });
+    writeFileSync(join(foreign, 'Default', 'Cookies'), 'keep');
+    const calls = [];
+    const run = (args) => {
+      calls.push(args.join(' '));
+      const joined = args.join(' ');
+      if (joined.includes('state list')) return { ok: true, json: { success: true, data: { directory: join(sandbox, '.agent-browser', 'sessions'), files: [] } } };
+      if (joined.includes('session list')) return { ok: true, json: { success: true, data: { sessions: ['default', 'login-v-aaaa00000011', 'scratch-42', 'bot-elsewhere'] } } };
+      if (joined.includes('state clear')) return { ok: true, json: { success: true, data: { deleted: 0 } } };
+      if (joined.includes('close')) return { ok: true, json: { success: true, data: { closed: true } } };
+      return { ok: false, unavailable: true };
+    };
+    const status = browserDataStatus(settings, { run, lanes });
+    assert.equal(status.profiles, 7, 'default + vault lane + deleted auto lane + deleted custom lane + ad-hoc lane + unnamed profile + older namespace root lane');
+    const by = Object.fromEntries(status.lanes.filter((l) => l.session !== null).map((l) => [l.session, l]));
+    assert.equal(by.default.profile, true);
+    assert.equal(by['login-v-aaaa00000011'].profile, true);
+    assert.equal(by['login-v-aaaa00000011'].orphan, undefined, 'a vault lane is not an orphan');
+    assert.equal(by['login-v-deadbeef0001'].profile, true);
+    assert.equal(by['login-v-deadbeef0001'].orphan, true, 'deleted vault entry lane is listed as an orphan');
+    assert.equal(by.Purchasing.profile, true);
+    assert.equal(by.Purchasing.orphan, true);
+    assert.equal(by['scratch-42'].profile, true);
+    assert.equal(by['scratch-42'].live, true, 'the ad-hoc session lane is shown live');
+    assert.equal(by['scratch-42'].orphan, true);
+    assert.equal(by['login-v-cccc00000033'].profile, true, 'a lane profile under an older namespace root is still ours');
+    const unnamed = status.lanes.filter((l) => l.session === null);
+    assert.equal(unnamed.length, 1, 'a profile whose lane name cannot be read back is listed unnamed');
+    assert.equal(unnamed[0].profile, true);
+    assert.equal(unnamed[0].unnamed, true);
+    assert.equal(unnamed[0].orphan, true);
+    assert.equal(status.lanes.some((l) => l.session === 'not-a-lane' || l.session === 'my-own-agent-browser-profile' || l.session === 'bot-elsewhere'), false, 'foreign folders and OpenMausBot sessions are never listed');
+    assert.equal(status.clearable, true);
+    const statusJson = JSON.stringify(status);
+    for (const secret of [cookies, 'Cookies', 'Default', 'lane-default-', 'lane-Purchasing-']) assert.equal(statusJson.includes(secret), false, 'no cookie, profile layout or folder name in the status: ' + secret);
+
+    const result = clearBrowserData(settings, { run, lanes });
+    assert.equal(result.ok, true);
+    assert.equal(result.cleared, true);
+    assert.equal(result.profilesDeleted, 7, 'every lane profile folder was wiped');
+    for (const dir of [dDefault, dActive, dDeletedAuto, dDeletedNamed, dAdhoc, dAnon, dOldNamespace]) assert.equal(existsSync(dir), false, 'gone: ' + dir);
+    assert.equal(result.lanes.includes('Purchasing'), true, 'the deleted vault entry lane was closed/cleared by name');
+    assert.equal(result.lanes.includes('login-v-deadbeef0001'), true);
+    assert.equal(result.lanes.includes('scratch-42'), true);
+    assert.ok(calls.some((c) => c === '--session Purchasing close --json'));
+    assert.ok(calls.some((c) => c === '--session scratch-42 state clear scratch-42 --json'));
+    assert.ok(calls.every((c) => !c.includes('bot-')), "OpenMausBot's own sessions are never touched");
+    assert.ok(calls.every((c) => !c.includes('not-a-lane') && !c.includes('my-own-agent-browser-profile')), 'foreign names are never addressed');
+    assert.equal(existsSync(join(root, 'not-a-lane', 'x')), true, 'an unrelated folder inside our root stays');
+    assert.equal(existsSync(join(root, 'notes.txt')), true, 'an unrelated file inside our root stays');
+    assert.equal(existsSync(join(foreign, 'Default', 'Cookies')), true, "the person's own agent-browser profile is never touched");
+    const resultJson = JSON.stringify(result);
+    for (const secret of [cookies, 'Cookies', 'Default', 'lane-default-']) assert.equal(resultJson.includes(secret), false, 'no cookie, layout or folder name in the Clear answer: ' + secret);
+    const again = clearBrowserData(settings, { run, lanes });
+    assert.equal(again.profilesDeleted, 0);
+    assert.equal(again.ok, true);
+  } finally {
+    if (savedProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = savedProfile;
+    if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test('3.3.0 F1: a lane folder name only yields a lane name when the hash is its own (laneNameOfProfilePart); helper rules', async () => {
+  const { laneNameOfProfilePart, laneProfileDirs, LANE_PROFILE_PART } = await import('../mcp/policy-relay.mjs');
+  assert.equal(laneNameOfProfilePart(profileDirPart('Purchasing')), 'Purchasing');
+  assert.equal(laneNameOfProfilePart(profileDirPart('login-v-aaaa00000011')), 'login-v-aaaa00000011');
+  assert.equal(laneNameOfProfilePart(profileDirPart('my.lane')), null, 'a name with a dot is stored as x: not readable back');
+  assert.equal(laneNameOfProfilePart('lane-Purchasing-0000000000'), null, 'the hash must match the name');
+  assert.equal(LANE_PROFILE_PART.test('my-own-profile'), false);
+  assert.equal(LANE_PROFILE_PART.test('lane-default-37a8eec1ce'), true);
+  const sandbox = tempDir();
+  const savedProfile = process.env.USERPROFILE;
+  const savedHome = process.env.HOME;
+  try {
+    process.env.USERPROFILE = sandbox; process.env.HOME = sandbox;
+    mkdirSync(browserProfileDir({}, 'default'), { recursive: true });
+    mkdirSync(join(sandbox, '.agent-browser', 'profiles', 'someone-elses'), { recursive: true });
+    const found = laneProfileDirs({});
+    assert.equal(found.length, 1);
+    assert.equal(found[0].name, 'default');
+  } finally {
+    if (savedProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = savedProfile;
+    if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
 /* ---------------------------------------------------- real browser (0.45.1) */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

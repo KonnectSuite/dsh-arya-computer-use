@@ -21,6 +21,22 @@ import { DEFAULT_SETTINGS, normalizeSettings, LEGACY_SETTINGS_KEYS } from '../mc
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const tempDir = () => mkdtempSync(join(tmpdir(), 'arya-browser-data-'));
 
+// 3.3.0 F1: these routes also read the lane profile folders under the user's home
+// (%USERPROFILE%\.agent-browser\profiles). Every test in this file therefore runs in
+// a throwaway home: a unit test must never count, and Clear must never delete, the
+// person's real lane profiles (measured: before this sandbox the Clear test below
+// wiped the real default-lane profile on this PC).
+const TEST_HOME = mkdtempSync(join(tmpdir(), 'arya-browser-data-home-'));
+const realUserProfile = process.env.USERPROFILE;
+const realHome = process.env.HOME;
+process.env.USERPROFILE = TEST_HOME;
+process.env.HOME = TEST_HOME;
+process.on('exit', () => {
+  if (realUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = realUserProfile;
+  if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome;
+  try { rmSync(TEST_HOME, { recursive: true, force: true }); } catch { /* best effort */ }
+});
+
 /* --------------------------------------------------------------- the lane */
 
 test('2.3.0/2.4.0 clear browser data: the lane follows browserArgs — session name, namespace, off when Remember is off or a browser is attached', () => {
