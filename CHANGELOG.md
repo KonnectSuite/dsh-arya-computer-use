@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.3.0 — the vault holds credentials only; login skills own every sign-in procedure
+
+**What changed for the person.**
+
+- **The vault is a credentials store.** An entry is the saved sign-in: label, site, username, password (DPAPI, this Windows account only), the optional Remember me choice and its browser lane. The dialog's "For your agent" column ("When to use this login", "How to sign in — for the agent") is gone; so is the "Agent guide" chip and the agent-update approval strip.
+- **`vault_learn` is retired.** The browser lane now offers four vault tools: `vault_list`, `vault_get`, `vault_fill`, `vault_request_login`. No tool returns old notes; `vault_fill` returns only booleans plus `signInHints` (browser lane and the Remember me choice).
+- **Old notes are preserved, never deleted.** Entries written by earlier versions keep their `whenToUse`, `instructions` and `notes` fields on disk, untouched by any edit. Each card with old notes shows an **Old notes** button that opens **"Old vault notes — kept, read-only"**: the two texts as selectable, read-only regions with **Copy notes** and **Export old notes…**, and a dismissible banner explains that the vault now holds only saved sign-ins. Nothing in that dialog is editable and nothing in it is ever sent to the model.
+- **Login guides and backups are version 2** (`aryacode-login-guide` / `aryacode-login-inventory`, version 2): kind, version, label, site, username, Remember me — six keys, saved sign-in only. A version 1 guide or backup from an older build still imports; its old notes are stored as read-only Old vault notes and never returned to the model.
+- **Remember me and the secure password card are unchanged.** Remember me stays a per-login true / false / not-set choice shown as sign-in hints; `vault_request_login` still opens the secure card for create and update, and no secret reaches a result, a log, the vault page or the agent.
+
+**Files:** `mcp/vault.mjs` (agentEntry / pageEntry, legacyNotesOf, credentials-only add/update, guide v1→legacy), `mcp/vault-relay.mjs` (4 tools, signInHints only), `mcp/vault-http.mjs` (page view GET, no pendingGuides; approve-guide / reject-guide removed), `mcp/login-guide.mjs` + `mcp/login-inventory.mjs` (version 2, v1 read as legacy notes), `mcp/secure-login.mjs`, `mcp/policy-relay.mjs`, `mcp/activity.mjs`, `client.js` (new VaultSection, Old vault notes dialog, en + zh copy), `skills/arya-desktop/SKILL.md`.
+
+**Tests:** `test/vault-learn.test.mjs` (retired tool/UI), `test/vault-metadata.test.mjs` (old notes preserved, hidden from the model, read-only UI), `test/vault-sharing.test.mjs` and `test/vault-inventory.test.mjs` (version 2 guides/backups, v1 legacy import), plus updated assertions in `vault.test.mjs`, `secure-login.test.mjs`, `secure-hardening.test.mjs`, `rework-3.0.test.mjs`, `browser-lanes.test.mjs`.
+
 ## 3.2.3 — the browser preview follows the lane and conversation that actually browse (2026-12-21)
 
 **Fixed: the live preview card showed "the last thing we did" — the default-lane picture — when a conversation browsed a real site in a named lane (Outlook and other saved sign-ins run in a `login-v-…` lane), and starting a new conversation could still show that old frame.** Localhost benchmarks ran in the default lane, so they always worked.

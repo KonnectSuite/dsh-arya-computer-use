@@ -1,14 +1,19 @@
-// Arya Computer Use - the whole-inventory backup (2.3.0).
+// Arya Computer Use - the whole-inventory backup.
 //
 // One file holds every login's shareable guide - for a backup, or to hand a
 // team the same set of sites. It is the single-guide format (login-guide.mjs)
 // wrapped in an envelope:
 //
-//   { "kind": "aryacode-login-inventory", "version": 1,
-//     "logins": [ { "kind": "aryacode-login-guide", "version": 1, "label": "...", ... }, ... ] }
+//   { "kind": "aryacode-login-inventory", "version": 2,
+//     "logins": [ { "kind": "aryacode-login-guide", "version": 2, "label": "...", ... }, ... ] }
+//
+// Version 2 items carry ONLY the saved sign-in (label, site, username,
+// Remember me) - never old guidance. A version 1 backup still imports: each
+// version 1 item may carry whenToUse / instructions, which the vault store
+// keeps as read-only legacy notes (never returned to the model).
 //
 // NEVER a password, ciphertext, id or timestamp: every item is built by
-// buildGuide() from the public view only. Nothing in this module reads a vault
+// buildGuide() from the agent view only. Nothing in this module reads a vault
 // secret, calls unprotectSecret or touches DPAPI.
 //
 // The envelope is strict (kind, version and logins only); each item is
@@ -21,7 +26,8 @@ import {
 } from './login-guide.mjs';
 
 export const LOGIN_INVENTORY_KIND = 'aryacode-login-inventory';
-export const LOGIN_INVENTORY_VERSION = 1;
+export const LOGIN_INVENTORY_VERSION = 2;
+export const LEGACY_INVENTORY_VERSION = 1;
 // Caps: one backup holds at most 500 logins and at most 2 MB of text.
 export const MAX_INVENTORY_ENTRIES = 500;
 export const MAX_INVENTORY_BYTES = 2 * 1024 * 1024;
@@ -32,7 +38,7 @@ const SECRET_KEY_RE = /pass|passw|pwd|secret|token|otp|totp|cookie|credential|ci
 export const INVENTORY_MESSAGES = Object.freeze({
   invalid: "That isn't a login inventory backup from Arya Computer Use. Paste the whole backup or choose the file that was shared with you.",
   newer: 'This backup was made by a newer version of Arya Computer Use. Update Computer Use and try again.',
-  secret: GUIDE_MESSAGES.secret,
+  secret: 'This file contains a password and was not imported. Only import a backup exported from the Password vault; a backup never includes passwords.',
   unknownField: 'This backup has an unexpected field.',
   tooMany: 'This backup has more than 500 logins — more than one file can hold. Split it and import again.',
   tooBig: 'That file is too big to be a login inventory backup (2 MB max).',
@@ -42,8 +48,8 @@ export const INVENTORY_MESSAGES = Object.freeze({
 
 /* ------------------------------------------------------------------- build */
 
-// publicEntry()-shaped entries -> the bundle. Each item is a full guide object
-// (eight keys, kind + version first), exactly what exportGuide writes for one.
+// agentEntry()-shaped entries -> the bundle. Each item is a version 2 guide
+// object (six keys, kind + version first), exactly what exportGuide writes.
 export function buildInventory(publicEntries) {
   if (!Array.isArray(publicEntries)) throw new GuideError('invalid_inventory', INVENTORY_MESSAGES.invalid);
   const logins = publicEntries.map((entry) => buildGuide(entry));
@@ -60,8 +66,6 @@ export function serialiseInventory(bundle) {
       label: guide.label,
       site: guide.site,
       username: guide.username,
-      whenToUse: guide.whenToUse,
-      instructions: guide.instructions,
       rememberMe: guide.rememberMe === true ? true : guide.rememberMe === false ? false : null,
     })),
   };
@@ -93,6 +97,8 @@ export function looksLikeInventory(input) {
 
 // Text (pasted or from a file) or an already-parsed object -> { kind, version,
 // logins } where logins are the raw items, each validated later by parseGuide().
+// A version 1 backup (from before 3.3.0) is accepted and read like a current
+// one; its items may carry the old notes, handled by parseGuide().
 // Throws GuideError { code, message, status: 400 } with a fixed sentence.
 export function parseInventory(input) {
   let raw;
@@ -119,7 +125,7 @@ export function parseInventory(input) {
   if (raw.kind !== LOGIN_INVENTORY_KIND) throw new GuideError('invalid_inventory', INVENTORY_MESSAGES.invalid);
   if (!Number.isInteger(raw.version)) throw new GuideError('invalid_inventory', INVENTORY_MESSAGES.invalid);
   if (raw.version > LOGIN_INVENTORY_VERSION) throw new GuideError('unsupported_version', INVENTORY_MESSAGES.newer);
-  if (raw.version !== LOGIN_INVENTORY_VERSION) throw new GuideError('invalid_inventory', INVENTORY_MESSAGES.invalid);
+  if (raw.version !== LEGACY_INVENTORY_VERSION && raw.version !== LOGIN_INVENTORY_VERSION) throw new GuideError('invalid_inventory', INVENTORY_MESSAGES.invalid);
   if (!Array.isArray(raw.logins)) throw new GuideError('invalid_inventory', INVENTORY_MESSAGES.invalid);
   if (raw.logins.length === 0) throw new GuideError('empty_inventory', INVENTORY_MESSAGES.noLogins);
   if (raw.logins.length > MAX_INVENTORY_ENTRIES) throw new GuideError('too_many_entries', INVENTORY_MESSAGES.tooMany);

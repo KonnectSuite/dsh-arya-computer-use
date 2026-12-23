@@ -1,3 +1,5 @@
+> **3.3.0 — 保险库只保存登录凭据。** 密码保险库只保存已保存的登录（标签、站点、用户名、DPAPI 加密的密码、可选的“记住我”选择和浏览器通道），不再保存“何时使用此登录”“如何登录——给 agent”等给 agent 的说明；`vault_learn`、指南审批界面和对话框里的“给 agent”一栏已停用（登录步骤归登录技能）。旧版本已写入的备注原样保留在磁盘上，仅以只读的“旧保险库备注”供本人查看、复制或导出，绝不返回给模型。登录指南和整份备份升级为第 2 版（只含已保存的登录），第 1 版文件仍可导入。下文提及 `vault_learn` 或给 agent 备注的段落描述的是旧版本，请以 `docs/3.3.0.md` 为准。
+
 # Arya 电脑操控（Arya Computer Use）
 
 [![Version](https://img.shields.io/badge/version-3.2.1-informational.svg)](CHANGELOG.md)
@@ -29,7 +31,7 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
   （`desktop_snapshot`、`desktop_click`、`desktop_find`、`desktop_batch` 等，按需加载）和默认
   `core,debug,tabs` 档位下的 **80 个浏览器工具**（`agent_browser_open`、`agent_browser_download`、
   `agent_browser_batch`、`agent_browser_console` 等），再加上插件自己的四个保险库工具
-  （`vault_list`、`vault_get`、`vault_fill`、`vault_learn`）。
+  （`vault_list`、`vault_get`、`vault_fill`、`vault_request_login`）。
 - **工具面默认全部解锁（3.0.0）。** 2.4.3 之前浏览器通道只列出 `core`（36 个工具），上传、下载、
   wait_for_download、pdf、控制台、错误、剪贴板、批量、diff、确认/拒绝、框架切换、悬停、拖动、查找、
   get_html 等都得翻设置才能用到。现在默认 **`core,debug,tabs` — 80 个**（实测：core 36、debug 40、
@@ -48,8 +50,8 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
   几件事：(a) **像素工具**关闭时，从工具列表移除所有捕获类工具并以固定的 `TOOL_DISABLED` 拒绝调用——桌面
   `desktop_screenshot`；浏览器 `agent_browser_screenshot`、`agent_browser_record_start`、
   `agent_browser_diff_screenshot`、`agent_browser_pdf`、`agent_browser_inspect`；(b) 给浏览器通道追加
-  `vault_list` / `vault_get` / `vault_fill` / `vault_learn` 并在本进程内作答，`vault_list` 的描述带一行
-  实时的“已保存的登录：标签 — 何时使用”；(c) 观察成功的结果，为接管覆盖层写目标文件；(d) 3.0.0 起包装两个
+  `vault_list` / `vault_get` / `vault_fill` / `vault_request_login` 并在本进程内作答，`vault_list` 的描述带一行
+  实时的“已保存的登录：<标签>”；(c) 观察成功的结果，为接管覆盖层写目标文件；(d) 3.0.0 起包装两个
   下载工具、把单次等待钳制到宿主能承受的上限，并在「记住浏览器会话」生效时对 `agent_browser_open` /
   `agent_browser_tab_new` 注入 `restore: true`。不改写任何工具的结构或结果。
 - **浏览器调用可见、可停止（3.0.0；3.0.1 起浮层按可见性显示）。** `agent_browser_*` 和 `vault_fill` 走浏览器
@@ -58,7 +60,7 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
   （或自定义快捷键）立即结束正在运行的浏览器调用并返回写明停止的结果。屏幕上的提示框、被框窗口和操作浮窗
   **只在可见的工作时出现**：每次桌面调用，以及只有浏览器通道显示了窗口时的浏览器调用（打开**显示浏览器窗口**、
   `browserCdp` 连接到自己的浏览器，或为宿主设置了 `AGENT_BROWSER_HEADED`）。无头浏览器调用（默认）走静默租约：
-  锁和 Esc 停止照旧，屏幕上什么都不画。`vault_list`、`vault_get`、`vault_learn` 是本地的，不占租约。
+  锁和 Esc 停止照旧，屏幕上什么都不画。`vault_list`、`vault_get` 是本地的，不占租约。
 - **保存即生效（3.0.0）。** 保存一个通道启动时读取的设置会自动重启该通道（`ctx.mcpManager.restart`）：
   25 个浏览器键和 4 个桌面键由 `laneSettingsChanged` 分类。设置页有 **重启浏览器通道** / **重启桌面通道**
   按钮，状态页也有同样的按钮；事实来自回环路由 `/plugins/arya/lanes`（GET，以及 POST
@@ -86,9 +88,9 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
 - **接管界面。** 调用进行期间目标窗口被框出，进度面板显示当前步骤。调用返回、失败或被停止、
   `desktop_session_end`、被框窗口关闭或最小化、按 **Esc**、会话销毁以及 `indicatorIdleMs` 停留之后都会结束。
   支持多显示器：框选落在目标窗口所在的显示器（包括负坐标），进度面板跟随该显示器并按其 DPI 显示。
-- **密码保险库。** 保存的登录信息放在按 Windows 用户加密的保险库里，每个条目可带两条给 agent 的说明
-  （**何时使用此登录**、**如何登录——给 agent**）和自己独立的浏览器通道。`vault_list`、`vault_get`、
-  `vault_fill`、`vault_learn` 让 agent 使用已保存的登录而永远看不到密码。
+- **密码保险库（3.3.0 起只保存登录凭据）。** 保存的登录信息放在按 Windows 用户加密的保险库里：标签、站点、
+  用户名、加密密码、可选的**记住我**和自己独立的浏览器通道；不再保存给 agent 的说明（登录步骤归登录技能）。
+  `vault_list`、`vault_get`、`vault_fill`、`vault_request_login` 让 agent 使用已保存的登录而永远看不到密码。
 - **设置页。** 状态与选项位于 **设置 → 插件 → Computer Use**。
 - **不内嵌引擎。** `agent-desktop` 1.4.1 和 `agent-browser` 0.45.1 是固定版本的 npm 依赖，随插件安装。
 

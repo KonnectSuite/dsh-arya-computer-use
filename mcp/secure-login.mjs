@@ -22,9 +22,9 @@
 //  - The agent cannot prefill or read the password field: no route returns it,
 //    and the tool result carries metadata only (status, entry id, label, site,
 //    username, browser lane).
-//  - Update keeps every other field of the entry (whenToUse, instructions,
-//    rememberMe, browserSession, createdAt, guideBy …) because only site,
-//    username, label and the secret are passed to updateEntry.
+//  - Update keeps every other field of the entry (rememberMe, browserSession,
+//    createdAt and any old notes kept from earlier versions …) because only
+//    site, username and label (when changed) and the secret are passed to updateEntry.
 //  - Existing vault routes/tools still never return or decrypt a password
 //    except the fill path (vault_fill), which only fills after a site match.
 
@@ -173,7 +173,6 @@ const SAFE_MESSAGES = new Map([
   ['label must be text', 'The label must be text.'],
   ['label must be at most 80 characters', 'The label is too long (80 characters at most).'],
   ['label must be one line', 'The label must be one line.'],
-  ['instructions must not contain the password', 'The saved sign-in steps contain this password. Change the password or edit the sign-in steps in Settings → Plugins → Computer Use → Password vault.'],
   ['the password vault needs Windows DPAPI and is available on Windows only', 'The password vault is available on Windows only.'],
 ]);
 

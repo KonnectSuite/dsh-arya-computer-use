@@ -192,9 +192,9 @@ window.__ModuleLoader__.load({
         statusUnavailable: '状态不可用。',
         statusRefresh: '刷新',
         vaultTitle: '密码保险库',
-        vaultIntro: 'Arya 可以在你指定的网站上使用这些已保存的登录信息。密码在这台电脑上加密保存，不会显示给 Arya，也不会显示在这个页面上。',
+        vaultIntro: 'Arya 可以在你指定的网站上使用这些已保存的登录信息。保险库只保存登录信息本身；登录步骤写在登录技能里。密码在这台电脑上加密保存，不会显示给 Arya，也不会显示在这个页面上。',
         vaultHow: '保险库如何工作',
-        vaultIntroDetail: '密码在这台电脑上用你的 Windows 账户（DPAPI）加密。Arya 能调用的保险库工具是 vault_list、vault_get、vault_fill 和 vault_learn：vault_list 从不返回密码，vault_fill 会拒绝与保存站点地址不一致的页面。在“供 Arya 使用”里写的内容——何时使用这条登录、如何登录——就是 Arya 挑选登录信息并按你的步骤操作的依据。',
+        vaultIntroDetail: '密码在这台电脑上用你的 Windows 账户（DPAPI）加密。Arya 能调用的保险库工具是 vault_list、vault_get、vault_fill 和 vault_request_login：vault_list 从不返回密码，vault_fill 会拒绝与保存站点地址不一致的页面。保险库只保存已保存的登录信息——标签、站点、用户名、密码、浏览器通道和你的“记住我”选择。登录步骤写在登录技能里，不在保险库里。旧版本保存的备注仍保留在这里，作为“旧保险库备注”只读显示；Arya 不会读取它们。',
         vaultAddHint: '点击按钮后才会发送。',
         vaultEmpty: '添加一条登录信息，代理就能在需要登录的网站上使用它，而不必向你索要密码。',
         vaultSite: '站点',
@@ -202,7 +202,6 @@ window.__ModuleLoader__.load({
         vaultUsername: '用户名',
         vaultPassword: '密码',
         vaultLabel: '标签',
-        vaultNotes: '备注',
         vaultAdd: '添加登录信息',
         vaultEditTitle: '编辑登录信息',
         vaultSave: '保存修改',
@@ -220,7 +219,7 @@ window.__ModuleLoader__.load({
         vaultNeedPassword: '请输入密码。',
         vaultCount: '{n} 条已保存的登录信息',
         vaultSearch: '搜索登录信息',
-        vaultSearchPlaceholder: '按名称、站点或关键词搜索',
+        vaultSearchPlaceholder: '按名称、站点或用户名搜索',
         vaultUntitled: '未命名登录信息',
         vaultHidden: '已隐藏',
         vaultHiddenAria: '密码已隐藏',
@@ -237,32 +236,7 @@ window.__ModuleLoader__.load({
         vaultEditSub: '密码留空则保留已保存的密码。',
         vaultPasswordHint: '在这台电脑上用你的 Windows 账户加密保存。',
         vaultSaveAdd: '保存登录信息',
-        vaultAgentTitle: '供代理使用',
-        vaultAgentSub: '可选。代理会读取这些内容来挑选正确的登录信息并按照你的步骤登录。',
-        vaultWhenToUse: '何时使用这条登录',
-        vaultWhenToUseHint: '供匹配的关键词：它能进入什么，以及你会怎么提它。',
-        vaultWhenToUsePh: 'Rockwell 知识库、TechConnect、KB 文章、e300',
-        vaultWhenToUseOver: '超出 {n} 个字符（最多 300）',
-        vaultWhenToUseLeft: '还剩 {n} 个字符',
-        vaultInstructions: '如何登录——写给代理',
-        vaultInstructionsHint: '用户名和密码之外的任何步骤。普通登录请留空。',
-        vaultInstructionsPh: '输入用户名，点继续，再输入密码。“保持登录”选“否”。Microsoft 可能要求数字匹配——我会在手机上批准。',
-        vaultInstrCount: '{n} / 4,000 字符 · {l} / 40 行',
-        vaultInstrCharsOver: '请缩短 {n} 个字符（最多 4,000）',
-        vaultInstrLinesOver: '请缩短 {n} 行（最多 40 行）',
-        vaultGuideChip: '代理指南',
-        vaultGuideChipTitle: '写给代理的登录说明——点击查看',
-        vaultGuideHead: '如何登录——写给代理',
         vaultSaveFailed: '无法保存这条登录信息——请重试。',
-        vaultGuideHasPassword: '登录说明中不能包含密码。',
-        vaultWaitingCount: '{m} 条等待批准',
-        vaultPendingStrip: '代理的更新等待你的批准',
-        vaultReview: '查看',
-        vaultReviewAria: '查看代理更新：',
-        vaultAgentWritten: '由代理撰写',
-        vaultAgentWrittenLong: '由代理撰写',
-        vaultAgentWrittenNote: '这些说明是代理登录后写的。请核对，如有不对请修改。',
-        vaultAgentCaption: '由代理撰写——有不对的地方请修改或清空。',
         vaultNeedPasswordPill: '未设置密码',
         vaultSetPassword: '设置密码',
         vaultSetPasswordAria: '设置密码：',
@@ -271,12 +245,11 @@ window.__ModuleLoader__.load({
         vaultPasswordNeedsHint: '这条登录信息来自指南，这台电脑上还没有设置密码。留空则保持现状。',
         vaultSavedReady: '已保存。这条登录信息现在可以用了。',
         vaultSavedStillNeeds: '已保存。这条登录信息仍需设置密码。',
-        vaultSavedDiscarded: '已保存。代理等待中的更新已作废。',
         vaultImport: '导入指南…',
         vaultImportEmptyCta: '导入指南…',
         vaultEmptyImportHint: '有人分享了指南？导入它，然后设置你自己的密码。',
         vaultImportTitle: '导入登录指南或备份',
-        vaultImportSub: '粘贴团队分享的登录指南或备份，或选择对方发来的文件。它会添加登录信息和给代理的说明。从不包含密码。',
+        vaultImportSub: '粘贴团队分享的登录指南或备份，或选择对方发来的文件。它会添加已保存的登录信息（标签、站点、用户名、记住我）。从不包含密码。',
         vaultImportInputLabel: '指南或备份，或文件',
         vaultImportPlaceholder: '在这里粘贴指南或备份…',
         vaultImportChoose: '选择文件…',
@@ -292,18 +265,12 @@ window.__ModuleLoader__.load({
         vaultImportDifferent: '换一份指南',
         vaultImportAddFailed: '无法添加这份指南——请重试。',
         vaultImported: '已添加登录指南。在这台电脑上设置密码后即可使用。',
-        vaultImportInstrAria: '如何登录——指南预览',
         vaultExport: '导出指南…',
         vaultExportAria: '导出登录指南：',
         vaultExportTitle: '导出这条登录指南',
         vaultExportSub: '对方在自己的电脑上导入这份指南，并输入自己的密码。',
         vaultExportSecure: '不包含密码。你的密码留在本机。',
         vaultExportWhat: '将分享的内容',
-        vaultExportInstrAria: '如何登录——给代理的预览',
-        vaultExportAgentNote: '由代理撰写——分享前请核对。',
-        vaultExportPendingNote: '有一项代理更新等待批准，不包含在这份指南里。',
-        vaultExportNoNotes: '这条登录信息还没有代理说明。指南只包含标签、站点和用户名。',
-        vaultExportEditLogin: '编辑登录信息',
         vaultExportCopy: '复制指南',
         vaultExportCopiedBtn: '已复制',
         vaultExportSave: '保存为文件…',
@@ -315,7 +282,7 @@ window.__ModuleLoader__.load({
         vaultExportAll: '导出全部指南…',
         vaultExportAllAria: '导出全部登录指南',
         vaultExportAllTitle: '导出全部登录指南',
-        vaultExportAllSub: '给代理用的所有登录信息的备份——请妥善保存，或与团队分享。',
+        vaultExportAllSub: '所有已保存登录信息的备份——请妥善保存，或与团队分享。',
         vaultExportAllSecure: '不包含任何密码。密码留在本机。',
         vaultExportAllWhat: '文件里会有哪些登录',
         vaultExportAllCount: '{n} 条登录——不含密码',
@@ -343,36 +310,39 @@ window.__ModuleLoader__.load({
         vaultClose: '关闭',
         vaultCloseSheet: '关闭',
         vaultNotSet: '未设置',
-        vaultApproveTitle: '批准登录指南更新？',
-        vaultApproveIntro: '代理想更新这条登录信息的说明。在你批准之前不会有任何更改。',
-        vaultNoChange: '无更改',
-        vaultNow: '现在',
-        vaultProposedByAgent: '代理提议',
-        vaultWillClear: '未设置——这将清空该字段',
-        vaultApprove: '批准更新',
-        vaultApproving: '正在批准…',
-        vaultReject: '拒绝',
-        vaultApproveFoot: '你可以关闭它稍后再决定；更新会留在保险库里等待。',
-        vaultApproved: '更新已批准。代理的说明已保存到“{l}”。',
-        vaultRejected: '更新已拒绝。“{l}”没有任何更改。',
-        vaultProposalExpired: '这项更新已过期，没有任何更改。',
-        vaultProposalGone: '那项更新已不再等待批准。',
-        vaultDecideFailed: '无法保存该决定——请重试。',
-        vaultGuidePendingLine: '代理提议了新的说明，正等待你的批准。',
         vaultRememberMe: '记住我',
         vaultRememberLabel: '记住我',
-        vaultRememberHelp: '告诉代理登录时是否勾选网站的“记住我”选项。未设置表示由代理自行决定。',
+        vaultRememberHelp: '告诉代理登录时是否勾选网站的“记住我”选项。未设置时按登录技能的默认做法。',
         vaultRememberUnset: '未设置',
         vaultRememberYes: '是 — 勾选记住我',
         vaultRememberNo: '否 — 不要勾选',
         vaultRememberMarkYes: '记住我：是',
         vaultRememberMarkNo: '记住我：否',
-        vaultRememberClears: '未设置 — 将清除该设置',
         vaultLaneLabel: '浏览器通道',
         vaultLaneHint: '每条登录都在自己的浏览器通道里保存 Cookie。留空即自动使用自己的通道（见占位符）；在两条登录上填同一个名字即可共用一个通道。',
         vaultLaneShared: '改用共享的浏览器会话（不单独占用通道）',
         vaultLaneBad: '通道名只能包含字母、数字、连字符和下划线（最多 64 个），且不能以 omb- 或 bot- 开头。',
         vaultLaneSharedName: '共享会话（{name}）',
+        vaultSettingsTitle: '登录设置',
+        vaultSettingsSub: '可选。每次 Arya 用这条已保存的登录信息登录时都适用。',
+        vaultOldNotes: '旧备注',
+        vaultOldNotesAria: '查看旧保险库备注：',
+        vaultOldNotesTitle: '旧保险库备注——已保留，只读',
+        vaultOldNotesIntro: '这些是在旧版 Computer Use 中保存的。代理不再读取它们，它们也不影响登录。需要的内容请复制走；登录步骤应写在登录技能里。',
+        vaultOldWhen: '何时使用这条登录',
+        vaultOldInstructions: '如何登录——写给代理',
+        vaultOldCopy: '复制备注',
+        vaultOldCopied: '已复制旧备注。',
+        vaultOldCopyFailed: '无法自动复制。请选中文字手动复制，或改为导出备注。',
+        vaultOldExport: '导出旧备注…',
+        vaultOldExported: '已保存 {f}。',
+        vaultOldExportFailed: '无法保存文件——请重试。',
+        vaultOldMissing: '无',
+        vaultOldBanner: '保险库现在只保存已保存的登录信息。你的旧备注仍然保留在这里，可只读查看和复制。',
+        vaultOldBannerDismiss: '知道了',
+        vaultOldClose: '关闭',
+        vaultLegacyImported: '已添加登录指南。旧备注已作为“旧保险库备注”保留（只读，代理不会读取）。在这台电脑上设置密码后即可使用。',
+        vaultLegacySuffix: ' 备份中的旧备注已作为“旧保险库备注”只读保留；代理不会读取。',
         browserRememberSessions: '记住浏览器会话',
         browserRememberSessionsHint: '在会话之间保持登录：每个浏览器通道（每个已保存的登录都有自己的通道）在本机保存 Cookie 和本地存储。设置了「允许的网站」或通过 CDP 附加到自己的浏览器时会暂停。清除浏览器数据会让所有记住的通道退出登录。',
         browserRememberSessionsCaption: '在会话之间保持登录——每个浏览器通道在本机保存自己的 Cookie 和本地存储。',
@@ -771,9 +741,9 @@ window.__ModuleLoader__.load({
         statusUnavailable: 'Status unavailable.',
         statusRefresh: 'Refresh',
         vaultTitle: 'Password vault',
-        vaultIntro: 'Saved sign-ins Arya may use on the sites you name. Passwords are scrambled on this PC and never shown to Arya or to this page.',
+        vaultIntro: 'Saved sign-ins Arya may use on the sites you name. The vault holds only the saved sign-in; the sign-in steps belong to the login skill. Passwords are encrypted on this PC and never shown to Arya or to this page.',
         vaultHow: 'How the vault works',
-        vaultIntroDetail: 'Passwords are encrypted on this PC with your Windows account (DPAPI). The vault tools Arya can call are vault_list, vault_get, vault_fill and vault_learn: vault_list never returns a password, and vault_fill refuses any page whose address does not match the site the sign-in is for. What you write under \"For your agent\" - when to use the login and how to sign in - is what Arya reads to pick the right login and follow your steps.',
+        vaultIntroDetail: 'Passwords are encrypted on this PC with your Windows account (DPAPI). The vault tools Arya can call are vault_list, vault_get, vault_fill and vault_request_login: vault_list never returns a password, and vault_fill refuses any page whose address does not match the site the sign-in is for. The vault holds only the saved sign-in — its label, site, username, password, browser lane and your Remember me choice. Sign-in steps live in the login skill, not in the vault. Notes saved by an earlier version stay here read-only as "Old vault notes"; Arya never reads them.',
         vaultAddHint: 'Nothing is sent until you press the button.',
         vaultEmpty: 'Add a sign-in to let the agent log in to a site instead of asking you for a password.',
         vaultSite: 'Site',
@@ -781,7 +751,6 @@ window.__ModuleLoader__.load({
         vaultUsername: 'Username',
         vaultPassword: 'Password',
         vaultLabel: 'Label',
-        vaultNotes: 'Notes',
         vaultAdd: 'Add sign-in',
         vaultEditTitle: 'Edit sign-in',
         vaultSave: 'Save changes',
@@ -799,7 +768,7 @@ window.__ModuleLoader__.load({
         vaultNeedPassword: 'Enter a password.',
         vaultCount: '{n} saved sign-ins',
         vaultSearch: 'Search sign-ins',
-        vaultSearchPlaceholder: 'Search by name, site, or keyword',
+        vaultSearchPlaceholder: 'Search by name, site, or username',
         vaultUntitled: 'Untitled sign-in',
         vaultHidden: 'hidden',
         vaultHiddenAria: 'Password hidden',
@@ -816,32 +785,7 @@ window.__ModuleLoader__.load({
         vaultEditSub: 'Leave the password blank to keep the saved one.',
         vaultPasswordHint: 'Encrypted on this PC with your Windows account.',
         vaultSaveAdd: 'Save sign-in',
-        vaultAgentTitle: 'For your agent',
-        vaultAgentSub: 'Optional. The agent reads these to pick the right login and follow your sign-in steps.',
-        vaultWhenToUse: 'When to use this login',
-        vaultWhenToUseHint: 'Words to match: what it unlocks, and how you\'d ask for it.',
-        vaultWhenToUsePh: 'Rockwell knowledge base, TechConnect, KB articles, e300',
-        vaultWhenToUseOver: '{n} characters too many (300 max)',
-        vaultWhenToUseLeft: '{n} characters left',
-        vaultInstructions: 'How to sign in — for the agent',
-        vaultInstructionsHint: 'Anything beyond username and password. Leave blank for a plain login.',
-        vaultInstructionsPh: 'Enter username, Continue, then password. Pick "No" on Stay signed in. Microsoft may ask for a number match — I approve it on my phone.',
-        vaultInstrCount: '{n} / 4,000 characters · {l} / 40 lines',
-        vaultInstrCharsOver: 'Shorten by {n} characters (4,000 max)',
-        vaultInstrLinesOver: 'Shorten by {n} lines (40 max)',
-        vaultGuideChip: 'Agent guide',
-        vaultGuideChipTitle: 'Sign-in instructions for the agent — click to read',
-        vaultGuideHead: 'How to sign in — for the agent',
         vaultSaveFailed: 'Couldn\'t save this login — try again.',
-        vaultGuideHasPassword: 'The sign-in instructions must not contain the password.',
-        vaultWaitingCount: '{m} waiting for approval',
-        vaultPendingStrip: 'Agent update waiting for your approval',
-        vaultReview: 'Review',
-        vaultReviewAria: 'Review agent update for',
-        vaultAgentWritten: 'written by the agent',
-        vaultAgentWrittenLong: 'Written by the agent',
-        vaultAgentWrittenNote: 'The agent wrote these notes after signing in. Check they are right and edit them if needed.',
-        vaultAgentCaption: 'Written by the agent — edit or clear anything that is wrong.',
         vaultNeedPasswordPill: 'Password not set',
         vaultSetPassword: 'Set password',
         vaultSetPasswordAria: 'Set password for',
@@ -850,12 +794,11 @@ window.__ModuleLoader__.load({
         vaultPasswordNeedsHint: 'This login came from a guide and still has no password on this computer. Leave blank to keep it that way.',
         vaultSavedReady: 'Saved. This login is ready to use.',
         vaultSavedStillNeeds: 'Saved. This login still needs a password.',
-        vaultSavedDiscarded: 'Saved. The agent\'s waiting update was discarded.',
         vaultImport: 'Import guide…',
         vaultImportEmptyCta: 'Import a guide…',
         vaultEmptyImportHint: 'Have a guide someone shared? Import it and set your own password.',
         vaultImportTitle: 'Import login guides',
-        vaultImportSub: 'Paste a login guide or a backup your team shared, or choose the file they sent. It adds the login details and notes for your agent. Never a password.',
+        vaultImportSub: 'Paste a login guide or a backup your team shared, or choose the file they sent. It adds the saved sign-ins (label, site, username, Remember me). Never a password.',
         vaultImportInputLabel: 'Guide or backup, or a file',
         vaultImportPlaceholder: 'Paste a guide or a backup here…',
         vaultImportChoose: 'Choose file…',
@@ -871,18 +814,12 @@ window.__ModuleLoader__.load({
         vaultImportDifferent: 'Use a different guide',
         vaultImportAddFailed: 'Couldn\'t add this guide — try again.',
         vaultImported: 'Login guide added. Set the password on this computer to use it.',
-        vaultImportInstrAria: 'How to sign in — for the agent preview',
         vaultExport: 'Export guide…',
         vaultExportAria: 'Export login guide for',
         vaultExportTitle: 'Export this login guide',
         vaultExportSub: 'The other person imports this guide on their own computer and enters their own password.',
         vaultExportSecure: 'No password is included. Your password stays on this PC.',
         vaultExportWhat: 'What will be shared',
-        vaultExportInstrAria: 'How to sign in — for the agent preview',
-        vaultExportAgentNote: 'Written by the agent — check it before sharing.',
-        vaultExportPendingNote: 'An agent update is waiting for approval. It is not included in this guide.',
-        vaultExportNoNotes: 'This login has no agent notes yet. The guide will contain only the label and site and username.',
-        vaultExportEditLogin: 'Edit login',
         vaultExportCopy: 'Copy guide',
         vaultExportCopiedBtn: 'Copied',
         vaultExportSave: 'Save as file…',
@@ -894,7 +831,7 @@ window.__ModuleLoader__.load({
         vaultExportAll: 'Export all guides…',
         vaultExportAllAria: 'Export all login guides',
         vaultExportAllTitle: 'Export all login guides',
-        vaultExportAllSub: 'A backup of every login for your agent — keep it safe, or share it with your team.',
+        vaultExportAllSub: 'A backup of every saved sign-in — keep it safe, or share it with your team.',
         vaultExportAllSecure: 'No passwords are included. Passwords stay on this PC.',
         vaultExportAllWhat: 'What will be in the file',
         vaultExportAllCount: '{n} logins — passwords are not included',
@@ -922,36 +859,39 @@ window.__ModuleLoader__.load({
         vaultClose: 'Close',
         vaultCloseSheet: 'Close',
         vaultNotSet: 'Not set',
-        vaultApproveTitle: 'Approve login guide update?',
-        vaultApproveIntro: 'The agent wants to update the notes for this login. Nothing changes until you approve.',
-        vaultNoChange: 'No change',
-        vaultNow: 'Now',
-        vaultProposedByAgent: 'Proposed by the agent',
-        vaultWillClear: 'Not set — this will clear the field',
-        vaultApprove: 'Approve update',
-        vaultApproving: 'Approving…',
-        vaultReject: 'Reject',
-        vaultApproveFoot: 'You can close this and decide later; the update stays waiting in the vault.',
-        vaultApproved: 'Update approved. The agent\'s notes are now saved for {l}.',
-        vaultRejected: 'Update rejected. Nothing changed for {l}.',
-        vaultProposalExpired: 'This update expired. Nothing was changed.',
-        vaultProposalGone: 'That update is no longer waiting.',
-        vaultDecideFailed: 'Couldn\'t save that decision — try again.',
-        vaultGuidePendingLine: 'The agent proposed new notes. They are waiting for your approval.',
         vaultRememberMe: 'Remember me',
         vaultRememberLabel: 'Remember me',
-        vaultRememberHelp: 'Tells the agent whether to tick the website\'s "Remember me" box when it signs in. Not set means the agent decides for itself.',
+        vaultRememberHelp: 'Tells the agent whether to tick the website\'s "Remember me" box when it signs in. Not set means the login skill\'s default applies.',
         vaultRememberUnset: 'Not set',
         vaultRememberYes: 'Yes — tick Remember me',
         vaultRememberNo: 'No — leave it unticked',
         vaultRememberMarkYes: 'Remember me: Yes',
         vaultRememberMarkNo: 'Remember me: No',
-        vaultRememberClears: 'Not set — this will clear the setting',
         vaultLaneLabel: 'Browser lane',
         vaultLaneHint: 'Each sign-in keeps its own cookies in its own browser lane. Leave blank for its own lane (the placeholder); type the same name on two sign-ins to share one lane.',
         vaultLaneShared: 'Use the shared browser session (no lane of its own)',
         vaultLaneBad: 'A lane name takes letters, numbers, hyphens and underscores only (at most 64), and cannot start with omb- or bot-.',
         vaultLaneSharedName: 'Shared session ({name})',
+        vaultSettingsTitle: 'Sign-in settings',
+        vaultSettingsSub: 'Optional. These apply each time Arya signs in with this saved login.',
+        vaultOldNotes: 'Old notes',
+        vaultOldNotesAria: 'Read old vault notes for',
+        vaultOldNotesTitle: 'Old vault notes — kept, read-only',
+        vaultOldNotesIntro: 'These were saved in an earlier version of Computer Use. The agent no longer reads them and they do not affect sign-in. Copy anything you still need; sign-in steps belong in the login skill.',
+        vaultOldWhen: 'When to use this login',
+        vaultOldInstructions: 'How to sign in — for the agent',
+        vaultOldCopy: 'Copy notes',
+        vaultOldCopied: 'Old notes copied.',
+        vaultOldCopyFailed: 'Couldn\'t copy automatically. Select the text and copy it, or export the notes instead.',
+        vaultOldExport: 'Export old notes…',
+        vaultOldExported: 'Saved {f}.',
+        vaultOldExportFailed: 'Couldn\'t save the file — try again.',
+        vaultOldMissing: 'None',
+        vaultOldBanner: 'The vault now holds only saved sign-ins. Your old notes are still here to view and copy, read-only.',
+        vaultOldBannerDismiss: 'Got it',
+        vaultOldClose: 'Close',
+        vaultLegacyImported: 'Login guide added. Its old notes were kept as “Old vault notes” (read-only; Arya never reads them). Set the password on this computer to use it.',
+        vaultLegacySuffix: ' Old notes from the backup were kept read-only as “Old vault notes”; Arya never reads them.',
         browserRememberSessions: 'Remember browser sessions',
         browserRememberSessionsHint: 'Keeps you signed in between sessions: every browser lane (each saved sign-in has its own) saves its cookies and local storage on this PC. Paused while Allowed websites is set or a browser is attached over CDP. Clear browser data signs every remembered lane out again.',
         browserRememberSessionsCaption: 'Keeps you signed in between sessions — each browser lane saves its cookies and local storage on this PC.',
@@ -1616,35 +1556,16 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- password vault
     // Settings -> Computer Use -> Password vault. The page talks only to the
     // host's loopback vault route: GET lists entries (label, site, username,
-    // whenToUse and instructions - never a password), POST adds, updates or
-    // deletes one. The password input is write-only: it is cleared after every
-    // save, and the host never sends a saved password back to this page or to
-    // the model.
+    // Remember me, browser lane, password-set flag, and old notes read-only -
+    // never a password), POST adds, updates or deletes one. The password input
+    // is write-only: it is cleared after every save, and the host never sends a
+    // saved password back to this page or to the model.
     //
-    // 2.1.0: the tab is a card grid with a search box, an empty state, a styled
-    // notice and an add/edit dialog. The data-arya-vault* attributes are the
-    // contract the tests and the harness read.
-    //
-    // 2.2.0: every sign-in can carry two optional notes for the agent - "When
-    // to use this login" (one line of keywords) and "How to sign in - for the
-    // agent" (the steps a plain password does not cover). The card shows the
-    // keywords under the host and an "Agent guide" chip beside the username;
-    // the chip opens the instructions. The dialog is a two-column sheet whose
-    // right column is headed "For your agent". An older entry's notes text is
-    // shown in "When to use this login" (the host maps notes -> whenToUse).
-    //
-    // 2.3.0: a guide can be exported from a card ("Export guide...": the notes in a
-    // versioned JSON file, never the password) and another imported ("Import guide...":
-    // a new entry with no password yet - "Password not set" until its owner sets one).
-    // The agent may PROPOSE its own notes through vault_learn; the proposal waits in
-    // the header count and a strip on the card, and only the person can Approve or
-    // Reject it here (the approval prompt). Approved text is marked "written by the
-    // agent". Pending proposals arrive in the GET's pendingGuides list.
-     // 2.3.0 whole-inventory: "Export all guides..." saves ONE backup file of every
-     // login's guide (never a password); the same Import control accepts a backup as
-     // well as a single guide (the host tells them apart by kind) and previews how
-     // many logins are new, already in the vault (skipped) or refused, each refused
-     // item with its reason.
+    // 3.3.0: the vault holds CREDENTIALS ONLY. The old "For your agent" notes
+    // (whenToUse / instructions) are no longer edited or read by the agent: an
+    // entry that has them shows a read-only "Old notes" view with Copy and
+    // Export. The agent-proposal UI (vault_learn) is gone.
+    // The data-arya-vault* attributes are the contract the tests and the harness read.
     const vaultCss = `
       [data-arya-vault]{--v-fg:var(--dsw-alias-label-primary,CanvasText);--v-muted:var(--dsw-alias-label-secondary,#61666b);--v-subtle:var(--dsw-alias-label-tertiary,#81858c);--v-line:var(--dsw-alias-border-l2,rgba(128,128,128,.22));--v-line-strong:var(--dsw-alias-border-l3,rgba(128,128,128,.34));--v-card:var(--dsw-alias-bg-layer-1,Canvas);--v-sunk:var(--dsw-alias-bg-module-platform,color-mix(in srgb,CanvasText 4%,Canvas));--v-hover:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1));--v-accent:var(--dsw-alias-state-business-primary,#4176e6);--v-danger:var(--dsw-alias-state-error-primary,#d9414a);--v-ok:var(--dsw-alias-state-success-primary,#1a9b5c);--v-shadow:0 24px 64px rgba(0,0,0,.32),0 10px 24px rgba(0,0,0,.16);--v-dialog-bg:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1,#ffffff));--v-dialog-line:color-mix(in srgb,var(--v-fg) 20%,transparent);--v-field-bg:color-mix(in srgb,var(--v-fg) 5%,var(--v-dialog-bg));--v-field-line:color-mix(in srgb,var(--v-fg) 26%,transparent);--v-scrim:rgba(6,8,12,.56);color:var(--v-fg);font-size:13px}
       [data-arya-vault] *{box-sizing:border-box}
@@ -1828,11 +1749,9 @@ window.__ModuleLoader__.load({
       @media (max-width:600px){[data-arya-vault] .v-sheet{width:100%}[data-arya-vault] .v-sheet-foot .v-btn{width:100%}[data-arya-vault] .v-sheet-foot .v-foot-copy{order:1}[data-arya-vault] .v-sheet-foot .v-foot-save{order:2}[data-arya-vault] .v-sheet-foot .v-foot-close{order:3}}
     `;
     // The two agent notes are optional and bounded; the same limits are enforced by the host (mcp/vault.mjs).
-    const VAULT_WHEN_MAX = 300, VAULT_INSTR_MAX = 4000, VAULT_INSTR_LINES_MAX = 40;
     const VAULT_IMPORT_FILE_MAX = 2 * 1024 * 1024; // a whole-inventory backup is at most 2 MB (mcp/login-inventory.mjs)
     function VaultSection() {
       const [entries, setEntries] = React.useState([]);
-      const [pendingGuides, setPendingGuides] = React.useState([]);
       const [loaded, setLoaded] = React.useState(false);
       const [loadError, setLoadError] = React.useState('');
       const [notice, setNotice] = React.useState(null); // { kind: 'ok' | 'error' | 'info', text }
@@ -1841,26 +1760,23 @@ window.__ModuleLoader__.load({
       // editingId === null: dialog closed; 'new': adding; any other string: the entry id being edited.
       const [editingId, setEditingId] = React.useState(null);
       const [confirmId, setConfirmId] = React.useState(null);
-      const [guideOpenId, setGuideOpenId] = React.useState(null);
+      // 3.3.0: the read-only "Old vault notes" dialog (one entry at a time).
+      const [legacyOpenId, setLegacyOpenId] = React.useState(null);
+      const [legacyCopied, setLegacyCopied] = React.useState(false);
+      const [legacyNotice, setLegacyNotice] = React.useState(null);
+      const [legacyBannerDismissed, setLegacyBannerDismissed] = React.useState(() => { try { return typeof window !== 'undefined' && window.localStorage.getItem('arya.vault.legacyNotice.v1') === '1'; } catch { return false; } });
       const [label, setLabel] = React.useState('');
       const [site, setSite] = React.useState('');
       const [username, setUsername] = React.useState('');
       const [password, setPassword] = React.useState('');
       const [showPassword, setShowPassword] = React.useState(false);
-      const [whenToUse, setWhenToUse] = React.useState('');
-      const [instructions, setInstructions] = React.useState('');
       const [rememberMe, setRememberMe] = React.useState(''); // '' not set | 'yes' | 'no'
       const [lane, setLane] = React.useState(''); // 2.4.0: custom browser lane name; blank = its own lane
       const [laneShared, setLaneShared] = React.useState(false); // true = use the shared browser session
       const [dialogError, setDialogError] = React.useState('');
-      // 2.3.0 dialog state: focus the password field (Set password), a guide written
-      // by the agent, an entry imported without a password, and what the entry said
-      // when the dialog opened (to tell whether the person changed the notes).
       const [focusPassword, setFocusPassword] = React.useState(false);
-      const [editingAgent, setEditingAgent] = React.useState(false);
       const [editingNeedsPw, setEditingNeedsPw] = React.useState(false);
-      const [editingOriginal, setEditingOriginal] = React.useState({ when: '', instr: '', pending: false, remember: '' });
-      // sheets: 'export' | 'import' | null; the approval prompt has its own id.
+      // sheets: 'export' | 'export-all' | 'import' | null
       const [sheet, setSheet] = React.useState(null);
       const [exportId, setExportId] = React.useState(null);
       const [exportData, setExportData] = React.useState(null); // { guide, fileName, text, entry }
@@ -1880,10 +1796,7 @@ window.__ModuleLoader__.load({
       const [allExportError, setAllExportError] = React.useState('');
       const [allExportNotice, setAllExportNotice] = React.useState(null);
       const [allCopied, setAllCopied] = React.useState(false);
-      const [approvalId, setApprovalId] = React.useState(null);
-      const [approvalBusy, setApprovalBusy] = React.useState(false);
       const firstField = React.useRef(null);
-      const rejectButton = React.useRef(null);
       const copyButton = React.useRef(null);
       const copyAllButton = React.useRef(null);
       const importBox = React.useRef(null);
@@ -1894,31 +1807,16 @@ window.__ModuleLoader__.load({
       const isEdit = editingId !== null && editingId !== 'new';
       const dialogOpen = editingId !== null;
       const say = (kind, text) => setNotice(text ? { kind, text } : null);
-      const pendingOf = (entryId) => pendingGuides.find((p) => p.entryId === entryId) || null;
-      const approval = approvalId ? pendingGuides.find((p) => p.id === approvalId) || null : null;
-      const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setWhenToUse(''); setInstructions(''); setRememberMe(''); setLane(''); setLaneShared(false); setDialogError(''); setFocusPassword(false); };
+      const resetFields = () => { setLabel(''); setSite(''); setUsername(''); setPassword(''); setShowPassword(false); setRememberMe(''); setLane(''); setLaneShared(false); setDialogError(''); setFocusPassword(false); };
       const resetImport = () => { setImportText(''); setImportFile(''); setImportPreview(null); setImportInventory(null); setImportError(''); setImportBusy(false); setImportReady(false); };
       // 3.2.1: the vault route needs the app-session capability token in a custom
       // header (never a query string). Same renderer bootstrap as the secure card.
       const vaultGet = () => Promise.resolve(secureCapability()).then((tok) => fetch(VAULT_PATH, { credentials: 'same-origin', headers: { 'x-aryavault-token': tok } }));
       const load = React.useCallback(() => vaultGet()
         .then((response) => (response.ok ? response.json() : Promise.reject(Error(String(response.status)))))
-        .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
+        .then((body) => { setLoaded(true); if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setLoadError(''); } else { setLoadError(tr('vaultLoaded')); } })
         .catch(() => { setLoaded(true); setLoadError(tr('vaultLoaded')); }), []);
       React.useEffect(() => { load(); }, [load]);
-      // 2.3.0: while the page is open, pick up what the agent proposed (vault_learn)
-      // or the person decided elsewhere. A quiet refetch; a dialog or sheet keeps
-      // the draft it has, and the change shows after it closes. Nothing is stolen.
-      React.useEffect(() => {
-        const timer = setInterval(() => {
-          if (editingId !== null || sheet !== null || approvalId !== null) return;
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-          vaultGet().then((r) => (r.ok ? r.json() : null))
-            .then((body) => { if (body && body.ok && Array.isArray(body.entries)) { setEntries(body.entries); setPendingGuides(Array.isArray(body.pendingGuides) ? body.pendingGuides : []); } })
-            .catch(() => { /* the next tick tries again */ });
-        }, 2500);
-        return () => clearInterval(timer);
-      }, [editingId, sheet, approvalId]);
       // The dialog: focus the first field (Label, or Password for "Set password") when it opens, close on Escape.
       React.useEffect(() => {
         if (!dialogOpen) return undefined;
@@ -1927,32 +1825,26 @@ window.__ModuleLoader__.load({
         document.addEventListener('keydown', onKey, true);
         return () => { clearTimeout(focus); document.removeEventListener('keydown', onKey, true); };
       }, [dialogOpen, busy, focusPassword]);
-      // Sheets and the approval prompt close on Escape without deciding anything.
+      // Sheets and the old-notes dialog close on Escape without deciding anything.
       React.useEffect(() => {
-        if (!sheet && !approvalId) return undefined;
+        if (!sheet && !legacyOpenId) return undefined;
         const onKey = (event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault(); event.stopPropagation();
-          if (approvalId) { if (!approvalBusy) setApprovalId(null); return; }
+          if (legacyOpenId) { setLegacyOpenId(null); setLegacyCopied(false); setLegacyNotice(null); return; }
           if (importBusy) return;
           closeSheet();
         };
         document.addEventListener('keydown', onKey, true);
         return () => document.removeEventListener('keydown', onKey, true);
-      }, [sheet, approvalId, approvalBusy, importBusy]);
+      }, [sheet, legacyOpenId, importBusy]);
       // A success (or neutral) notice fades after a few seconds; an error stays until the next action.
       React.useEffect(() => {
         if (!notice || notice.kind === 'error') return undefined;
         const timer = setTimeout(() => setNotice((now) => (now === notice ? null : now)), 5000);
         return () => clearTimeout(timer);
       }, [notice]);
-      // The approval prompt opens with focus on Reject (the safe default).
-      React.useEffect(() => {
-        if (!approval) return undefined;
-        const focus = setTimeout(() => { try { if (rejectButton.current) rejectButton.current.focus(); } catch { /* not mounted */ } }, 40);
-        return () => clearTimeout(focus);
-      }, [approvalId]);
-      // Export sheet: ask the host for the guide built from the CURRENT saved text, then focus Copy guide.
+      // Export sheet: ask the host for the guide built from the CURRENT saved sign-in, then focus Copy guide.
       React.useEffect(() => {
         if (sheet !== 'export' || !exportId) return undefined;
         let live = true;
@@ -1968,7 +1860,7 @@ window.__ModuleLoader__.load({
         const focus = setTimeout(() => { try { if (copyButton.current) copyButton.current.focus(); } catch { /* not mounted */ } }, 40);
         return () => clearTimeout(focus);
       }, [sheet, exportData]);
-      // Export-all sheet: the host builds one backup of every login's guide (never a password), then focus Copy backup.
+      // Export-all sheet: the host builds one backup of every saved sign-in (never a password), then focus Copy backup.
       React.useEffect(() => {
         if (sheet !== 'export-all') return undefined;
         let live = true;
@@ -2012,19 +1904,15 @@ window.__ModuleLoader__.load({
         if (!response.ok || !body || body.ok !== true) throw Error((body && (body.message || body.error)) || ('HTTP ' + response.status));
         return body;
       };
-      function openAdd() { resetFields(); setEditingAgent(false); setEditingNeedsPw(false); setEditingOriginal({ when: '', instr: '', pending: false, remember: '' }); setConfirmId(null); setNotice(null); setEditingId('new'); }
+      function openAdd() { resetFields(); setEditingNeedsPw(false); setConfirmId(null); setNotice(null); setEditingId('new'); }
       function openEdit(entry, wantPassword) {
         setLabel(entry.label || ''); setSite(entry.site || ''); setUsername(entry.username || ''); setPassword(''); setShowPassword(false);
-        // An entry saved before 2.2.0 keeps its text in notes; the host maps notes -> whenToUse.
-        setWhenToUse(entry.whenToUse || entry.notes || ''); setInstructions(entry.instructions || '');
         setRememberMe(entry.rememberMe === true ? 'yes' : entry.rememberMe === false ? 'no' : '');
         setLane(typeof entry.browserSessionSetting === 'string' && entry.browserSessionSetting !== '' ? entry.browserSessionSetting : '');
         setLaneShared(entry.browserSessionSetting === '');
         setConfirmId(null); setNotice(null); setDialogError('');
         setFocusPassword(wantPassword === true);
         setEditingNeedsPw(entry.hasPassword === false);
-        setEditingAgent(entry.agentGuide === true && Boolean(String(entry.instructions || '').trim()));
-        setEditingOriginal({ when: String(entry.whenToUse || entry.notes || '').trim(), instr: String(entry.instructions || '').trim(), pending: Boolean(pendingOf(entry.id)), remember: entry.rememberMe === true ? 'yes' : entry.rememberMe === false ? 'no' : '' });
         setSheet(null);
         setEditingId(entry.id);
       }
@@ -2033,23 +1921,53 @@ window.__ModuleLoader__.load({
       function openImport() { setConfirmId(null); setNotice(null); resetImport(); setSheet('import'); }
       function openExportAll() { setConfirmId(null); setNotice(null); setAllExport(null); setAllExportError(''); setAllExportNotice(null); setAllCopied(false); setSheet('export-all'); }
       function closeSheet() { setSheet(null); setExportId(null); setExportData(null); setExportError(''); setExportNotice(null); setCopied(false); setAllExport(null); setAllExportError(''); setAllExportNotice(null); setAllCopied(false); resetImport(); }
-      function openApproval(proposal) { setConfirmId(null); setNotice(null); setApprovalId(proposal.id); }
-      // ---- the agent notes: limits live; Save is held while either is over ----
-      const whenClean = whenToUse.trim();
-      const whenOver = whenClean.length > VAULT_WHEN_MAX;
-      const whenNear = !whenOver && whenClean.length > 0 && whenClean.length >= VAULT_WHEN_MAX - 30;
-      const whenCounterText = whenOver ? tr('vaultWhenToUseOver').replace('{n}', String(whenClean.length - VAULT_WHEN_MAX)) : tr('vaultWhenToUseLeft').replace('{n}', String(VAULT_WHEN_MAX - whenClean.length));
-      const instrClean = instructions.replace(/\r\n?/g, '\n').trim();
-      const instrLen = instrClean.length;
-      const instrLines = instrClean ? instrClean.split('\n').length : 0;
-      const instrCharsOver = Math.max(0, instrLen - VAULT_INSTR_MAX);
-      const instrLinesOver = Math.max(0, instrLines - VAULT_INSTR_LINES_MAX);
-      const instrOver = instrCharsOver > 0 || instrLinesOver > 0;
-      const instrNear = !instrOver && (instrLen >= VAULT_INSTR_MAX - 400 || instrLines >= VAULT_INSTR_LINES_MAX - 4);
-      const saveBlocked = busy || whenOver || instrOver;
-      const instrCounterText = instrOver
-        ? [instrCharsOver > 0 ? tr('vaultInstrCharsOver').replace('{n}', String(instrCharsOver)) : '', instrLinesOver > 0 ? tr('vaultInstrLinesOver').replace('{n}', String(instrLinesOver)) : ''].filter(Boolean).join(' · ')
-        : tr('vaultInstrCount').replace('{n}', String(instrLen)).replace('{l}', String(instrLines));
+      function openLegacy(entry) { setConfirmId(null); setNotice(null); setLegacyCopied(false); setLegacyNotice(null); setSheet(null); setLegacyOpenId(entry.id); }
+      function closeLegacy() { setLegacyOpenId(null); setLegacyCopied(false); setLegacyNotice(null); }
+      const legacyOf = (entry) => (entry && entry.legacyNotes ? entry.legacyNotes : null);
+      const legacyEntry = legacyOpenId ? (entries.find((e) => e.id === legacyOpenId) || null) : null;
+      const legacyNotes = legacyEntry ? legacyOf(legacyEntry) : null;
+      const hasAnyLegacy = entries.some((e) => legacyOf(e));
+      const legacyCombined = (entry) => {
+        const n = legacyOf(entry);
+        if (!n) return '';
+        const parts = [];
+        if (n.whenToUse && n.whenToUse.trim()) parts.push(tr('vaultOldWhen') + ':', n.whenToUse);
+        if (n.instructions && n.instructions.trim()) parts.push('', tr('vaultOldInstructions') + ':', n.instructions);
+        return parts.join('\n') + '\n';
+      };
+      const legacyFileName = (entry) => (String(entry.label || entry.site || 'login').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '') || 'login') + '-old-vault-notes.txt';
+      const copyLegacy = () => {
+        if (!legacyEntry) return;
+        const text = legacyCombined(legacyEntry);
+        if (!text) return;
+        const done = () => {
+          setLegacyCopied(true);
+          setLegacyNotice({ kind: 'ok', text: tr('vaultOldCopied') });
+          if (copyTimer.current) clearTimeout(copyTimer.current);
+          copyTimer.current = setTimeout(() => setLegacyCopied(false), 2000);
+        };
+        const fail = () => setLegacyNotice({ kind: 'error', text: tr('vaultOldCopyFailed') });
+        try {
+          const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+          if (clip && typeof clip.writeText === 'function') { Promise.resolve(clip.writeText(text)).then(done, fail); } else { fail(); }
+        } catch { fail(); }
+      };
+      const exportLegacy = () => {
+        if (!legacyEntry) return;
+        const text = legacyCombined(legacyEntry);
+        const fileName = legacyFileName(legacyEntry);
+        let url = null;
+        try {
+          const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+          url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = fileName; a.style.display = 'none';
+          document.body.appendChild(a); a.click(); a.remove();
+          setLegacyNotice({ kind: 'ok', text: tr('vaultOldExported').replace('{f}', fileName) });
+        } catch { setLegacyNotice({ kind: 'error', text: tr('vaultOldExportFailed') }); }
+        finally { if (url) setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } }, 1500); }
+      };
+      const dismissLegacyBanner = () => { setLegacyBannerDismissed(true); try { window.localStorage.setItem('arya.vault.legacyNotice.v1', '1'); } catch { /* storage may be off */ } };
       const submit = async (event) => {
         if (event && event.preventDefault) event.preventDefault();
         if (busy) return;
@@ -2057,37 +1975,32 @@ window.__ModuleLoader__.load({
         if (!site.trim()) { setDialogError(tr('vaultSiteMismatch')); return; }
         if (!username.trim()) { setDialogError(tr('vaultNeedUsername')); return; }
         if (!isEdit && !password) { setDialogError(tr('vaultNeedPassword')); return; }
-        if (whenOver || instrOver) return; // Save is disabled; belt and braces.
-        // 2.4.2: the lane values are read here, before the lane check below. In 2.4.0 and
-        // 2.4.1 `const laneBad` sat after `if (laneBad)`, so every Save threw a ReferenceError
-        // ("Cannot access 'laneBad' before initialization") and did nothing at all.
+        // 2.4.2: the lane values are read here, before the lane check below.
         const laneTrim = lane.trim();
         const laneBad = !laneShared && laneTrim !== '' && (laneTrim.length > 64 || !/^[\p{L}\p{N}_-]+$/u.test(laneTrim) || /^(omb|bot)-/i.test(laneTrim));
         const lanePayload = laneShared ? '' : (laneTrim === '' ? null : laneTrim);
         if (laneBad) { setDialogError(tr('vaultLaneBad')); return; }
         setBusy(true);
-        const hadPending = isEdit && editingOriginal.pending;
-        const guideChanged = isEdit && (whenClean !== editingOriginal.when || instrClean !== editingOriginal.instr || rememberMe !== editingOriginal.remember);
         const rememberValue = rememberMe === 'yes' ? true : rememberMe === 'no' ? false : null;
         const needsWas = isEdit && editingNeedsPw;
         const gavePassword = Boolean(password);
         try {
+          // The vault holds only the saved sign-in: label, site, username,
+          // password, the Remember me choice and the browser lane.
           const payload = isEdit
-            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), whenToUse: whenClean, instructions: instrClean, rememberMe: rememberValue, browserSession: lanePayload, ...(password ? { password } : {}) }
-            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), whenToUse: whenClean, instructions: instrClean, rememberMe: rememberValue, ...(lanePayload === null ? {} : { browserSession: lanePayload }) };
+            ? { action: 'update', id: editingId, site: site.trim(), username: username.trim(), label: label.trim(), rememberMe: rememberValue, browserSession: lanePayload, ...(password ? { password } : {}) }
+            : { action: 'add', site: site.trim(), username: username.trim(), password, label: label.trim(), rememberMe: rememberValue, ...(lanePayload === null ? {} : { browserSession: lanePayload }) };
           await post(payload);
           setPassword('');
           closeDialog();
           await load();
-          if (hadPending && guideChanged) say('ok', tr('vaultSavedDiscarded'));
-          else if (needsWas && gavePassword) say('ok', tr('vaultSavedReady'));
+          if (needsWas && gavePassword) say('ok', tr('vaultSavedReady'));
           else if (needsWas) say('ok', tr('vaultSavedStillNeeds'));
           else say('ok', tr('vaultSaved'));
         } catch (error) {
           // Keep the dialog open (nothing typed is lost) and say so inside it: a notice behind the overlay would not be seen.
           setPassword('');
-          const message = String((error && error.message) || error);
-          setDialogError(/must not contain the password/i.test(message) ? tr('vaultGuideHasPassword') : tr('vaultSaveFailed'));
+          setDialogError(tr('vaultSaveFailed'));
         } finally {
           setBusy(false);
         }
@@ -2100,6 +2013,7 @@ window.__ModuleLoader__.load({
           await post({ action: 'delete', id });
           setConfirmId(null);
           if (editingId === id) closeDialog();
+          if (legacyOpenId === id) closeLegacy();
           await load();
           say('ok', tr('vaultDeleted'));
         } catch (error) {
@@ -2197,38 +2111,18 @@ window.__ModuleLoader__.load({
             setSheet(null);
             resetImport();
             await load();
-            say('ok', tr('vaultInventoryAdded').replace('{n}', String(result.added)).replace('{m}', String(result.skipped)).replace('{k}', String(result.refused)));
+            say('ok', tr('vaultInventoryAdded').replace('{n}', String(result.added)).replace('{m}', String(result.skipped)).replace('{k}', String(result.refused)) + (result.legacyNotesSaved > 0 ? tr('vaultLegacySuffix') : ''));
             return;
           }
-          await post({ action: 'import', guide: importPreview.guide });
+          const result = await post({ action: 'import', guide: importPreview.guide });
           setSheet(null);
           resetImport();
           await load();
-          say('ok', tr('vaultImported'));
+          say('ok', result.legacyNotesSaved ? tr('vaultLegacyImported') : tr('vaultImported'));
         } catch {
           setImportError(inv ? tr('vaultInventoryAddFailed') : tr('vaultImportAddFailed'));
         } finally {
           setImportBusy(false);
-        }
-      };
-      const decideApproval = async (approve) => {
-        if (!approval || approvalBusy) return;
-        setApprovalBusy(true);
-        const labelNow = approval.label || approval.site || '';
-        const id = approval.id;
-        try {
-          await post(approve ? { action: 'approve-guide', id } : { action: 'reject-guide', id });
-          setApprovalId(null);
-          await load();
-          if (approve) say('ok', tr('vaultApproved').replace('{l}', labelNow));
-          else say('info', tr('vaultRejected').replace('{l}', labelNow));
-        } catch (error) {
-          const message = String((error && error.message) || error);
-          setApprovalId(null);
-          await load();
-          say('error', /expire/i.test(message) ? tr('vaultProposalExpired') : /no longer|not exist/i.test(message) ? tr('vaultProposalGone') : tr('vaultDecideFailed'));
-        } finally {
-          setApprovalBusy(false);
         }
       };
       // ---- presentation helpers (never touch a password: entries carry none) ----
@@ -2236,10 +2130,8 @@ window.__ModuleLoader__.load({
       const initialOf = (entry) => { const name = String(entry.label || '').trim() || hostOf(entry.site) || '?'; return name.charAt(0).toUpperCase(); };
       const avatarColor = (entry) => { const seed = String(entry.site || entry.label || entry.id || '?'); let sum = 0; for (let i = 0; i < seed.length; i++) sum = (sum * 31 + seed.charCodeAt(i)) >>> 0; return ['#4176e6', '#7c5cff', '#0e9f8a', '#c2680a', '#d9414a', '#0a83c4'][sum % 6]; };
       const dateOf = (entry) => { const raw = entry.updatedAt || entry.createdAt; if (!raw) return ''; const when = new Date(raw); if (Number.isNaN(when.getTime())) return ''; try { return when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); } catch { return ''; } };
-      const whenOf = (entry) => String(entry.whenToUse || entry.notes || '').trim();
-      const guideOf = (entry) => String(entry.instructions || '').trim();
       const needle = query.trim().toLowerCase();
-      const visible = !needle ? entries : entries.filter((entry) => [entry.label, entry.site, entry.username, entry.whenToUse, entry.instructions].some((value) => String(value || '').toLowerCase().includes(needle)));
+      const visible = !needle ? entries : entries.filter((entry) => [entry.label, entry.site, entry.username].some((value) => String(value || '').toLowerCase().includes(needle)));
       // ---- small inline icons (currentColor, no external asset) ----
       const svg = (size, ...children) => h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: false }, ...children);
       const lockIcon = () => svg(18, h('rect', { x: 5, y: 11, width: 14, height: 10, rx: 2.5 }), h('path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }), h('circle', { cx: 12, cy: 16, r: 1.3 }));
@@ -2255,32 +2147,22 @@ window.__ModuleLoader__.load({
       const downloadIcon = () => svg(15, h('path', { d: 'M12 4v11M7.5 10.5L12 15l4.5-4.5' }), h('path', { d: 'M5 19h14' }));
       const copyIcon = () => svg(15, h('rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }), h('path', { d: 'M5 15V6a2 2 0 0 0 2-2h9' }));
       const dotMask = '••••••••';
-      // ---- the entry card ----
+      // ---- the entry card: the saved sign-in, plus "Old notes" when kept ----
       const cardFor = (entry) => {
         const host = hostOf(entry.site) || entry.site || '';
         const date = dateOf(entry);
-        const when = whenOf(entry);
-        const guide = guideOf(entry);
-        const guideOpen = guideOpenId === entry.id;
-        const pending = pendingOf(entry.id);
         const needsPw = entry.hasPassword === false;
-        const agentBy = entry.agentGuide === true && Boolean(guide);
+        const hasLegacy = Boolean(legacyOf(entry));
         const title = entry.label || host;
         return h('article', { key: entry.id, className: 'v-card', 'data-arya-vault-row': entry.id },
           h('div', { className: 'v-card-top' },
             h('span', { className: 'v-avatar', 'aria-hidden': 'true', style: { background: avatarColor(entry) } }, initialOf(entry)),
             h('div', { className: 'v-card-id' },
               h('div', { className: 'v-card-label', title: entry.label || host }, entry.label || host || tr('vaultUntitled')),
-              h('div', { className: 'v-card-host', title: entry.site || '' }, host),
-              when ? h('div', { className: 'v-card-when', 'data-arya-vault-when': 'true', title: when }, when) : null),
+              h('div', { className: 'v-card-host', title: entry.site || '' }, host)),
             date ? h('span', { className: 'v-card-date', 'data-arya-vault-date': 'true', title: entry.updatedAt || entry.createdAt || '' }, tr('vaultUpdated') + ' ' + date) : null),
-          pending ? h('div', { className: 'v-pending-strip', 'data-arya-vault-pending': 'true', 'data-arya-vault-entry': entry.id },
-            infoIcon(), h('span', { className: 'v-grow' }, tr('vaultPendingStrip')),
-            h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'review-pending', 'data-arya-vault-id': entry.id, 'aria-label': tr('vaultReviewAria') + ' ' + title, onClick: () => openApproval(pending) }, tr('vaultReview'))) : null,
           h('dl', { className: 'v-rows' },
             h('div', { className: 'v-row' }, h('dt', null, tr('vaultUsername')), h('dd', { 'data-arya-vault-username': 'true' }, entry.username || '—',
-              guide ? h('button', { type: 'button', className: 'v-chip', 'data-arya-vault-guide-chip': 'true', 'aria-expanded': guideOpen ? 'true' : 'false', 'aria-controls': 'arya-vault-guide-' + entry.id, title: tr('vaultGuideChipTitle'), onClick: () => setGuideOpenId(guideOpen ? null : entry.id) }, tr('vaultGuideChip')) : null,
-              agentBy ? h('span', { className: 'v-agentby', 'data-arya-vault-guide-by': 'agent' }, tr('vaultAgentWritten')) : null,
               entry.rememberMe === true || entry.rememberMe === false ? h('span', { className: 'v-agentby v-remmark', 'data-arya-vault-remember-mark': entry.rememberMe === true ? 'yes' : 'no', title: tr('vaultRememberLabel') }, entry.rememberMe === true ? tr('vaultRememberMarkYes') : tr('vaultRememberMarkNo')) : null)),
             h('div', { className: 'v-row' }, h('dt', null, tr('vaultLaneLabel')), h('dd', { 'data-arya-vault-lane': entry.browserSession, 'data-arya-vault-lane-mode': entry.browserSessionSetting === '' ? 'shared' : entry.browserSessionSetting ? 'custom' : 'own', title: tr('vaultLaneHint') }, entry.browserSessionSetting === '' ? tr('vaultLaneSharedName').replace('{name}', entry.browserSession) : entry.browserSession)),
             h('div', { className: 'v-row' }, h('dt', null, tr('vaultPassword')), h('dd', null,
@@ -2290,15 +2172,8 @@ window.__ModuleLoader__.load({
                   h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'set-password', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultSetPasswordAria') + ' ' + title, onClick: () => openEdit(entry, true) }, tr('vaultSetPassword')))
                 : h('span', { className: 'v-mask', 'data-arya-vault-mask': 'true', 'aria-label': tr('vaultHiddenAria'), title: tr('vaultHiddenAria') }, dotMask, h('span', { className: 'v-mask-note' }, tr('vaultHidden')))))),
           needsPw ? h('p', { className: 'v-needpw-hint', 'data-arya-vault-needs-password-hint': 'true' }, tr('vaultNeedPasswordHint')) : null,
-          guideOpen ? h('div', { className: 'v-guide', id: 'arya-vault-guide-' + entry.id, 'data-arya-vault-guide': 'true', role: 'region', 'aria-label': tr('vaultGuideHead') },
-            pending ? h('div', { className: 'v-guide-top' }, h('span', { className: 'v-grow' }, tr('vaultGuidePendingLine')),
-              h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'review-pending', 'data-arya-vault-id': entry.id, 'aria-label': tr('vaultReviewAria') + ' ' + title, onClick: () => openApproval(pending) }, tr('vaultReview'))) : null,
-            h('div', { className: 'v-guide-bar' },
-              h('span', { className: 'v-guide-head v-grow' }, tr('vaultGuideHead')),
-              agentBy ? h('span', { className: 'v-guide-by', 'data-arya-vault-guide-by-agent': 'true' }, tr('vaultAgentWrittenLong')) : null),
-            agentBy ? h('div', { className: 'v-guide-note', 'data-arya-vault-agent-note': 'true' }, tr('vaultAgentWrittenNote')) : null,
-            guide) : null,
           h('div', { className: 'v-card-actions' },
+            hasLegacy ? h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'old-notes', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultOldNotesAria') + ' ' + title, onClick: () => openLegacy(entry) }, tr('vaultOldNotes')) : null,
             h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'edit', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultEdit') + ' ' + title, onClick: () => openEdit(entry) }, tr('vaultEdit')),
             h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'export', 'data-arya-vault-id': entry.id, disabled: busy, 'aria-label': tr('vaultExportAria') + ' ' + title, onClick: () => openExport(entry) }, tr('vaultExport')),
             confirmId === entry.id
@@ -2342,58 +2217,43 @@ window.__ModuleLoader__.load({
               h('p', { className: 'v-dialog-sub' }, isEdit ? tr('vaultEditSub') : tr('vaultAddSub'))),
             h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close', 'aria-label': tr('vaultCancel'), title: tr('vaultCancel'), disabled: busy, onClick: closeDialog }, '×')),
           h('form', { 'data-arya-vault-form': isEdit ? 'edit' : 'add', onSubmit: submit, noValidate: true },
-            h('div', { className: 'v-form-cols' },
-              h('div', { className: 'v-col', 'data-arya-vault-col': 'login' },
-                field('label', tr('vaultLabel'), label, setLabel, { placeholder: '' }),
-                field('site', tr('vaultSite'), site, setSite, { placeholder: 'example.com', hint: tr('vaultSiteHint') }),
-                field('username', tr('vaultUsername'), username, setUsername, { placeholder: '' }),
-                field('password', tr('vaultPassword'), password, setPassword, { type: showPassword ? 'text' : 'password', eye: true, placeholder: isEdit && editingNeedsPw ? tr('vaultPasswordNotSetPh') : '', hintOverride: isEdit && editingNeedsPw ? tr('vaultPasswordNeedsHint') : '', hint: isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint') })),
-              h('div', { className: 'v-col v-agent', 'data-arya-vault-col': 'agent' },
-                h('div', { className: 'v-agent-head' },
-                  h('span', { className: 'v-agent-title' }, tr('vaultAgentTitle')),
-                  h('span', { className: 'v-agent-sub' }, tr('vaultAgentSub')),
-                  isEdit && editingAgent ? h('span', { className: 'v-agent-sub', 'data-arya-vault-agent-caption': 'true' }, tr('vaultAgentCaption')) : null),
-                field('whenToUse', tr('vaultWhenToUse'), whenToUse, setWhenToUse, {
-                  placeholder: tr('vaultWhenToUsePh'), hint: tr('vaultWhenToUseHint'),
-                  extra: whenOver || whenNear ? h('span', { className: 'v-counter' + (whenOver ? ' v-over' : ''), 'data-arya-vault-counter': 'whenToUse', role: whenOver ? 'alert' : undefined }, whenCounterText) : null,
-                }),
-                field('instructions', tr('vaultInstructions'), instructions, setInstructions, {
-                  area: true, placeholder: tr('vaultInstructionsPh'), hint: tr('vaultInstructionsHint'),
-                  extra: instrOver || instrNear ? h('span', { className: 'v-counter' + (instrOver ? ' v-over' : ''), 'data-arya-vault-counter': 'instructions', role: instrOver ? 'alert' : undefined }, instrCounterText) : null,
-                }),
-                h('div', { className: 'v-field', 'data-arya-vault-field': 'rememberMe' },
-                  h('span', { className: 'v-label', id: 'arya-vault-f-remember-label' }, tr('vaultRememberLabel')),
-                  h('div', { className: 'v-radio-group', role: 'radiogroup', 'aria-labelledby': 'arya-vault-f-remember-label', 'aria-describedby': 'arya-vault-f-remember-help', 'data-arya-vault-remember': rememberMe === '' ? 'unset' : rememberMe },
-                    [['', 'vaultRememberUnset'], ['yes', 'vaultRememberYes'], ['no', 'vaultRememberNo']].map(([value, key]) => h('label', { key: value || 'unset', className: 'v-radio', htmlFor: 'arya-vault-f-remember-' + (value || 'unset') },
-                      h('input', { type: 'radio', id: 'arya-vault-f-remember-' + (value || 'unset'), name: 'arya-vault-f-remember', value: value || 'unset', 'data-arya-vault-input': 'rememberMe', checked: rememberMe === value, disabled: busy, onChange: () => setRememberMe(value) }),
-                      h('span', null, tr(key))))),
-                  h('span', { className: 'v-hint', id: 'arya-vault-f-remember-help' }, tr('vaultRememberHelp'))),
-                h('div', { key: 'browserSession', className: 'v-field', 'data-arya-vault-field': 'browserSession' },
-                  h('label', { className: 'v-label', htmlFor: 'arya-vault-f-browserSession' }, tr('vaultLaneLabel')),
-                  h('input', { type: 'text', id: 'arya-vault-f-browserSession', name: 'arya-vault-browserSession', className: 'v-input', 'data-arya-vault-input': 'browserSession', value: lane, disabled: busy || laneShared, autoComplete: 'off', spellCheck: false, placeholder: isEdit ? ((entries.find((e) => e.id === editingId) || {}).browserSession || 'login-v-…') : 'login-v-…', 'aria-label': tr('vaultLaneLabel'), 'aria-describedby': 'arya-vault-f-lane-help', onChange: (event) => setLane(event.target.value) }),
-                  h('label', { htmlFor: 'arya-vault-f-lane-shared', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', marginTop: '6px' } },
-                    h('input', { type: 'checkbox', id: 'arya-vault-f-lane-shared', 'data-arya-vault-input': 'browserSessionShared', checked: laneShared, disabled: busy, onChange: (event) => setLaneShared(event.target.checked) }),
-                    h('span', null, tr('vaultLaneShared'))),
-                  h('span', { className: 'v-hint', id: 'arya-vault-f-lane-help' }, tr('vaultLaneHint'))))),
+            h('div', { className: 'v-col', 'data-arya-vault-col': 'login' },
+              field('label', tr('vaultLabel'), label, setLabel, { placeholder: '' }),
+              field('site', tr('vaultSite'), site, setSite, { placeholder: 'example.com', hint: tr('vaultSiteHint') }),
+              field('username', tr('vaultUsername'), username, setUsername, { placeholder: '' }),
+              field('password', tr('vaultPassword'), password, setPassword, { type: showPassword ? 'text' : 'password', eye: true, placeholder: isEdit && editingNeedsPw ? tr('vaultPasswordNotSetPh') : '', hintOverride: isEdit && editingNeedsPw ? tr('vaultPasswordNeedsHint') : '', hint: isEdit ? tr('vaultPasswordKeep') : tr('vaultPasswordHint') }),
+              h('div', { className: 'v-field', 'data-arya-vault-field': 'signInSettings' },
+                h('span', { className: 'v-label' }, tr('vaultSettingsTitle')),
+                h('span', { className: 'v-hint' }, tr('vaultSettingsSub'))),
+              h('div', { className: 'v-field', 'data-arya-vault-field': 'rememberMe' },
+                h('span', { className: 'v-label', id: 'arya-vault-f-remember-label' }, tr('vaultRememberLabel')),
+                h('div', { className: 'v-radio-group', role: 'radiogroup', 'aria-labelledby': 'arya-vault-f-remember-label', 'aria-describedby': 'arya-vault-f-remember-help', 'data-arya-vault-remember': rememberMe === '' ? 'unset' : rememberMe },
+                  [['', 'vaultRememberUnset'], ['yes', 'vaultRememberYes'], ['no', 'vaultRememberNo']].map(([value, key]) => h('label', { key: value || 'unset', className: 'v-radio', htmlFor: 'arya-vault-f-remember-' + (value || 'unset') },
+                    h('input', { type: 'radio', id: 'arya-vault-f-remember-' + (value || 'unset'), name: 'arya-vault-f-remember', value: value || 'unset', 'data-arya-vault-input': 'rememberMe', checked: rememberMe === value, disabled: busy, onChange: () => setRememberMe(value) }),
+                    h('span', null, tr(key))))),
+                h('span', { className: 'v-hint', id: 'arya-vault-f-remember-help' }, tr('vaultRememberHelp'))),
+              h('div', { key: 'browserSession', className: 'v-field', 'data-arya-vault-field': 'browserSession' },
+                h('label', { className: 'v-label', htmlFor: 'arya-vault-f-browserSession' }, tr('vaultLaneLabel')),
+                h('input', { type: 'text', id: 'arya-vault-f-browserSession', name: 'arya-vault-browserSession', className: 'v-input', 'data-arya-vault-input': 'browserSession', value: lane, disabled: busy || laneShared, autoComplete: 'off', spellCheck: false, placeholder: isEdit ? ((entries.find((e) => e.id === editingId) || {}).browserSession || 'login-v-…') : 'login-v-…', 'aria-label': tr('vaultLaneLabel'), 'aria-describedby': 'arya-vault-f-lane-help', onChange: (event) => setLane(event.target.value) }),
+                h('label', { htmlFor: 'arya-vault-f-lane-shared', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', marginTop: '6px' } },
+                  h('input', { type: 'checkbox', id: 'arya-vault-f-lane-shared', 'data-arya-vault-input': 'browserSessionShared', checked: laneShared, disabled: busy, onChange: (event) => setLaneShared(event.target.checked) }),
+                  h('span', null, tr('vaultLaneShared'))),
+                h('span', { className: 'v-hint', id: 'arya-vault-f-lane-help' }, tr('vaultLaneHint')))),
             dialogError ? h('div', { className: 'v-dialog-error', role: 'alert', 'data-arya-vault-dialog-error': 'true' }, warnIcon(), h('span', { className: 'v-grow' }, dialogError)) : null,
             h('div', { className: 'v-dialog-actions' },
               busy ? h('span', { className: 'v-busy', role: 'status', 'aria-live': 'polite' }, tr('vaultBusy')) : null,
               h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'cancel', disabled: busy, onClick: closeDialog }, tr('vaultCancel')),
-              h('button', { type: 'submit', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'save', disabled: saveBlocked, 'aria-busy': busy ? 'true' : 'false' }, isEdit ? tr('vaultSave') : tr('vaultSaveAdd'))))));
+              h('button', { type: 'submit', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'save', disabled: busy, 'aria-busy': busy ? 'true' : 'false' }, isEdit ? tr('vaultSave') : tr('vaultSaveAdd'))))));
       const noticeBar = notice ? h('div', { className: 'v-notice v-notice-' + notice.kind, role: notice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-message': 'true', 'data-arya-vault-notice': notice.kind }, notice.kind === 'ok' ? checkIcon() : notice.kind === 'info' ? infoIcon() : warnIcon(), h('span', { className: 'v-grow' }, notice.text)) : null;
-      // ---- the preview rows shared by the export and import sheets ----
+      // ---- the preview rows shared by the export and import sheets: the saved sign-in only ----
       const rememberText = (value) => value === true ? tr('vaultRememberYes') : value === false ? tr('vaultRememberNo') : tr('vaultRememberUnset');
-      const previewRows = (guide, scrollAria, scrollClass, hook) => h('dl', { className: 'v-preview v-rows', ['data-arya-vault-' + hook]: 'true' },
+      const previewRows = (guide, hook) => h('dl', { className: 'v-preview v-rows', ['data-arya-vault-' + hook]: 'true' },
         h('div', { className: 'v-row' }, h('dt', null, tr('vaultLabel')), h('dd', null, guide.label || h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
         h('div', { className: 'v-row' }, h('dt', null, tr('vaultSite')), h('dd', null, guide.site || h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
         h('div', { className: 'v-row' }, h('dt', null, tr('vaultUsername')), h('dd', null, guide.username || h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
-        h('div', { className: 'v-row' }, h('dt', null, tr('vaultWhenToUse')), h('dd', null, guide.whenToUse ? guide.whenToUse : h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
-        h('div', { className: 'v-row' }, h('dt', null, tr('vaultInstructions')), h('dd', null,
-          guide.instructions ? h('div', { className: 'v-preview-scroll ' + scrollClass, tabIndex: 0, role: 'region', 'aria-label': scrollAria }, guide.instructions) : h('span', { className: 'v-muted' }, tr('vaultNotSet')))),
         h('div', { className: 'v-row' }, h('dt', null, tr('vaultRememberMe')), h('dd', null, h('span', { 'data-arya-vault-remember': guide.rememberMe === true ? 'true' : guide.rememberMe === false ? 'false' : 'null' }, rememberText(guide.rememberMe)))));
       // ---- 2.3.0: export sheet ----
       const exportEntry = exportData && exportData.entry ? exportData.entry : (entries.find((e) => e.id === exportId) || null);
-      const exportPending = exportEntry ? pendingOf(exportEntry.id) : null;
       const exportSheet = sheet !== 'export' ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget) closeSheet(); } },
         h('div', { className: 'v-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-export-title', 'data-arya-vault-export': 'true' },
           h('div', { className: 'v-dialog-head' },
@@ -2408,12 +2268,7 @@ window.__ModuleLoader__.load({
             !exportData && !exportError ? h('div', { className: 'v-loading', 'data-arya-vault-export-loading': 'true' }, h('div', { className: 'v-skel', style: { height: '120px' } })) : null,
             exportData ? h(React.Fragment, null,
               h('p', { className: 'v-sheet-sec' }, tr('vaultExportWhat')),
-              exportEntry && exportEntry.agentGuide === true && guideOf(exportEntry) ? h('p', { className: 'v-guide-note', 'data-arya-vault-export-agent': 'true' }, tr('vaultExportAgentNote')) : null,
-              exportPending ? h('p', { className: 'v-guide-note', 'data-arya-vault-export-pending': 'true' }, tr('vaultExportPendingNote')) : null,
-              previewRows(exportData.guide, tr('vaultExportInstrAria'), 'v-preview-tall', 'export-preview'),
-              exportData.guide.whenToUse || exportData.guide.instructions ? null : h('div', { className: 'v-empty-notes', 'data-arya-vault-export-nonotes': 'true' },
-                h('p', { className: 'v-guide-note' }, tr('vaultExportNoNotes')),
-                h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'edit-from-export', onClick: () => { const target = exportEntry || entries.find((e) => e.id === exportId); closeSheet(); if (target) openEdit(target); } }, tr('vaultExportEditLogin'))),
+              previewRows(exportData.guide, 'export-preview'),
               exportNotice ? h('div', { className: 'v-notice v-notice-' + exportNotice.kind, role: exportNotice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-export-notice': exportNotice.kind }, exportNotice.kind === 'error' ? warnIcon() : checkIcon(), h('span', { className: 'v-grow' }, exportNotice.text)) : null
             ) : null),
           h('div', { className: 'v-sheet-foot' },
@@ -2421,7 +2276,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'v-grow' }),
             h('button', { type: 'button', className: 'v-btn v-foot-save', 'data-arya-vault-action': 'save-guide', disabled: !exportData, onClick: saveExport }, downloadIcon(), tr('vaultExportSave')),
             h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', ref: copyButton, 'data-arya-vault-action': 'copy-guide', disabled: !exportData, onClick: copyExport }, copied ? checkIcon() : copyIcon(), copied ? tr('vaultExportCopiedBtn') : tr('vaultExportCopy')))));
-      // ---- 2.3.0: "Export all guides…" sheet (one backup file of every login guide; never a password) ----
+      // ---- 2.3.0: "Export all guides…" sheet (one backup file of every saved sign-in; never a password) ----
       const exportAllLogins = allExport && allExport.bundle && Array.isArray(allExport.bundle.logins) ? allExport.bundle.logins : [];
       const exportAllSheet = sheet !== 'export-all' ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget) closeSheet(); } },
         h('div', { className: 'v-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-export-all-title', 'data-arya-vault-export-all': 'true' },
@@ -2476,7 +2331,7 @@ window.__ModuleLoader__.load({
               h('hr', { className: 'v-hairline' }),
               importPreview.labelClash ? h('p', { className: 'v-import-clash', 'data-arya-vault-import-clash': 'true' }, tr('vaultImportClash').replace('{l}', importGuide.label)) : null,
               h('p', { className: 'v-sheet-sec' }, tr('vaultImportWillAdd')),
-              previewRows(importGuide, tr('vaultImportInstrAria'), 'v-preview-short', 'import-preview'),
+              previewRows(importGuide, 'import-preview'),
               h('div', { className: 'v-secure' }, shieldIcon(15), h('span', { className: 'v-grow' }, tr('vaultImportNoPassword')))) : null,
             importInv ? h(React.Fragment, null,
               h('hr', { className: 'v-hairline' }),
@@ -2500,44 +2355,28 @@ window.__ModuleLoader__.load({
             h('span', { className: 'v-grow' }),
             h('button', { type: 'button', className: 'v-btn v-btn-ghost v-foot-close', 'data-arya-vault-action': 'close-sheet', disabled: importBusy, onClick: closeSheet }, tr('vaultCancel')),
             importGuide || importInv ? h('button', { type: 'button', className: 'v-btn v-btn-primary v-foot-copy', 'data-arya-vault-action': 'add-import-login', disabled: importBusy || (importInv ? importInv.added === 0 : false), 'aria-busy': importBusy ? 'true' : 'false', onClick: addImported }, importBusy ? tr('vaultImportAdding') : importInv ? (importInv.added === 0 ? tr('vaultInventoryNothingNew') : (importInv.added === 1 ? tr('vaultInventoryAddOne') : tr('vaultInventoryAdd').replace('{n}', String(importInv.added)))) : tr('vaultImportAdd')) : null)));
-      // ---- 2.3.0: the approval prompt (the only place a proposed update lands) ----
-      const approvalSheet = !approval ? null : (() => {
-        const changedSet = new Set(approval.changed || []);
-        const fields = [
-          { key: 'whenToUse', title: tr('vaultWhenToUse'), now: approval.current.whenToUse || '', next: approval.proposed.whenToUse || '' },
-          { key: 'instructions', title: tr('vaultInstructions'), now: approval.current.instructions || '', next: approval.proposed.instructions || '' },
-          { key: 'rememberMe', title: tr('vaultRememberMe'), now: approval.current.rememberMe === null || approval.current.rememberMe === undefined ? '' : rememberText(approval.current.rememberMe), next: approval.proposed.rememberMe === null || approval.proposed.rememberMe === undefined ? '' : rememberText(approval.proposed.rememberMe) },
-        ];
-        const identity = (approval.label || approval.site || '') + (approval.site ? ' · ' + approval.site : '');
-        return h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true' },
-          h('div', { className: 'v-dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-approve-title', 'data-arya-vault-approval': 'true' },
-            h('div', { className: 'v-dialog-head' },
-              h('span', { className: 'v-head-icon' }, infoIcon()),
-              h('div', { style: { flex: 1, minWidth: 0 } },
-                h('h4', { className: 'v-dialog-title', id: 'arya-vault-approve-title' }, tr('vaultApproveTitle')),
-                h('p', { className: 'v-dialog-sub', 'data-arya-vault-approval-who': 'true' }, identity)),
-              h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close-sheet', 'aria-label': tr('vaultClose'), title: tr('vaultClose'), disabled: approvalBusy, onClick: () => setApprovalId(null) }, '×')),
-            h('p', { className: 'v-approve-intro' }, tr('vaultApproveIntro')),
-            h('div', { className: 'v-sheet-body' },
-              ...fields.map((f) => {
-                const changed = changedSet.has(f.key);
-                const nowBlock = h('div', null, h('span', { className: 'v-approve-label' }, tr('vaultNow')),
-                  h('div', { className: 'v-approve-now', tabIndex: 0, role: 'region', 'aria-label': tr('vaultNow') + ': ' + f.title, 'data-arya-vault-now': f.key },
-                    f.now ? f.now : h('span', { className: 'v-muted' }, tr('vaultNotSet'))));
-                const newBlock = h('div', null, h('span', { className: 'v-approve-label' }, tr('vaultProposedByAgent')),
-                  h('div', { className: 'v-approve-new', tabIndex: 0, role: 'region', 'aria-label': tr('vaultProposedByAgent') + ': ' + f.title, 'data-arya-vault-proposed': f.key },
-                    f.next ? f.next : h('span', { className: 'v-muted' }, tr('vaultWillClear'))));
-                return h('section', { key: f.key, className: 'v-approve-field', 'data-arya-vault-approval-field': f.key },
-                  h('div', { className: 'v-approve-head' }, h('span', null, f.title), changed ? null : h('span', { className: 'v-nochange' }, tr('vaultNoChange'))),
-                  changed ? h('div', { className: 'v-approve-cols' }, nowBlock, newBlock) : nowBlock);
-              })),
-            h('div', { className: 'v-approve-actions' },
-              h('button', { type: 'button', className: 'v-btn', ref: rejectButton, 'data-arya-vault-action': 'reject-update', disabled: approvalBusy, onClick: () => decideApproval(false) }, tr('vaultReject')),
-              h('div', { className: 'v-right' },
-                h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'approve-update', disabled: approvalBusy, 'aria-busy': approvalBusy ? 'true' : 'false', onClick: () => decideApproval(true) }, approvalBusy ? tr('vaultApproving') : tr('vaultApprove')))),
-            h('p', { className: 'v-approve-foot' }, tr('vaultApproveFoot'))));
-      })();
-      const pendingCount = pendingGuides.length;
+      // ---- 3.3.0: "Old vault notes" — notes an earlier version kept for the agent, read-only for the person ----
+      const legacyDialog = !legacyEntry || !legacyNotes ? null : h('div', { className: 'v-overlay', 'data-arya-vault-overlay': 'true', onMouseDown: (event) => { if (event.target === event.currentTarget) closeLegacy(); } },
+        h('div', { className: 'v-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'arya-vault-old-title', 'data-arya-vault-old-notes': 'true', 'data-arya-vault-old-notes-id': legacyEntry.id },
+          h('div', { className: 'v-dialog-head' },
+            h('span', { className: 'v-head-icon' }, infoIcon()),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('h4', { className: 'v-dialog-title', id: 'arya-vault-old-title' }, tr('vaultOldNotesTitle')),
+              h('p', { className: 'v-dialog-sub' }, legacyEntry.label || legacyEntry.site || '')),
+            h('button', { type: 'button', className: 'v-iconbtn', 'data-arya-vault-action': 'close-old-notes', 'aria-label': tr('vaultOldClose'), title: tr('vaultOldClose'), onClick: closeLegacy }, '×')),
+          h('p', { className: 'v-guide-note', 'data-arya-vault-old-intro': 'true' }, tr('vaultOldNotesIntro')),
+          h('div', { className: 'v-sheet-body' },
+            h('div', { className: 'v-sheet-sec' }, tr('vaultOldWhen')),
+            legacyNotes.whenToUse ? h('div', { className: 'v-preview-scroll v-preview-short', tabIndex: 0, role: 'region', 'aria-label': tr('vaultOldWhen'), 'data-arya-vault-old-when': 'true' }, legacyNotes.whenToUse) : h('p', { className: 'v-muted', 'data-arya-vault-old-when': 'true' }, tr('vaultOldMissing')),
+            h('div', { className: 'v-sheet-sec' }, tr('vaultOldInstructions')),
+            legacyNotes.instructions ? h('div', { className: 'v-preview-scroll v-preview-tall', tabIndex: 0, role: 'region', 'aria-label': tr('vaultOldInstructions'), 'data-arya-vault-old-instructions': 'true' }, legacyNotes.instructions) : h('p', { className: 'v-muted', 'data-arya-vault-old-instructions': 'true' }, tr('vaultOldMissing')),
+            legacyNotice ? h('div', { className: 'v-notice v-notice-' + legacyNotice.kind, role: legacyNotice.kind === 'error' ? 'alert' : 'status', 'aria-live': 'polite', 'data-arya-vault-old-notice': legacyNotice.kind }, legacyNotice.kind === 'error' ? warnIcon() : checkIcon(), h('span', { className: 'v-grow' }, legacyNotice.text)) : null),
+          h('div', { className: 'v-sheet-foot' },
+            h('button', { type: 'button', className: 'v-btn v-btn-ghost', 'data-arya-vault-action': 'close-old-notes', onClick: closeLegacy }, tr('vaultOldClose')),
+            h('span', { className: 'v-grow' }),
+            h('button', { type: 'button', className: 'v-btn', 'data-arya-vault-action': 'export-old-notes', onClick: exportLegacy }, downloadIcon(), tr('vaultOldExport')),
+            h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'copy-old-notes', onClick: copyLegacy }, legacyCopied ? checkIcon() : copyIcon(), legacyCopied ? tr('vaultExportCopiedBtn') : tr('vaultOldCopy')))));
+      const legacyBanner = (hasAnyLegacy && !legacyBannerDismissed && loaded && !loadError) ? h('div', { className: 'v-notice v-notice-info', role: 'status', 'data-arya-vault-legacy-banner': 'true' }, infoIcon(), h('span', { className: 'v-grow' }, tr('vaultOldBanner')), h('button', { type: 'button', className: 'v-btn v-btn-ghost v-btn-sm', 'data-arya-vault-action': 'dismiss-legacy-banner', onClick: dismissLegacyBanner }, tr('vaultOldBannerDismiss'))) : null;
       const body = !loaded && !loadError ? h('div', { className: 'v-loading', 'data-arya-vault-loading': 'true' }, h('div', { className: 'v-skel' }), h('div', { className: 'v-skel', style: { height: '64px' } }), h('span', { className: 'v-loading-text' }, tr('vaultLoading')))
         : loadError ? h('div', { className: 'v-empty', 'data-arya-vault-error': 'true' },
             h('span', { className: 'v-empty-art', 'aria-hidden': 'true' }, warnIcon()),
@@ -2561,8 +2400,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'v-head-icon', 'aria-hidden': 'true' }, lockIcon()),
           h('div', { className: 'v-head-text' },
             h('h3', { className: 'v-title' }, tr('vaultTitle')),
-            h('div', { className: 'v-count', 'data-arya-vault-count': 'true' },
-              tr('vaultCount').replace('{n}', String(entries.length)) + (pendingCount > 0 ? ' · ' + tr('vaultWaitingCount').replace('{m}', String(pendingCount)) : ''))),
+            h('div', { className: 'v-count', 'data-arya-vault-count': 'true' }, tr('vaultCount').replace('{n}', String(entries.length)))),
           h('div', { className: 'v-tools' },
             entries.length > 0 || query ? h('div', { className: 'v-search' }, searchIcon(),
               h('input', { type: 'search', className: 'v-input', 'data-arya-vault-search': 'true', value: query, placeholder: tr('vaultSearchPlaceholder'), 'aria-label': tr('vaultSearch'), onChange: (event) => setQuery(event.target.value) })) : null,
@@ -2571,9 +2409,10 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'v-btn v-btn-primary', 'data-arya-vault-action': 'add', 'data-arya-vault-add': 'header', disabled: busy, onClick: openAdd }, plusIcon(), tr('vaultAdd')))),
         h('p', { className: 'v-intro' }, tr('vaultIntro')),
         h('details', { className: 'v-how', 'data-arya-vault-how': 'true' }, h('summary', null, tr('vaultHow')), h('p', null, tr('vaultIntroDetail'))),
+        legacyBanner,
         noticeBar,
         body,
-        dialog, exportSheet, exportAllSheet, importSheet, approvalSheet);
+        dialog, exportSheet, exportAllSheet, importSheet, legacyDialog);
     }
     function useShell(props, model) {
       // The reserved hooks compartment arrives bound as useCard (ui-slots

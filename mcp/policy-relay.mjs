@@ -20,7 +20,7 @@
 //    `vault_fill` are appended once to the final tools/list page and answered
 //    in-process while driving the same agent-browser session
 //    (mcp/vault-relay.mjs). vault_list's description carries the live
-//    "Saved sign-ins: label — whenToUse" catalogue; a change to the vault (or to
+//    "Saved sign-ins: label" catalogue; a change to the vault (or to
 //    the pixel-tools policy) raises notifications/tools/list_changed.
 //  - Overlay target (desktop lane only, observation): a successful desktop
 //    tool result that names a window rectangle updates control/target.json,
@@ -657,7 +657,7 @@ export function createPolicyRelay({ lane = 'desktop', child, denied = [], getDen
         let addedHost = 0;
         if (vault && !result.nextCursor) {
           // vaultToolsFor() reads the vault now, so vault_list's description carries
-          // the current "Saved sign-ins: ..." catalogue line (label + whenToUse only).
+          // the current "Saved sign-ins: ..." catalogue line (label + any set lane).
           for (const tool of vaultToolsFor(vaultOptions.file)) if (!result.tools.some((entry) => entry?.name === tool.name)) { result.tools.push(tool); added++; addedVault++; }
           // 3.1: the blocking request-user-help tool. The host answers calls to it
           // in tools/execute (the engine never sees one); it is listed here so the

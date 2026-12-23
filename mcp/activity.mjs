@@ -12,9 +12,8 @@ export function isDesktopTool(name = '') {
 
 // 3.0: the browser lane is part of the same control surface - its agent_browser_*
 // tools and vault_fill (the one vault tool that drives that browser) count for
-// the driver lock, the progress panel and the Esc stop. vault_list / vault_get /
-// vault_learn are local vault reads and proposals: they neither show the
-// indicator nor hold the lock.
+// the driver lock, the progress panel and the Esc stop. vault_list / vault_get
+// are local vault reads: they neither show the indicator nor hold the lock.
 // 3.0.1: the on-screen overlay (indicator, framed window, progress panel) only
 // follows work the person can see: every desktop call, and a browser call only
 // while that lane is visible (Headed on, attached to their own browser over CDP,
@@ -102,7 +101,7 @@ const LABELS = {
   state_save: 'save browser state', state_load: 'load browser state', state_list: 'list browser state', state_clear: 'clear browser state', state_show: 'show browser state',
   auth_save: 'save a browser sign-in', auth_login: 'sign in in the browser', auth_list: 'list browser sign-ins', auth_show: 'show a browser sign-in', auth_delete: 'delete a browser sign-in',
   flow_list: 'list page flows', flow_run: 'run a saved flow', flow_steps: 'read flow steps', flow_save: 'save a page flow',
-  vault_list: 'read saved sign-ins', vault_get: 'read a saved sign-in', vault_fill: 'fill a saved sign-in', vault_learn: 'propose sign-in notes',
+  vault_list: 'read saved sign-ins', vault_get: 'read a saved sign-in', vault_fill: 'fill a saved sign-in',
   // DSH's own tools that often run inside a computer-use turn.
   read_image: 'view screenshot', web_search: 'search web', web_fetch: 'read web page',
 };

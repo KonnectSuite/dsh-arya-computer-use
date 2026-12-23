@@ -1,3 +1,5 @@
+> **3.3.0 — the vault holds credentials only.** The Password vault stores the saved sign-in (label, site, username, encrypted password, optional Remember me choice and browser lane) and nothing else. The old agent-notes fields (`whenToUse`, `instructions`), their "For your agent" dialog column, the `vault_learn` tool and the guide-approval UI are **retired**: sign-in steps belong to the login skill. Notes already on disk from earlier versions are kept untouched and shown to the person read-only as **Old vault notes** (copy / export); they are never returned to the model. Login guides and inventory backups are version 2 and carry the saved sign-in only; version 1 files still import and their old notes become read-only Old vault notes. Sections below that mention `vault_learn`, "When to use this login", "How to sign in — for the agent" or `ownerGuide` describe older releases and no longer match this build — see `docs/3.3.0.md`.
+
 # Arya Computer Use
 
 [![Version](https://img.shields.io/badge/version-3.2.1-informational.svg)](CHANGELOG.md)
@@ -55,7 +57,7 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
   `desktop_batch`, …) and **80 browser tools in the default `core,debug,tabs` profile**
   (`agent_browser_open`, `agent_browser_snapshot`, `agent_browser_fill`, `agent_browser_download`,
   `agent_browser_batch`, `agent_browser_console`, `agent_browser_tabs_*`, …), plus the plugin's
-  five vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_learn`, `vault_request_login`), and since 3.1.0 the two host-answered request tools (`agent_browser_request_user_help`, `agent_browser_request_approval`) — **82 browser + 4 vault = 86 tools** listed to Arya in the default profile.
+  four vault tools (`vault_list`, `vault_get`, `vault_fill`, `vault_request_login`), and since 3.1.0 the two host-answered request tools (`agent_browser_request_user_help`, `agent_browser_request_approval`) — **82 browser + 4 vault = 86 tools** listed to Arya in the default profile.
 - **The tool surface is unlocked (3.0.0).** Up to 2.4.3 the browser lane listed `core` only (36
   tools), which left upload, download, wait_for_download, pdf, console, errors, clipboard, batch,
   diff, confirm/deny, frame switching, hover, drag, find and get_html unreachable without hunting
@@ -83,8 +85,8 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
   surface from the tool lists and refuses calls to them with a fixed `TOOL_DISABLED` error —
   desktop `desktop_screenshot`; browser `agent_browser_screenshot`, `agent_browser_record_start`,
   `agent_browser_diff_screenshot`, `agent_browser_pdf`, `agent_browser_inspect`; (b) it appends
-  `vault_list`, `vault_get`, `vault_fill` and `vault_learn` to the browser lane and answers them
-  in-process — `vault_list`'s description carries a live "Saved sign-ins: label — when to use"
+  `vault_list`, `vault_get`, `vault_fill` and `vault_request_login` to the browser lane and answers them
+  in-process — `vault_list`'s description carries a live "Saved sign-ins: label"
   line built from the vault, and a vault edit raises `notifications/tools/list_changed`; (c) it
   observes successful results to feed the takeover overlay's target file; (d) since 3.0.0 it wraps
   the two download tools, clamps per-call waits to what the harness can hold, and injects
@@ -99,8 +101,7 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
   visible work**: every desktop call, and a browser call only while the browser lane shows a
   window (**Show the browser window** on, `browserCdp` attached to your own browser, or
   `AGENT_BROWSER_HEADED` set for the host). A headless browser call — the default — takes the
-  quiet lease: same driver lock and Esc stop, nothing drawn. `vault_list`, `vault_get` and
-  `vault_learn` are local and take no lease.
+  quiet lease: same driver lock and Esc stop, nothing drawn. `vault_list` and `vault_get` are local and take no lease.
 - **Lane settings apply when saved (3.0.0).** Saving a setting a lane reads at start restarts that
   lane automatically (`ctx.mcpManager.restart`): 25 browser keys and 4 desktop keys are classified
   by `laneSettingsChanged`. The settings page has **Restart browser lane** / **Restart desktop
@@ -141,10 +142,11 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
   session is disposed and after the `indicatorIdleMs` linger. It works across monitors: the frame
   lands on the display that holds the target window (negative virtual-screen coordinates included)
   and the progress panel follows it, using that display's per-monitor DPI.
-- **Password vault.** Saved sign-ins live in an encrypted, per-Windows-user vault. Each entry can
-  carry two optional notes for the agent — **When to use this login** and **How to sign in — for the
-  agent** — and its own browser lane. `vault_list`, `vault_get`, `vault_fill` and `vault_learn` let
-  the agent use a saved sign-in without ever seeing the password.
+- **Password vault (3.3.0: credentials only).** Saved sign-ins live in an encrypted, per-Windows-user
+  vault. Each entry holds the saved sign-in only — label, site, username, encrypted password, optional
+  **Remember me** choice and its own browser lane. `vault_list`, `vault_get`, `vault_fill` and
+  `vault_request_login` let the agent use a saved sign-in without ever seeing the password; sign-in
+  steps live in the login skill, never in the vault.
 - **Settings page.** Status and options live at **Settings -> Plugins -> Computer Use**.
 - **No vendored engines.** `agent-desktop` 1.4.1 and `agent-browser` 0.45.1 are pinned npm
   dependencies, installed with the plugin.
@@ -284,17 +286,16 @@ agent-browser tools:
 
 | Tool | What it does |
 | --- | --- |
-| `vault_list {query?, session?}` | Lists saved entries as `{id, label, site, username, whenToUse, instructions}` and names the browser session it answered for, with each entry's lane. `query` keeps the entries where every word appears in the label, site, username, whenToUse or instructions. There is no password or secret field. |
-| `vault_get {id}` | One entry in full, instructions included. The password is never returned and is not decrypted; no host check applies to reading. |
-| `vault_fill {id, session?, submit?}` | Fills the entry's sign-in in the entry's own browser lane: with no `session` (or the entry's lane) it uses the entry's `browserSession`; a different `session` is refused `wrong_lane` (naming the lane) before anything is decrypted or a browser call is made. Checks the current page URL of that lane against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries the entry's instructions as `ownerGuide`. |
-| `vault_learn {id, whenToUse?, instructions?, rememberMe?, append?}` | The agent proposes new "For your agent" notes for an entry after it learned the site. The host validates them with the dialog’s limits and keeps them as a **pending proposal** — `vault.json` is not written. The person approves or rejects the proposal on the Password vault page (Now vs Proposed); Approve writes the exact proposed text, Reject changes nothing. The password is never read, returned or touched. |
+| `vault_list {query?, session?}` | Lists saved entries as `{id, label, site, username, rememberMe, browserSession, hasPassword}` and names the browser session it answered for, with each entry's lane. `query` keeps the entries where every word appears in the label, site or username. There is no password or secret field and no agent notes. |
+| `vault_get {id}` | One entry's saved sign-in fields. The password is never returned and is not decrypted; no host check applies to reading. |
+| `vault_fill {id, session?, submit?}` | Fills the entry's sign-in in the entry's own browser lane: with no `session` (or the entry's lane) it uses the entry's `browserSession`; a different `session` is refused `wrong_lane` (naming the lane) before anything is decrypted or a browser call is made. Checks the current page URL of that lane against the entry site, then fills the username and password fields of the login form on that page. Reports booleans only (filled, verified, submitted). With `submit: true` it clicks the submit control, or presses Enter when there is none. On a username-only first step of a two-step sign-in it fills the username, leaves the password encrypted, and says the password step follows: call `vault_fill` again on the password page. A successful result carries `signInHints`: the entry's browser lane and, when the person set it, whether to tick the site's Remember me box. |
 | `vault_request_login {site, reason, url?, username?, label?, entryId?, timeoutSeconds?}` | **3.2.0.** Opens the plugin's secure password card on the person's screen inside AryaCode for a login that is missing, has no saved password, or was rejected. Metadata in, metadata out — never a password: the person types it in the card and it goes straight to the DPAPI vault. A matching saved login is updated by default (other fields kept); `entryId` pins one; none creates a new login. Result: `status` saved / updated / cancelled / timeout, entry id, label, site, username, browser lane. |
 
 **How the agent knows a sign-in exists.** `vault_list`'s tool description states the rule — call
 `vault_list` before saying you cannot access a site, before asking the person for a login, and
 whenever a task names a system — and ends with a live line built from the vault:
 `Saved sign-ins: Contoso Knowledge Base — Contoso knowledge base, TechConnect, …; Litware Expenses — expense reports, …`
-(label and keywords only: no username, no site). The relay rebuilds it on every `tools/list` and
+(label only: no username, no site). The relay rebuilds it on every `tools/list` and
 raises `notifications/tools/list_changed` within a second of a vault edit or a pixel-tools change.
 
 **One login, one browser lane.** Each entry has an optional `browserSession`. Unset, the entry gets

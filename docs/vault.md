@@ -1,17 +1,18 @@
 # Password vault
 
+> **3.3.0 — credentials only.** The vault now stores the saved sign-in only (label, site, username, encrypted password, Remember me, browser lane). "When to use this login", "How to sign in — for the agent", the agent-notes dialog column, `vault_learn` and the guide-approval screens described below are retired. Old notes already saved are preserved read-only under **Old vault notes** on the card, and never shown to the agent. Login guides and backups are version 2 (saved sign-in only); version 1 files still import. See `docs/3.3.0.md`.
+
+
 The Password vault holds the website sign-ins your agent is allowed to use. When a task
 needs a site that asks for a login, the agent reads the sign-in from here, fills the login
 form in its own browser session and carries on working — instead of stopping at the login
 page or asking you for a password.
 
-Every saved sign-in can carry two optional notes written for the agent:
-
-- **When to use this login** — the words a task would mention: what the login unlocks, and
-  how you would ask for it.
-- **How to sign in — for the agent** — the steps a plain username-and-password does not
-  cover: a two-step sign-in, a site asking "Stay signed in?", a number match you approve on
-  your phone.
+Since **3.3.0** a saved sign-in holds the credentials only: label, site, username,
+encrypted password, optional **Remember me** choice and browser lane. The notes for the agent
+("When to use this login", "How to sign in — for the agent") are no longer created, edited or
+read by the agent; the sign-in steps belong to the login skill. Old notes from earlier versions
+stay on disk and open read-only from the card's **Old notes** button.
 
 The password itself is never shown on this page, never returned to the model and never
 written in plain text on disk: it is encrypted with your Windows account (DPAPI).
@@ -97,7 +98,7 @@ Card by card, the vault shows:
 - the date the entry was last updated;
 - **Edit** and **Delete** on the card itself.
 
-## Reading the sign-in steps of a card
+## Reading the sign-in steps of a card — retired in 3.3.0
 
 Press the **Agent guide** chip on a card.
 

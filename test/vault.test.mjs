@@ -47,7 +47,7 @@ test('vault store round-trip: list adds, add/edit/delete; the file never holds t
   try {
     const added = addEntry({ label: 'Example', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file);
     assert.match(added.id, /^v-[0-9a-f]{12}$/);
-    assert.deepEqual(Object.keys(added).sort(), ['agentGuide', 'browserSession', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(added).sort(), ['browserSession', 'createdAt', 'hasPassword', 'id', 'label', 'rememberMe', 'site', 'updatedAt', 'username']);
     assert.ok(!JSON.stringify(added).includes(DUMMY));
 
     const raw = readFileSync(file, 'utf8');
@@ -257,7 +257,7 @@ test('vault_list tool result carries no password or secret field', { skip: !WIN 
     assert.equal(payload.ok, true);
     assert.equal(payload.entries.length, 1);
     assert.equal(payload.entries[0].id, added.id);
-    assert.deepEqual(Object.keys(payload.entries[0]).sort(), ['agentGuide', 'browserSession', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(payload.entries[0]).sort(), ['browserSession', 'createdAt', 'hasPassword', 'id', 'label', 'rememberMe', 'site', 'updatedAt', 'username']);
     assert.ok(!JSON.stringify(result).includes(DUMMY));
     assert.ok(!JSON.stringify(result).includes('secret'));
     assert.ok(!JSON.stringify(result).includes('password'));
@@ -302,8 +302,8 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   const { child, sent } = fakeChild();
   const out = [];
   const relay = createPolicyRelay({ lane: 'browser', child, vault: true, denied: ['agent_browser_screenshot'], write: (line) => out.push(JSON.parse(line)) });
-  assert.deepEqual(VAULT_TOOL_NAMES, ['vault_list', 'vault_get', 'vault_fill', 'vault_learn', 'vault_request_login']);
-  assert.equal(VAULT_TOOLS.length, 5);
+  assert.deepEqual(VAULT_TOOL_NAMES, ['vault_list', 'vault_get', 'vault_fill', 'vault_request_login']);
+  assert.equal(VAULT_TOOLS.length, 4);
 
   // page 1 (nextCursor present): screenshot dropped, everything else verbatim (schema keys included - no flag stripping any more), no vault tools yet
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
@@ -322,7 +322,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   relay.onHostData(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { cursor: 'page2' } }) + '\n');
   relay.onChildData(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'agent_browser_get_url', inputSchema: { type: 'object' } }, { name: 'agent_browser_screenshot', inputSchema: { type: 'object' } }] } }) + '\n');
   assert.equal(out.length, 2);
-  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_get', 'vault_fill', 'vault_learn', 'vault_request_login', 'agent_browser_request_user_help', 'agent_browser_request_approval']);
+  assert.deepEqual(out[1].result.tools.map((tool) => tool.name), ['agent_browser_get_url', 'vault_list', 'vault_get', 'vault_fill', 'vault_request_login', 'agent_browser_request_user_help', 'agent_browser_request_approval']);
   const fillSchema = out[1].result.tools.find((tool) => tool.name === 'vault_fill').inputSchema;
   assert.deepEqual(fillSchema.required, ['id']);
   assert.ok(fillSchema.properties.submit.type === 'boolean');
@@ -331,7 +331,7 @@ test('relay: Vercel tools pass through untouched, the deny-list filters every pa
   assert.equal(relay.facts().toolsDenied.length, 1);
   assert.equal(relay.facts().toolCount, 2); // Vercel's own tools listed after the deny filter: open + get_url
   assert.equal(relay.facts().toolsTotal, 4);
-  assert.equal(relay.facts().vaultTools, 5); // the 5 vault tools (4 + vault_request_login, 3.2.0)
+  assert.equal(relay.facts().vaultTools, 4); // the 4 vault tools (3 + vault_request_login, 3.2.0)
   assert.equal(relay.facts().hostTools, 2); // request_user_help + request_approval are host-answered browser tools
 
   // A later single-page listing still yields exactly one of each.
@@ -480,7 +480,7 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
   try {
     let r = await call(port, 'GET', VAULT_PATH);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { ok: true, entries: [], pendingGuides: [] });
+    assert.deepEqual(r.json, { ok: true, entries: [] });
 
     // POST needs application/json
     r = await call(port, 'POST', VAULT_PATH, { headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'add', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }) });
@@ -504,7 +504,7 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
     assert.equal(r.json.entries[0].id, id);
     assert.ok(!r.text.includes(DUMMY));
     assert.ok(!r.text.includes('secret'), 'list entries carry no secret field');
-    assert.deepEqual(Object.keys(r.json.entries[0]).sort(), ['agentGuide', 'browserSession', 'browserSessionSetting', 'createdAt', 'guideProposal', 'hasPassword', 'id', 'instructions', 'label', 'rememberMe', 'site', 'updatedAt', 'username', 'whenToUse']);
+    assert.deepEqual(Object.keys(r.json.entries[0]).sort(), ['browserSession', 'browserSessionSetting', 'createdAt', 'hasPassword', 'id', 'label', 'legacyNotes', 'rememberMe', 'site', 'updatedAt', 'username']);
 
     // update without a password keeps the saved one
     r = await call(port, 'POST', VAULT_PATH, { body: { action: 'update', id, username: 'ada2.test@example.com' } });
@@ -528,12 +528,15 @@ test('vault route: GET lists, POST add/update/delete round-trips, and no respons
     assert.equal(r.json.error, 'origin_mismatch');
     assert.ok(findEntry(id, file), 'the refused delete changed nothing');
 
-    r = await call(port, 'POST', VAULT_PATH, { headers: { Origin: 'http://127.0.0.1:' + port }, body: { action: 'update', id, notes: 'work' } });
+    r = await call(port, 'POST', VAULT_PATH, { headers: { Origin: 'http://127.0.0.1:' + port }, body: { action: 'update', id, label: 'Work login', whenToUse: 'ignored', instructions: 'ignored', notes: 'ignored' } });
     assert.equal(r.status, 200);
-    // 2.2.0: `notes` is the legacy alias of `whenToUse`; on save the text moves to whenToUse and the legacy key is gone.
-    assert.equal(r.json.entry.whenToUse, 'work');
+    // 3.3.0: the vault holds credentials only. Old note fields sent by an old page are ignored, never stored or echoed.
+    assert.equal(r.json.entry.label, 'Work login');
+    assert.equal(r.json.entry.whenToUse, undefined);
+    assert.equal(r.json.entry.instructions, undefined);
     assert.equal(r.json.entry.notes, undefined);
-    assert.ok(!readFileSync(file, 'utf8').includes('"notes"'), 'the legacy notes key is removed on save');
+    assert.equal(r.json.entry.legacyNotes, null);
+    for (const key of ['"whenToUse"', '"instructions"', '"notes"']) assert.ok(!readFileSync(file, 'utf8').includes(key), 'no note field is written: ' + key);
 
     r = await call(port, 'PUT', VAULT_PATH);
     assert.equal(r.status, 405);
@@ -776,7 +779,7 @@ test('2.0.0 wiring: the lanes are Vercel MCP servers behind the policy relay, re
   for (const gone of ['mcp/adapter-server.mjs', 'mcp/quiet-input.mjs', 'mcp/browser-launcher.mjs', 'scripts/quiet-input.ps1', 'scripts/ocr.ps1']) {
     assert.equal(existsSync(join(root, gone)), false, gone + ' must be deleted');
   }
-  assert.equal(pkg.version, '3.2.3');
+  assert.equal(pkg.version, '3.3.0');
   assert.equal(pkg.bin, undefined);
   assert.ok(pkg.files.includes('mcp/policy-relay.mjs'));
   assert.ok(pkg.files.includes('mcp/vault-http.mjs'), 'the vault route ships');
@@ -881,7 +884,7 @@ test('2.1.0 vault UI: header count and search, card grid, dialog, masked passwor
   assert.ok(client.includes("'data-arya-vault-add': 'header'"));
   // search narrows the visible cards by label, site, username and notes (case-insensitive)
   assert.ok(client.includes("const needle = query.trim().toLowerCase();"));
-  assert.ok(client.includes("[entry.label, entry.site, entry.username, entry.whenToUse, entry.instructions]"));
+  assert.ok(client.includes("[entry.label, entry.site, entry.username].some((value) => String(value || '').toLowerCase().includes(needle))"));
   assert.ok(client.includes("...visible.map(cardFor)"));
   assert.ok(client.includes("'data-arya-vault-nomatch': 'true'"));
   assert.ok(client.includes("'data-arya-vault-action': 'clear-search'"));

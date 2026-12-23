@@ -3,22 +3,21 @@
 // Mounted by index.js on the harness web server at /plugins/arya/vault, next to
 // the loopback-only status route. Two verbs:
 //
-//   GET  -> { ok: true, entries: [{ id, label, site, username, whenToUse, instructions, rememberMe, browserSession, browserSessionSetting, hasPassword, agentGuide, guideProposal, createdAt, updatedAt }], pendingGuides: [...] }
-//   POST -> { action: 'add',    site, username, password, label?, whenToUse?, instructions? }
-//           { action: 'update', id, site?, username?, password? (blank keeps), label?, whenToUse?, instructions? }
+//   GET  -> { ok: true, entries: [{ id, label, site, username, rememberMe, browserSession, browserSessionSetting, hasPassword, createdAt, updatedAt, legacyNotes }] }
+//           legacyNotes is { whenToUse, instructions } from an older version, or
+//           null: read-only, page-only, never returned to the model's tools.
+//   POST -> { action: 'add',    site, username, password, label?, rememberMe?, browserSession? }
+//           { action: 'update', id, site?, username?, password? (blank keeps), label?, rememberMe?, browserSession? }
 //           { action: 'delete', id }
-//           2.3.0:
 //           { action: 'export', id }                       -> { ok, guide, fileName, text } (never a password)
 //           { action: 'import', guide: text|object, mode?: 'add'|'update-guide', dryRun?: boolean }
 //                                                          -> a single guide, OR a whole-inventory backup (kind detected);
 //                                                             a backup adds kind: 'inventory' with total/added/skipped/refused
 //           { action: 'export-all' }                       -> { ok, kind: 'inventory', count, fileName, text, bundle } (never a password)
-//           { action: 'approve-guide', id }                -> applies the EXACT proposed text (metadata only)
-//           { action: 'reject-guide', id }                 -> vault.json is not opened at all
 //
-// There is no approve verb on the agent's tool surface: only this loopback,
-// same-origin route (called by the vault page) can approve or reject.
-// (`notes` is still accepted as the legacy name of `whenToUse`.)
+// The retired guide-proposal actions (approve-guide / reject-guide) are gone:
+// they answer unknown_action and no vault_learn tool exists any more. Any
+// pending-guides.json left on disk by an older version is left untouched.
 //
 // Rules this module enforces:
 //  - loopback clients only (same check as the status route); anything else 403;
@@ -26,16 +25,15 @@
 //    its host must equal the Host header (same-origin only), so another page in
 //    the same browser cannot drive the vault;
 //  - no response, error message or log line ever contains a password: every
-//    answer is built from publicEntry() (which has no secret field) and errors
+//    answer is built from pageEntry() (which has no secret field) and errors
 //    are fixed strings chosen here.
 //
 // The store and DPAPI live in mcp/vault.mjs; this file is only the wire.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sameOriginRequest } from './live-hub.mjs';
-import { addEntry, deleteEntry, listPageEntries, updateEntry, vaultFilePath, exportGuide, importGuide, exportInventory, importInventory, approveGuideProposal, rejectGuideProposal } from './vault.mjs';
+import { addEntry, deleteEntry, listPageEntries, updateEntry, vaultFilePath, exportGuide, importGuide, exportInventory, importInventory } from './vault.mjs';
 import { looksLikeInventory } from './login-inventory.mjs';
-import { livePendingProposals, proposalsFilePath } from './vault-proposals.mjs';
 
 export const VAULT_PATH = '/plugins/arya/vault';
 // 3.2.1: the app-session capability token travels in this header only (never a
@@ -119,14 +117,14 @@ export function readJsonBody(req, limit = MAX_BODY_BYTES) {
 // Field allow-lists: nothing a client sends is passed through wholesale, and a
 // secret only ever travels in the one `password` slot.
 function pickAdd(body) {
-  return { site: body.site, username: body.username, password: body.password, label: body.label, whenToUse: body.whenToUse, instructions: body.instructions, notes: body.notes,
-    // 2.4.0: the Remember me choice (2.3.0) and the browser lane (2.4.0) travel
-    // through this allow-list like every other field the dialog edits.
-    rememberMe: body.rememberMe, browserSession: body.browserSession };
+  // The dialog edits only the saved sign-in: label, site, username, password,
+  // the Remember me choice and the browser lane. Old guidance fields are not
+  // accepted any more.
+  return { site: body.site, username: body.username, password: body.password, label: body.label, rememberMe: body.rememberMe, browserSession: body.browserSession };
 }
 function pickUpdate(body) {
   const patch = {};
-  for (const key of ['site', 'username', 'password', 'label', 'whenToUse', 'instructions', 'notes', 'rememberMe', 'browserSession']) {
+  for (const key of ['site', 'username', 'password', 'label', 'rememberMe', 'browserSession']) {
     if (body[key] !== undefined) patch[key] = body[key];
   }
   return patch;
@@ -141,10 +139,6 @@ const KNOWN_VALIDATION = [
   'username is required', 'username must be text', 'username must be at most 200 characters', 'username must be one line',
   'password is required', 'password must be at most 1024 characters',
   'label must be text', 'label must be at most 80 characters', 'label must be one line',
-  'notes must be text', 'notes must be at most 400 characters', 'notes must be one line',
-  'whenToUse must be text', 'whenToUse must be at most 300 characters', 'whenToUse must be one line',
-  'instructions must be text', 'instructions must be at most 4000 characters', 'instructions must be at most 40 lines',
-  'instructions contain characters that are not allowed', 'instructions must not contain the password',
   'rememberMe must be true, false or null',
   'browserSession must be text',
   'browserSession may contain only letters, numbers, hyphens and underscores (at most 64)',
@@ -188,14 +182,13 @@ export function createVaultHandler(options = {}) {
 
       const method = String(req.method || '').toUpperCase();
       if (method === 'GET' || method === 'HEAD') {
-        let entries, pendingGuides = [];
+        let entries;
         try {
           entries = listPageEntries(file, settingsNow());
-          pendingGuides = livePendingProposals(entries, proposalsFilePath(file));
         } catch (error) {
           return sendJson(res, 500, { ok: false, error: 'vault_unreadable', message: safeVaultMessage(error) });
         }
-        return sendJson(res, 200, { ok: true, entries, pendingGuides });
+        return sendJson(res, 200, { ok: true, entries });
       }
       if (method !== 'POST') {
         return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'GET, HEAD, POST' });
@@ -248,12 +241,12 @@ export function createVaultHandler(options = {}) {
           if (!id) return sendJson(res, 400, { ok: false, error: 'id_required' });
           const result = exportGuide(id, file);
           if (!result) return sendJson(res, 404, { ok: false, error: 'not_found' });
-          // The guide is built from the public view: no password, no id, no timestamps.
+          // The guide is built from the agent view: no password, no id, no timestamps.
           return sendJson(res, 200, { ok: true, guide: result.guide, fileName: result.fileName, text: result.text });
         }
         if (action === 'export-all') {
           const result = exportInventory(file);
-          // Every item is built from the public view: no password, no id, no timestamps.
+          // Every item is built from the agent view: no password, no id, no timestamps.
           return sendJson(res, 200, { ok: true, kind: 'inventory', count: result.count, fileName: result.fileName, text: result.text, bundle: result.bundle });
         }
         if (action === 'import') {
@@ -270,20 +263,6 @@ export function createVaultHandler(options = {}) {
           }
           if (body.dryRun === true) return sendJson(res, 200, { ok: true, kind: 'guide', guide: result.guide, duplicate: result.duplicate || null, labelClash: result.labelClash === true });
           return sendJson(res, 200, { ok: true, kind: 'guide', entry: result.entry, updatedExisting: result.updatedExisting === true });
-        }
-        if (action === 'approve-guide') {
-          const id = typeof body.id === 'string' ? body.id.trim() : '';
-          if (!id) return sendJson(res, 400, { ok: false, error: 'id_required' });
-          const result = approveGuideProposal(id, file);
-          if (!result.ok) return sendJson(res, result.status || 409, { ok: false, error: result.error, message: result.message });
-          return sendJson(res, 200, { ok: true, entry: result.entry, proposal: result.proposal });
-        }
-        if (action === 'reject-guide') {
-          const id = typeof body.id === 'string' ? body.id.trim() : '';
-          if (!id) return sendJson(res, 400, { ok: false, error: 'id_required' });
-          const result = rejectGuideProposal(id, file);
-          if (!result.ok) return sendJson(res, result.status || 409, { ok: false, error: result.error, message: result.message });
-          return sendJson(res, 200, { ok: true, proposal: result.proposal });
         }
         return sendJson(res, 400, { ok: false, error: 'unknown_action' });
       } catch (error) {

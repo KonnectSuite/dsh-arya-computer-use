@@ -1,5 +1,8 @@
 # Sharing a sign-in, and letting the agent write its own notes
 
+> **3.3.0 — credentials only.** The vault now stores the saved sign-in only (label, site, username, encrypted password, Remember me, browser lane). "When to use this login", "How to sign in — for the agent", the agent-notes dialog column, `vault_learn` and the guide-approval screens described below are retired. Old notes already saved are preserved read-only under **Old vault notes** on the card, and never shown to the agent. Login guides and backups are version 2 (saved sign-in only); version 1 files still import. See `docs/3.3.0.md`.
+
+
 This page is for the person using the Password vault in Settings -> Plugins -> Computer Use. It covers what 2.3.0 adds:
 
 - **Export guide… / Import guide…** — hand a login's "For your agent" notes to another person without ever handing over a password.
@@ -10,7 +13,7 @@ This page is for the person using the Password vault in Settings -> Plugins -> C
 
 ## The one rule: the password never travels
 
-A password is encrypted for your Windows account on this PC. It cannot be read on another computer, and this plugin never puts it in a guide. A **login guide** is only the part you wrote for the agent: the label, the site, the username, the keywords (When to use this login), the sign-in steps (How to sign in — for the agent) and Remember me.
+A password is encrypted for your Windows account on this PC. It cannot be read on another computer, and this plugin never puts it in a guide. A **login guide** (version 2, since 3.3.0) carries the saved sign-in only: the label, the site, the username and Remember me. (Version 1 guides also carried the two agent notes; they still import and their old notes become read-only **Old vault notes** on this PC.)
 
 ## Exporting a guide
 
@@ -91,7 +94,7 @@ Choose **Add N logins** and every new login is added as a **Password not set** e
 
 Limits: one backup holds at most 500 logins and 2 MB of text. A password or any secret-looking field at the top of the file refuses the whole backup ("This file contains a password and was not imported."); the same rule as a single guide applies to each login inside it.
 
-## The agent's proposal: vault_learn and approval
+## The agent's proposal: vault_learn and approval — retired in 3.3.0
 
 After the agent has signed in somewhere, it can propose what it learned — the words a task would use for that site, the steps beyond username and password, and whether to tick Remember me. It does that with the `vault_learn` tool, in the same tool call as the rest of its work; it needs no dialog and no desktop control.
 
@@ -127,8 +130,8 @@ The three choices are all shown; opening an old login shows **Not set** selected
 
 | File | Holds |
 | --- | --- |
-| `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\vault.json` | The logins. The password is DPAPI ciphertext; label, site, username, whenToUse and instructions are plain text on your own PC, like notes. |
-| `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\pending-guides.json` | Proposals the agent is waiting for you to approve or reject. |
+| `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\vault.json` | The logins. The password is DPAPI ciphertext; label, site, username, rememberMe and browser lane are plain text on your own PC. Old notes from ≤ 3.2.x (`whenToUse`, `instructions`) stay on disk unchanged and are shown to you read-only as **Old vault notes**. |
+| `%LOCALAPPDATA%\dsh-plugin-arya-desktop\vault\pending-guides.json` | Legacy proposals from ≤ 3.2.x. 3.3.0 never writes here; an existing file is left untouched and is not read by any route. |
 | ~/.agent-browser/sessions (agent-browser) | The browser's own saved session state (cookies, local storage) when Keep me signed in is on. |
 
 Nothing in the export or import path decrypts a password, and no password is ever written into a proposal.

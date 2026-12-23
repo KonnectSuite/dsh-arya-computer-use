@@ -14,7 +14,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  addEntry, updateEntry, findEntry, listEntries, publicEntry,
+  addEntry, updateEntry, findEntry, listEntries, agentEntry,
   cleanBrowserSession, resolveBrowserSession, browserSessionSettingOf, isOwnLane,
 } from '../mcp/vault.mjs';
 import { createPolicyRelay, browserEnv, browserArgs } from '../mcp/policy-relay.mjs';
@@ -87,8 +87,8 @@ test('2.4.0 fake SSO host: one shared lane signs the second account in as the fi
     // Account A = Microsoft Outlook, account B = Infor CSD: two entries on the SAME sign-in host.
     const a = addEntry({ label: 'Microsoft Outlook', site: 'https://login.microsoftonline.com/', username: 'ada.outlook@example.com', password: DUMMY }, file);
     const b = addEntry({ label: 'Infor CSD', site: 'https://login.microsoftonline.com/', username: 'ada.infor@example.com', password: DUMMY }, file);
-    const laneA = publicEntry(findEntry(a.id, file)).browserSession;
-    const laneB = publicEntry(findEntry(b.id, file)).browserSession;
+    const laneA = agentEntry(findEntry(a.id, file)).browserSession;
+    const laneB = agentEntry(findEntry(b.id, file)).browserSession;
     assert.equal(laneA, 'login-' + a.id, 'an entry with no lane setting gets its own automatic lane');
     assert.equal(laneB, 'login-' + b.id);
     assert.notEqual(laneA, laneB, 'two sign-ins on one SSO host carry two different lanes');
@@ -115,7 +115,7 @@ test('2.4.0 fake SSO host: one shared lane signs the second account in as the fi
     assert.equal(jarB.cookie, 'acct=infor');
     assert.notEqual(jarA.cookie, jarB.cookie, 'neither lane ever holds the other account\'s cookie');
     // the lanes are what the vault hands the agent: vault_list/vault_get name the entry's lane
-    const listed = listEntries(file).map((e) => publicEntry(e));
+    const listed = listEntries(file).map((e) => agentEntry(e));
     assert.deepEqual(listed.map((e) => e.browserSession).sort(), [laneA, laneB].sort());
   } finally {
     server.close();
@@ -220,24 +220,24 @@ test('2.4.0 lane rules: a name is letters, numbers, hyphens, underscores (<=64);
   try {
     const auto = addEntry({ label: 'Auto', site: 'example.com', username: 'ada.test@example.com', password: DUMMY }, file);
     assert.equal('browserSession' in findEntry(auto.id, file), false, 'old-style entry: nothing written to vault.json');
-    assert.equal(publicEntry(findEntry(auto.id, file)).browserSession, 'login-' + auto.id);
+    assert.equal(agentEntry(findEntry(auto.id, file)).browserSession, 'login-' + auto.id);
     const shared = addEntry({ label: 'Shared', site: 'example.com', username: 'ada.test@example.com', password: DUMMY, browserSession: '' }, file);
     assert.equal(findEntry(shared.id, file).browserSession, '');
-    assert.equal(publicEntry(findEntry(shared.id, file)).browserSession, 'default');
+    assert.equal(agentEntry(findEntry(shared.id, file)).browserSession, 'default');
     const named = addEntry({ label: 'Named', site: 'example.com', username: 'ada.test@example.com', password: DUMMY, browserSession: 'Work-MS' }, file);
-    assert.equal(publicEntry(findEntry(named.id, file)).browserSession, 'Work-MS');
+    assert.equal(agentEntry(findEntry(named.id, file)).browserSession, 'Work-MS');
     // share a lane deliberately: a second entry given the same name
     const twin = addEntry({ label: 'Twin', site: 'example.com', username: 'ada.twin@example.com', password: DUMMY, browserSession: 'Work-MS' }, file);
-    assert.equal(publicEntry(findEntry(twin.id, file)).browserSession, 'Work-MS');
+    assert.equal(agentEntry(findEntry(twin.id, file)).browserSession, 'Work-MS');
     // change and clear
     updateEntry(named.id, { browserSession: 'Other-Lane' }, file);
-    assert.equal(publicEntry(findEntry(named.id, file)).browserSession, 'Other-Lane');
-    assert.equal(publicEntry(findEntry(twin.id, file)).browserSession, 'Work-MS', 'editing one entry\'s lane never changes another');
+    assert.equal(agentEntry(findEntry(named.id, file)).browserSession, 'Other-Lane');
+    assert.equal(agentEntry(findEntry(twin.id, file)).browserSession, 'Work-MS', 'editing one entry\'s lane never changes another');
     updateEntry(named.id, { browserSession: null }, file);
     assert.equal('browserSession' in findEntry(named.id, file), false, 'null clears the setting -> back to its own automatic lane');
-    assert.equal(publicEntry(findEntry(named.id, file)).browserSession, 'login-' + named.id);
+    assert.equal(agentEntry(findEntry(named.id, file)).browserSession, 'login-' + named.id);
     updateEntry(named.id, { browserSession: '' }, file);
-    assert.equal(publicEntry(findEntry(named.id, file)).browserSession, 'default');
+    assert.equal(agentEntry(findEntry(named.id, file)).browserSession, 'default');
     assert.throws(() => updateEntry(named.id, { browserSession: 'bad name' }, file), /browserSession may contain only/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

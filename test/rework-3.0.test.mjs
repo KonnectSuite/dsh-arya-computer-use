@@ -94,7 +94,7 @@ test('3.0 rework vault: the intro is plain language and the engineer detail sits
   const enDetail = dictValue(enBlock, 'vaultIntroDetail');
   const zhDetail = dictValue(zhBlock, 'vaultIntroDetail');
   for (const text of [enDetail, zhDetail]) {
-    assert.ok(text.includes('DPAPI') && text.includes('vault_list') && text.includes('vault_fill') && text.includes('vault_learn'));
+    assert.ok(text.includes('DPAPI') && text.includes('vault_list') && text.includes('vault_fill') && !text.includes('vault_learn'));
   }
   assert.equal(dictValue(enBlock, 'vaultHow'), 'How the vault works');
   assert.ok(dictValue(zhBlock, 'vaultHow'));

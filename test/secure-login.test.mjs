@@ -658,8 +658,8 @@ test('secure login: real DPAPI round-trip — create, update replaces old secret
     assert.ok(!raw.includes('OldDummy!111'));
     const after = findEntry(created.id, file);
     assert.equal(after.createdAt, createdAt);
-    assert.equal(after.whenToUse, 'knowledge base');
-    assert.equal(after.instructions, 'press Continue');
+    assert.equal(after.whenToUse, undefined, 'old note fields are not stored by addEntry any more');
+    assert.equal(after.instructions, undefined);
     assert.equal(after.rememberMe, true);
     assert.equal(after.browserSession, 'login-custom');
     assert.equal(after.label, 'New Label');
@@ -676,7 +676,7 @@ test('secure login: real DPAPI round-trip — create, update replaces old secret
     await pending2;
     assert.equal(listEntries(file).length, 1);
     assert.equal(unprotectSecret(findEntry(created.id, file).secret), CANARY);
-    assert.equal(findEntry(created.id, file).whenToUse, 'knowledge base');
+    assert.equal(findEntry(created.id, file).rememberMe, true);
 
     // Create a new login through a secure request: DPAPI saved and decryptable.
     const pending3 = broker.handleToolCall(callExec({ site: 'new.example.com', username: 'new@example.com', label: 'Brand New', reason: 'first sign-in' }));
@@ -756,10 +756,10 @@ test('3.2.0 wiring: existing vault routes and tools still never return a passwor
   const root = join(import.meta.dirname, '..');
   const relay = readFileSync(join(root, 'mcp/vault-relay.mjs'), 'utf8');
   const vault = readFileSync(join(root, 'mcp/vault.mjs'), 'utf8');
-  // publicEntry strips secret; vault_get calls publicEntry; no route or tool response includes entry.secret
-  assert.ok(vault.includes('export function publicEntry(entry'));
+  // agentEntry strips secret and old notes; vault_get calls agentEntry; no route or tool response includes entry.secret
+  assert.ok(vault.includes('export function agentEntry(entry'));
   assert.ok(relay.includes("if (name === 'vault_get')"));
-  assert.ok(relay.includes('const view = publicEntry(entry, state, cfg);'));
+  assert.ok(relay.includes('const view = agentEntry(entry, cfg);'));
   assert.ok(!/name === 'vault_get'[\s\S]{0,1500}unprotectSecret/.test(relay), 'vault_get does not decrypt');
   // no plaintext password in the new module's responses: the only place the secret lives is the local payload variable
   const secure = readFileSync(join(root, 'mcp/secure-login.mjs'), 'utf8');

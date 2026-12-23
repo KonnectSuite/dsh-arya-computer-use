@@ -19,10 +19,9 @@ import { createLiveHub, LIVE_PREFIX } from '../mcp/live-hub.mjs';
 import { createVaultHandler, VAULT_PATH, VAULT_TOKEN_HEADER } from '../mcp/vault-http.mjs';
 import { createSecureLogin, siteInfoOf, sameSiteSpec } from '../mcp/secure-login.mjs';
 import {
-  addEntry, findEntry, unprotectSecret, proposeGuideUpdate, approveGuideProposal, rejectGuideProposal,
+  addEntry, findEntry, unprotectSecret,
   parseSiteSpec, listEntries,
 } from '../mcp/vault.mjs';
-import { addPendingProposal, pendingProposalFor, proposalsFilePath, readProposals } from '../mcp/vault-proposals.mjs';
 
 const WIN = process.platform === 'win32';
 const tempDir = (prefix = 'arya-hardening-') => mkdtempSync(join(tmpdir(), prefix));
@@ -204,7 +203,7 @@ test('G-01/M-30..M-34 vault route: loopback peer + loopback Host + same Origin +
     // the valid header opens GET
     r = await httpCall(port, 'GET', VAULT_PATH, { headers: ok });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { ok: true, entries: [], pendingGuides: [] });
+    assert.deepEqual(r.json, { ok: true, entries: [] });
     // DNS rebinding: foreign Host is refused even with a valid token
     r = await httpCall(port, 'GET', VAULT_PATH, { headers: { ...ok, Host: 'evil.test' } });
     assert.equal(r.status, 403);
@@ -273,70 +272,26 @@ test('G-02/M-19/M-32 live capability bootstrap: only the AryaCode renderer same-
   } finally { hub.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-/* ================================================================ G-05/M-36 vault_learn containment */
+/* ================================================================ G-05/M-36 vault_learn retired */
 
-test('G-05/M-36 vault_learn: proposed/approved notes that contain the current password are refused; clean proposals, rejection and an undecryptable secret still work', { skip: !WIN }, () => {
-  const dir = tempDir('arya-hard-learn-');
-  const file = join(dir, 'vault.json');
-  const PASSWORD = 'Guide!Secret-5t6y';
-  try {
-    const created = addEntry({ label: 'Guide test', site: 'kb.example.com', username: 'ada.test@example.com', password: PASSWORD, whenToUse: 'kb', instructions: 'press next' }, file);
-    // proposing the password in either field is refused and writes no proposal
-    let r = proposeGuideUpdate(created.id, { instructions: 'Type ' + PASSWORD + ' on the password page' }, {}, file);
-    assert.equal(r.ok, false);
-    assert.equal(r.error, 'password_in_text');
-    assert.equal(pendingProposalFor(created.id, proposalsFilePath(file)), null);
-    r = proposeGuideUpdate(created.id, { whenToUse: 'KB password ' + PASSWORD }, {}, file);
-    assert.equal(r.ok, false);
-    assert.equal(r.error, 'password_in_text');
-    assert.ok(!JSON.stringify(r).includes(PASSWORD), 'the refusal never quotes the password');
-
-    // a clean proposal still works
-    const clean = proposeGuideUpdate(created.id, { instructions: 'Press next, then type the saved password.' }, {}, file);
-    assert.equal(clean.ok, true);
-    assert.equal(clean.status, 'pending_approval');
-
-    // tamper the pending proposal (e.g. password typed later / old proposal) -> approval refuses
-    const pf = proposalsFilePath(file);
-    const store = readProposals(pf);
-    const tampered = store.proposals.find((p) => p.id === clean.proposalId);
-    tampered.proposed.instructions = 'pw is ' + PASSWORD;
-    writeFileSync(pf, JSON.stringify(store, null, 2));
-    const vaultBefore = readFileSync(file, 'utf8');
-    const refused = approveGuideProposal(clean.proposalId, file);
-    assert.equal(refused.ok, false);
-    assert.equal(refused.error, 'password_in_text');
-    assert.equal(refused.status, 400);
-    assert.equal(readFileSync(file, 'utf8'), vaultBefore, 'a refused approval leaves vault.json byte-identical');
-    assert.equal(findEntry(created.id, file).instructions, 'press next');
-    assert.equal(readProposals(pf).proposals.find((p) => p.id === clean.proposalId).status, 'refused');
-    assert.ok(!JSON.stringify(refused).includes(PASSWORD));
-
-    // a clean approval afterwards still works and marks the guide agent-written
-    const clean2 = proposeGuideUpdate(created.id, { instructions: 'Press next, then type the saved password.' }, {}, file);
-    assert.equal(clean2.ok, true);
-    const approved = approveGuideProposal(clean2.proposalId, file);
-    assert.equal(approved.ok, true);
-    assert.equal(findEntry(created.id, file).guideBy, 'agent');
-
-    // an undecryptable secret: the containment check cannot run and must not block
-    const raw = JSON.parse(readFileSync(file, 'utf8'));
-    raw.entries[0].secret = { alg: 'dpapi-currentuser-v1', scope: 'CurrentUser', data: 'AAAA' };
-    writeFileSync(file, JSON.stringify(raw, null, 2));
-    const pendingBefore = readProposals(pf).proposals.filter((p) => p.status === 'pending').length;
-    const still = proposeGuideUpdate(created.id, { instructions: 'Fresh clean steps for this sign-in.' }, {}, file);
-    assert.equal(still.ok, true, 'an unreadable secret does not block vault_learn');
-    assert.equal(pendingBefore + 1, readProposals(pf).proposals.filter((p) => p.status === 'pending').length);
-    // rejection works without ever needing the secret
-    const rejected = rejectGuideProposal(still.proposalId, file);
-    assert.equal(rejected.ok, true);
-    assert.equal(rejected.proposal.status, 'rejected');
-    // and a fresh clean proposal on the undecryptable entry can still be approved (cannot be checked)
-    const fresh = addPendingProposal(created.id, { whenToUse: 'kb', instructions: 'Press next, then type the saved password.', rememberMe: null }, { whenToUse: 'kb', instructions: 'Another clean step.', rememberMe: null }, ['instructions'], pf);
-    const approved2 = approveGuideProposal(fresh.id, file);
-    assert.equal(approved2.ok, true);
-    assert.equal(findEntry(created.id, file).instructions, 'Another clean step.');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+test('G-05/M-36 vault_learn is retired: the vault module exports no guide-proposal code, the relay offers no vault_learn tool, and no shipped module loads the old proposals store', async () => {
+  const vault = await import('../mcp/vault.mjs');
+  for (const name of ['proposeGuideUpdate', 'approveGuideProposal', 'rejectGuideProposal', 'pendingProposalFor', 'applyGuideProposal']) {
+    assert.equal(vault[name], undefined, 'vault.mjs must not export ' + name);
+  }
+  const relay = await import('../mcp/vault-relay.mjs');
+  assert.deepEqual(relay.VAULT_TOOL_NAMES, ['vault_list', 'vault_get', 'vault_fill', 'vault_request_login']);
+  for (const tool of relay.VAULT_TOOLS) {
+    const text = JSON.stringify(tool).toLowerCase();
+    assert.equal(/when to use|how to sign in|vault_learn|ownerguide|agentguide|guidance/.test(text), false, tool.name + ' description mentions no guidance fields');
+  }
+  const refused = await relay.callVaultTool('vault_learn', { id: 'v-x', instructions: 'x' }, {});
+  assert.equal(refused.isError, true);
+  assert.equal(JSON.parse(refused.content[0].text).error, 'unknown_tool');
+  const root = join(import.meta.dirname, '..');
+  for (const rel of ['index.js', 'mcp/vault-http.mjs', 'mcp/vault-relay.mjs', 'mcp/secure-login.mjs', 'mcp/policy-relay.mjs', 'mcp/vault.mjs']) {
+    assert.equal(readFileSync(join(root, rel), 'utf8').includes('vault-proposals'), false, rel + ' does not load the retired proposals module');
+  }
 });
 
 /* ================================================================ M-22..M-27 resolution + metadata */
@@ -360,7 +315,7 @@ test('M-22..M-27 save-time resolution: matching site+user updates in place, a di
     assert.equal(unprotectSecret(findEntry(A.id, file).secret), 'OldA!123', 'the pinned account A was not overwritten');
     assert.equal(unprotectSecret(findEntry(B.id, file).secret), 'NewB!789');
     assert.equal(findEntry(B.id, file).label, 'Bob account');
-    assert.equal(findEntry(B.id, file).whenToUse, 'bob notes');
+    assert.equal(findEntry(B.id, file).whenToUse, undefined, 'a save never creates a note field');
     assert.equal(findEntry(B.id, file).browserSession, 'login-bob');
 
     // 2) pin A, but the site is edited to a new login host → creates a new login; A untouched
@@ -391,16 +346,16 @@ test('M-25 byte-for-byte: a password-only update changes only secret and updated
   const dir = tempDir('arya-hard-bytes-');
   const file = join(dir, 'vault.json');
   try {
-    const created = addEntry({ label: 'Byte Label', site: 'https://login.example.com', username: 'Ada@Example.com', password: 'OldByte!111', whenToUse: 'keep me', instructions: 'keep these steps', rememberMe: true, browserSession: 'login-byte' }, file);
-    // make the guide agent-authored, then leave a second proposal pending
-    const p1 = proposeGuideUpdate(created.id, { whenToUse: 'keep me, approved' }, {}, file);
-    assert.equal(p1.ok, true);
-    assert.equal(approveGuideProposal(p1.proposalId, file).ok, true);
-    const p2 = proposeGuideUpdate(created.id, { instructions: 'keep these steps; then press Finish' }, {}, file);
-    assert.equal(p2.ok, true);
+    const created = addEntry({ label: 'Byte Label', site: 'https://login.example.com', username: 'Ada@Example.com', password: 'OldByte!111', rememberMe: true, browserSession: 'login-byte' }, file);
+    // an entry saved by an older version keeps its old notes on disk, read-only; nothing reads them
+    const seeded = JSON.parse(readFileSync(file, 'utf8'));
+    seeded.entries[0].whenToUse = 'keep me';
+    seeded.entries[0].instructions = 'keep these steps';
+    seeded.entries[0].guideBy = 'person';
+    writeFileSync(file, JSON.stringify(seeded, null, 2));
     const before = findEntry(created.id, file);
-    assert.equal(before.guideBy, 'agent');
-    assert.ok(pendingProposalFor(created.id, proposalsFilePath(file)));
+    assert.equal(before.whenToUse, 'keep me');
+    assert.equal(before.instructions, 'keep these steps');
 
     const broker = createSecureLogin({ controlDir: dir, file, getSettings: () => ({}) });
     const pendingCall = broker.handleToolCall(callExec({ site: 'login.example.com', username: 'ada@example.com', reason: 'the saved password was rejected' }));
@@ -422,9 +377,9 @@ test('M-25 byte-for-byte: a password-only update changes only secret and updated
     assert.deepEqual(strip(after), strip(before), 'every field except secret and updatedAt is byte-for-byte unchanged');
     assert.notEqual(after.secret.data, before.secret.data);
     assert.notEqual(after.updatedAt, before.updatedAt);
-    assert.equal(after.guideBy, 'agent', 'guide authorship did not flip');
+    assert.equal(after.guideBy, 'person', 'old field untouched');
     assert.equal(unprotectSecret(after.secret), 'NewByte!222');
-    assert.ok(pendingProposalFor(created.id, proposalsFilePath(file)), 'the pending vault_learn proposal is still pending');
+    assert.equal(readFileSync(file, 'utf8').includes('"guideProposal"'), false, 'no guide proposal data is written');
     assert.equal(readFileSync(file, 'utf8').includes('NewByte!222'), false, 'the new password is only DPAPI ciphertext on disk');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
