@@ -45,6 +45,16 @@ ff-merged to `main`; the release tree adds the version bump and the regenerated 
 - Release: `npm run release -- 3.4.0` from `main` — version bump, tag `v3.4.0`, `index.json`
   listing commit, GitHub release with tarball + sha256. The installed-copy pin goes through the
   market card once the tag lands (the running copy already holds these bytes).
+- Release record (2026-12-31): tag `v3.4.0` → listing commit `afbd629` (code commit `16257e3`);
+  GitHub release https://github.com/KonnectSuite/dsh-arya-computer-use/releases/tag/v3.4.0 with
+  tarball `aryacode-dsh-plugin-arya-computer-use-3.4.0.tgz` (1,375,197 B), sha256
+  `0c500a237f0ffd1f1990e2e450b990cc7d165609df4536dd68ac2ac3e07573d7` — the uploaded asset is
+  byte-identical to the local pack. jsDelivr `@v3.4.0/index.json` serves 3.4.0 (git `16257e3`);
+  `@latest` still cached at 3.3.0. The release script crashed after the pushes, at the
+  `npm pack --json` parse (npm prints an array, the slice assumed an object); the GitHub release
+  itself came from the `release.yml` CI run on the tag push, and its auto-generated notes were
+  replaced with the CHANGELOG section (`gh release edit --notes-file`). The script's parse is
+  fixed in a follow-up commit.
 
 ## 2.2.0 — vault entries that introduce themselves (2026-12-17, staged on branch `update/2.2.0-vault-metadata`)
 
