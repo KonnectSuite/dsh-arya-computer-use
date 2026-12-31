@@ -115,8 +115,15 @@ try {
   notesFile = join(root, `.tmp-release-${version}.md`);
   writeFileSync(notesFile, `${notes}\n`);
   const packOutput = run('npm', ['pack', '--json', '--ignore-scripts'], { shell: process.platform === 'win32' });
-  const packJson = JSON.parse(packOutput.slice(packOutput.indexOf('{'), packOutput.lastIndexOf('}') + 1));
-  tarball = (Array.isArray(packJson) ? packJson[0] : Object.values(packJson)[0]).filename;
+  // `npm pack --json` prints an array; slice from the first bracket so both shapes parse,
+  // and fail loudly instead of packing `undefined`.
+  const packText = packOutput.trim();
+  const packStart = packText.search(/[[{]/);
+  const packEnd = Math.max(packText.lastIndexOf(']'), packText.lastIndexOf('}'));
+  const packJson = JSON.parse(packText.slice(packStart, packEnd + 1));
+  const packEntry = Array.isArray(packJson) ? packJson[0] : packJson;
+  tarball = packEntry?.filename;
+  if (!tarball) fail('npm pack --json did not report a tarball filename');
   const bytes = readFileSync(join(root, tarball));
   checksum = `${createHash('sha256').update(bytes).digest('hex')}  ${tarball}`;
   writeFileSync(join(root, `${tarball}.sha256`), `${checksum}\n`);
