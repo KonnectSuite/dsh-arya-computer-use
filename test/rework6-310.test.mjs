@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const client = readFileSync(join(root, 'client.js'), 'utf8');
-const panel = readFileSync(join(root, 'mcp', 'live-panel.html'), 'utf8');
+// Normalize CRLF: the pinned strings below span newlines with \n, and a Windows
+// checkout (core.autocrlf=true) hands the file over with \r\n.
+const panel = readFileSync(join(root, 'mcp', 'live-panel.html'), 'utf8').replace(/\r\n/g, '\n');
 const docs = readFileSync(join(root, 'docs', '3.1.0.md'), 'utf8');
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
 const readme = readFileSync(join(root, 'README.md'), 'utf8');

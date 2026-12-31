@@ -19,6 +19,7 @@ that is not listed ships nothing at all.
 | `mcp/policy-relay.mjs` | The only MCP process of ours: `node mcp/policy-relay.mjs desktop\|browser` spawns the Vercel MCP server unchanged and relays JSON-RPC |
 | `mcp/vault.mjs`, `mcp/vault-http.mjs`, `mcp/vault-relay.mjs` | Password vault: DPAPI store, `/plugins/arya/vault` route, `vault_list` / `vault_fill` tools |
 | `mcp/settings.mjs`, `mcp/takeover.mjs`, `mcp/activity.mjs` | Settings bridge + legacy repair, overlay control, activity feed + driver lock |
+| `mcp/lane-backoff.mjs` | The built-in Computer Use back-off decision (pure, no host imports): when DSH's `cuaEnabled` is enabled, the desktop lane withdraws |
 | `skills/arya-desktop/SKILL.md` | The skill: Vercel's own guides, the vault rule, headed and pixel-tools notes |
 | `scripts/` | PowerShell/C# helpers (`dpapi.ps1`, takeover, hide-consoles) + check / verify / market-index / release scripts |
 | `test/vault.test.mjs` | `npm test` — vault, relay, settings and wiring checks (Node test runner) |
@@ -80,6 +81,15 @@ Removed in 2.0.0 and not to be brought back: `mcp/adapter-server.mjs` (the bespo
 10. **Public surfaces state what this plugin is, not what it replaced.** README (both languages) and
     `locale/en.json` lead with the Vercel MCP positioning; history stays in `CHANGELOG.md`,
     `HANDOFF.md` and `docs/PLAN.md`.
+11. **The built-in Computer Use owns the desktop when it is on (3.4.0).** DSH 0.4+ ships
+    `@deepseek-ai/dsh-cua` (the `cua` tool, profile row `ui-cua`) — desktop apps only, **no browser
+    control**. The plugin detects it by injecting `cuaEnabled` (a value-constant-true service whose
+    availability check tracks its enabled setting): while the probe is active the desktop lane
+    withdraws (`syncDesktopLane` + the mount-pass filter; the pure decision lives in
+    `mcp/lane-backoff.mjs`) and returns when the built-in is turned off — live, no restart. Never
+    gate the browser lane, vault, settings, takeover or live hub on it. Never use
+    `reflect.get('cuaEnabled')` for detection — it returns the value regardless of the check; it
+    feeds only the status route's `builtInCua.present` field.
 
 ## Releasing
 

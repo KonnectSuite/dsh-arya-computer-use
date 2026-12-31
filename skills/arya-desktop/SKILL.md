@@ -29,6 +29,25 @@ instead of guessing.
   Settings -> Plugins -> Computer Use -> Browser; say so instead of working
   around it.
 
+## Built-in Computer Use owns the desktop when it is on
+
+AryaCode (DSH 0.4+) ships a built-in Computer Use (the `cua` tool from
+`dsh-cua`). It covers **desktop apps only** and has **no browser control**.
+When it is enabled in the profile, this plugin withdraws the desktop lane on
+its own: the `mcp__arya_desktop__*` tools leave your tool list, so exactly one
+desktop driver runs at a time. Drive desktop apps with the built-in `cua`
+tool; everything else in this skill is unchanged:
+
+- The browser lane (`mcp__arya_browser__agent_browser_*`, 80 tools) stays
+  mounted — use it for any web page.
+- The password vault tools (`vault_list`, `vault_get`, `vault_fill`,
+  `vault_request_login`) keep working.
+- Settings, takeover and the driver lock still apply to the browser lane.
+
+When the built-in Computer Use is turned off, the desktop lane comes back by
+itself — no restart. If the desktop tools are missing while the built-in one
+is off, the settings page (Status) reports it.
+
 ## Saved sign-ins: check the vault FIRST
 
 The person keeps logins in the plugin's password vault. An agent that reports

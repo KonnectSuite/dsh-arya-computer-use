@@ -93,6 +93,9 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
   `vault_list`、`vault_get`、`vault_fill`、`vault_request_login` 让 agent 使用已保存的登录而永远看不到密码。
 - **设置页。** 状态与选项位于 **设置 → 插件 → Computer Use**。
 - **不内嵌引擎。** `agent-desktop` 1.4.1 和 `agent-browser` 0.45.1 是固定版本的 npm 依赖，随插件安装。
+- **为内置 Computer Use 让路（3.4.0）。** DSH 0.4+ 内置的 Computer Use（`cua` 工具）只覆盖桌面应用。
+  它启用时，本插件自动停用桌面通道，两套桌面控制不会同时运行；内置 Computer Use 关闭后桌面通道自动
+  恢复，无需重启。浏览器通道、密码保险库和接管控制从不让路——内置版本没有浏览器控制。
 
 ## 环境要求
 
@@ -121,7 +124,7 @@ harness 的 MCP 管理器注册，外面只加一层很薄的政策中继、一�
 
 1. 打开 **插件 → 已安装**，用 Git 规格安装插件。
 2. 输入 `github:KonnectSuite/dsh-arya-computer-use`（默认分支），或固定到发行标签
-   `github:KonnectSuite/dsh-arya-computer-use#v2.4.3`（当前最新的标签发行；3.0.0 尚未发布）。
+   `github:KonnectSuite/dsh-arya-computer-use#v3.4.0`（当前最新的标签发行）。
 3. 确认安装；插件页若提示需要重启，请重启 AryaCode。
 
 ### 不再从 npm 安装

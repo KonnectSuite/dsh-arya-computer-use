@@ -77,7 +77,8 @@ test('3.0 rework status: no green Ready while the desktop lane is not elevated; 
   assert.ok(client.includes("const stateWord = !ready ? tr('notConnected') : degraded ? tr('readyNotElevated') : tr('safetyReady');"));
   assert.ok(client.includes("h(P.StateDot, { state: ready && !degraded ? 'done' : 'warning' })"));
   assert.ok(client.includes("'data-arya-lane-status': id + ':' + (!ready ? 'issue' : degraded ? 'degraded' : 'ready')"));
-  assert.ok(client.includes("statCard('lane-desktop', desktop && desktop.nativeMode !== 'shim' && engines.elevated !== false ? 'done' : 'warning', 'statusLaneDesktop', ["));
+  // 3.4.0: the desktop stat card withdraws to 'idle' while the built-in Computer Use owns the desktop
+  assert.ok(client.includes("statCard('lane-desktop', desktopSuppressed ? 'idle' : desktop && desktop.nativeMode !== 'shim' && engines.elevated !== false ? 'done' : 'warning', 'statusLaneDesktop',"));
   assert.equal(dictValue(enBlock, 'readyNotElevated'), 'Ready (not elevated)');
   assert.ok(dictValue(zhBlock, 'readyNotElevated'));
   assert.equal(dictValue(enBlock, 'leaseYes'), 'installed');

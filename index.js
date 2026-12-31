@@ -43,6 +43,7 @@ import { createSecureLogin, SECURE_PREFIX, REQUEST_TOOL_WIRE } from './mcp/secur
 import { readJsonBody } from './mcp/vault-http.mjs';
 import { createBrowserDataHandler, BROWSER_PATH } from './mcp/browser-data.mjs';
 import { listEntries, vaultFilePath } from './mcp/vault.mjs';
+import { desktopLaneMountState } from './mcp/lane-backoff.mjs';
 
 export const name = 'arya-computer-use';
 export const inject = ['tools'];
@@ -83,6 +84,25 @@ let mcpStatus = { mounted: false, servers: [], resolveErrors: [] };
 // Which registration path won (mcpManager or the mcp-client fallback) and, for
 // the manager path, the manager itself so a headed change can restart the lane.
 let mcpRuntime = { via: null, manager: null };
+// 3.4.0: per-lane mount handles. The manager path stores the disposer
+// register() returned for that lane; the mcp-client fallback stores the fiber.
+// The desktop handle is null while the lane is withdrawn (built-in Computer
+// Use enabled) or not yet mounted; the browser lane is never withdrawn.
+const laneHandles = { desktop: null, browser: null };
+// True once the first mount pass has run. Probe transitions before then are
+// read by the mount pass itself (builtInCuaEnabled), not replayed here.
+let mountReady = false;
+// 3.4.0: the built-in Computer Use back-off. DSH >= 0.4 ships
+// @deepseek-ai/dsh-cua, which provides `cuaEnabled` — a service whose value
+// is constant true and whose availability CHECK tracks its enabled setting.
+// While that check passes (probe active) the built-in covers desktop control,
+// so our desktop lane withdraws; the browser lane, vault and settings never
+// withdraw — the built-in has no browser control.
+let builtInCuaEnabled = false;
+// Last lane-restart result and a pending fallback notice, reported on the
+// status route (3.0); the 3.4.0 back-off also sets needsRestart.desktop when
+// it cannot restore the lane.
+const laneState = { restarts: { browser: null, desktop: null }, needsRestart: { browser: false, desktop: false } };
 
 // Every place a host's mcp-client copy can live: the profile that installed us
 // (pnpm gives a registry install its peer link beside our own node_modules), the
@@ -224,6 +244,71 @@ const MCP_LANES = () => {
   ];
 };
 
+const laneKeyOf = (serverName) => (serverName === 'arya_browser' ? 'browser' : 'desktop');
+
+function disposeLaneHandles() {
+  for (const key of ['desktop', 'browser']) {
+    const dispose = laneHandles[key];
+    laneHandles[key] = null;
+    if (dispose) { try { dispose(); } catch { /* already gone */ } }
+  }
+}
+
+// The status route's `mcp` block mirrors what is mounted right now: after a
+// back-off transition or a failed restore, the server list and the suppression
+// flag follow the handles, not the settings.
+function recordLaneMountState() {
+  const mounted = MCP_LANES().filter(lane => laneHandles[laneKeyOf(lane.serverName)]);
+  mcpStatus = {
+    ...mcpStatus,
+    mounted: mounted.length > 0,
+    servers: mounted.map(lane => lane.serverName),
+    toolLoading: Object.fromEntries(mounted.map(lane => [lane.serverName, lane.toolLoading])),
+    desktopSuppressed: builtInCuaEnabled,
+  };
+}
+
+// 3.4.0: withdraw or restore the desktop lane when the built-in Computer Use
+// toggles. Called from the probe's lifecycle (apply) and converges any
+// transition that happened during startup. Failures never throw into the
+// probe lifecycle; they mark the lane needsRestart like the settings fallback.
+function syncDesktopLane(ctx, reason) {
+  const action = desktopLaneMountState({ builtInCuaEnabled, desktopMounted: Boolean(laneHandles.desktop), mountReady });
+  if (!action) return;
+  const lane = MCP_LANES().find(entry => laneKeyOf(entry.serverName) === 'desktop');
+  if (action === 'unmount') {
+    const dispose = laneHandles.desktop;
+    laneHandles.desktop = null;
+    if (dispose) { try { dispose(); } catch { /* already gone */ } }
+    ctx.logger.info('dsh-arya-computer-use: desktop lane withdrawn (%s) — the built-in Computer Use is enabled and covers desktop control; browser lane, vault and settings are unaffected.', reason);
+  } else {
+    try {
+      if (mcpRuntime.via === 'mcpManager' && mcpRuntime.manager && typeof mcpRuntime.manager.register === 'function') {
+        laneHandles.desktop = mcpRuntime.manager.register(lane.serverName, {
+          transport: 'stdio', command: process.execPath, args: lane.args,
+          toolCallTimeoutMs: 315000, toolLoading: lane.toolLoading,
+        });
+      } else if (mcpRuntime.via === 'mcp-client-fallback' && mcpRuntime.bridge) {
+        laneHandles.desktop = ctx.plugin(mcpRuntime.bridge, {
+          transport: 'stdio', serverName: lane.serverName, command: process.execPath, args: lane.args,
+          toolCallTimeoutMs: 315000, failOnStartupError: false, toolLoading: lane.toolLoading,
+        });
+      } else {
+        laneState.needsRestart.desktop = true;
+        ctx.logger.warn('dsh-arya-computer-use: the built-in Computer Use is off but no MCP path is reachable; restart AryaCode to restore the desktop lane.');
+        recordLaneMountState();
+        return;
+      }
+      laneState.needsRestart.desktop = false;
+      ctx.logger.info('dsh-arya-computer-use: desktop lane restored (%s) — the built-in Computer Use is off.', reason);
+    } catch (error) {
+      laneState.needsRestart.desktop = true;
+      ctx.logger.warn('dsh-arya-computer-use: could not restore the desktop lane (%s): %s', reason, error?.message ?? String(error));
+    }
+  }
+  recordLaneMountState();
+}
+
 function tryRegisterWithManager(ctx, lanes, errors) {
   return new Promise((resolve) => {
     let settled = false;
@@ -242,11 +327,13 @@ function tryRegisterWithManager(ctx, lanes, errors) {
               transport: 'stdio', command: process.execPath, args: lane.args,
               toolCallTimeoutMs: 315000, toolLoading: lane.toolLoading,
             }));
+            laneHandles[laneKeyOf(lane.serverName)] = disposers[disposers.length - 1];
           }
           mcpRuntime = { via: 'mcpManager', manager };
-          ctx.effect(() => () => { for (const dispose of disposers) { try { dispose(); } catch { /* already gone */ } } });
+          ctx.effect(() => () => { disposeLaneHandles(); }, 'arya-computer-use: lane handles');
           finish(true);
         } catch (error) {
+          disposeLaneHandles();
           for (const dispose of disposers) { try { dispose(); } catch { /* already gone */ } }
           mcpRuntime = { via: null, manager: null };
           errors.push('mcpManager: ' + (error?.message ?? String(error)));
@@ -261,11 +348,16 @@ function tryRegisterWithManager(ctx, lanes, errors) {
 }
 
 async function mountMcpServers(ctx) {
-  const lanes = MCP_LANES();
+  // 3.4.0: while the built-in Computer Use is enabled its `cua` tool covers
+  // desktop control; mounting our desktop lane too would give the model two
+  // desktop drivers. The browser lane, vault and settings never withdraw —
+  // the built-in has no browser control.
+  const lanes = MCP_LANES().filter(lane => laneKeyOf(lane.serverName) !== 'desktop' || !builtInCuaEnabled);
   const errors = [];
   const viaManager = await tryRegisterWithManager(ctx, lanes, errors);
   if (viaManager) {
-    mcpStatus = { ...mcpStatus, mounted: true, via: 'mcpManager', servers: lanes.map(lane => lane.serverName), toolLoading: Object.fromEntries(lanes.map(lane => [lane.serverName, lane.toolLoading])), resolveErrors: errors };
+    mcpStatus = { ...mcpStatus, mounted: true, via: 'mcpManager', servers: lanes.map(lane => lane.serverName), toolLoading: Object.fromEntries(lanes.map(lane => [lane.serverName, lane.toolLoading])), desktopSuppressed: builtInCuaEnabled, resolveErrors: errors };
+    mountReady = true;
     return mcpStatus;
   }
   // Fallback: one in-process mcp-client per lane, as this plugin always mounted.
@@ -273,13 +365,15 @@ async function mountMcpServers(ctx) {
   errors.push(...resolveErrors);
   if (!bridge) {
     mcpRuntime = { via: null, manager: null };
-    mcpStatus = { ...mcpStatus, mounted: false, via: null, servers: [], resolveErrors: errors };
+    mcpStatus = { ...mcpStatus, mounted: false, via: null, servers: [], desktopSuppressed: builtInCuaEnabled, resolveErrors: errors };
+    mountReady = true;
     ctx.logger.warn('dsh-arya-computer-use: could not resolve @deepseek-ai/dsh-mcp-client and mcpManager was unavailable, no desktop or browser tools: %s', errors.join(' | '));
     return mcpStatus;
   }
+  mcpRuntime = { via: 'mcp-client-fallback', manager: null, bridge };
   for (const lane of lanes) {
     try {
-      ctx.plugin(bridge, {
+      laneHandles[laneKeyOf(lane.serverName)] = ctx.plugin(bridge, {
         transport: 'stdio',
         serverName: lane.serverName,
         command: process.execPath,
@@ -295,10 +389,10 @@ async function mountMcpServers(ctx) {
       errors.push(`${lane.serverName}: ${error?.message ?? String(error)}`);
     }
   }
-  mcpRuntime = { via: 'mcp-client-fallback', manager: null };
   // Spread, never replace: apply() merges the per-engine readiness results into
   // mcpStatus before this runs, and the Status panel renders those rows.
-  mcpStatus = { ...mcpStatus, mounted: true, via: 'mcp-client-fallback', servers: lanes.map(lane => lane.serverName), toolLoading: Object.fromEntries(lanes.map(lane => [lane.serverName, lane.toolLoading])), resolveErrors: errors };
+  mcpStatus = { ...mcpStatus, mounted: true, via: 'mcp-client-fallback', servers: lanes.map(lane => lane.serverName), toolLoading: Object.fromEntries(lanes.map(lane => [lane.serverName, lane.toolLoading])), desktopSuppressed: builtInCuaEnabled, resolveErrors: errors };
+  mountReady = true;
   return mcpStatus;
 }
 
@@ -488,6 +582,24 @@ export async function apply(ctx, config) {
   const stopConsoleHider = startConsoleHider(ctx);
   registerSkillProvider(ctx);
   ensureMarketSource(ctx);
+  // 3.4.0: the built-in Computer Use back-off. dsh-cua (DSH >= 0.4) provides
+  // `cuaEnabled` — value constant true, availability gated by a check that
+  // tracks its enabled setting — and toggling notifies every injector, so this
+  // probe fiber is exactly "the built-in is enabled and actually mounted".
+  // (reflect.get is not an alternative: it returns the value regardless of the
+  // check.) While the probe is active the built-in covers desktop control, so
+  // our desktop lane withdraws; the browser lane, vault and settings never do
+  // — the built-in has no browser control. No cuaEnabled service at all (older
+  // DSH, row removed, or dsh-cua failed to mount) leaves the probe inert and
+  // the plugin behaving as before.
+  ctx.inject(['cuaEnabled'], function builtInCuaProbe(scoped) {
+    builtInCuaEnabled = true;
+    syncDesktopLane(ctx, 'built-in-cua-on');
+    scoped.effect(() => () => {
+      builtInCuaEnabled = false;
+      syncDesktopLane(ctx, 'built-in-cua-off');
+    }, 'arya-computer-use: built-in CUA probe');
+  });
   void (async () => {
     try {
       const engines = await ensureEngines();
@@ -641,9 +753,12 @@ export async function apply(ctx, config) {
   // a lane setting restarts THAT lane right away - no "after the next MCP
   // restart" dead end. The last restart result and a pending fallback notice
   // are reported on the status route.
-  const laneState = { restarts: { browser: null, desktop: null }, needsRestart: { browser: false, desktop: false } };
   const restartLane = (lane, reason) => {
     const serverName = lane === 'browser' ? 'arya_browser' : 'arya_desktop';
+    // 3.4.0: a withdrawn desktop lane has no entry to restart, and nothing is
+    // lost by skipping it — the settings that changed are already written to
+    // settings.json, and the relay reads them when the lane returns.
+    if (lane === 'desktop' && builtInCuaEnabled) return Promise.resolve({ ok: false, reason: 'suppressed', message: 'The built-in Computer Use is enabled; this plugin\u2019s desktop lane is withdrawn.' });
     if (!(mcpRuntime.via === 'mcpManager' && mcpRuntime.manager && typeof mcpRuntime.manager.restart === 'function')) {
       laneState.needsRestart[lane] = true;
       return Promise.resolve({ ok: false, reason: 'fallback', message: 'Restart AryaCode to apply this lane setting.' });
@@ -838,6 +953,11 @@ export async function apply(ctx, config) {
     try {
       lease = { root: join(leaseRoot, 'agent-desktop'), present: existsSync(join(leaseRoot, 'agent-desktop')) };
     } catch {}
+    // 3.4.0: the built-in Computer Use back-off state. `present` is whether
+    // dsh-cua provides cuaEnabled at all (its enabled setting or not);
+    // `enabled` is what the probe currently observes.
+    let builtInCuaPresent = false;
+    try { builtInCuaPresent = ctx.reflect.get('cuaEnabled') !== undefined; } catch { /* no reflect */ }
     sendJson(res, 200, {
       plugin: '@aryacode/dsh-plugin-arya-computer-use',
       version: PLUGIN_VERSION,
@@ -846,6 +966,7 @@ export async function apply(ctx, config) {
       takeover: { running: !!takeover.child, paused: takeover.paused, seriesActive: takeover.seriesHeld, stoppedSeriesKey: takeover.stoppedSeriesKey },
       driver: activity?.active ? { sessionId: activity.sessionId, turn: activity.turn } : null,
       mcp: mcpStatus,
+      builtInCua: { present: builtInCuaPresent, enabled: builtInCuaEnabled },
       lanes: { browser: laneFacts('info-browser.json'), desktop: laneFacts('info-desktop.json') },
       lanesControl: { via: mcpRuntime.via, canRestart: Boolean(mcpRuntime.manager && typeof mcpRuntime.manager.restart === 'function'), restarts: laneState.restarts, needsRestart: laneState.needsRestart },
       engines: { versions: engineVersions, elevated: typeof process.windowsElevated === 'boolean' ? process.windowsElevated : null, lease, browsers: detectedBrowsers() },

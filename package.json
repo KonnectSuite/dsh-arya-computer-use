@@ -41,6 +41,7 @@
     "mcp/secure-card.html",
     "mcp/browser-data.mjs",
     "mcp/downloads.mjs",
+    "mcp/lane-backoff.mjs",
     "scripts/dpapi.ps1",
     "scripts/windows-takeover.ps1",
     "scripts/windows-takeover.cs",
@@ -63,7 +64,8 @@
     "docs/3.2.0.md",
     "docs/3.2.1.md",
     "docs/3.2.3.md",
-    "docs/3.3.0.md"
+    "docs/3.3.0.md",
+    "docs/3.4.0.md"
   ],
   "engines": {
     "node": ">=22",

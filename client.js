@@ -372,6 +372,11 @@ window.__ModuleLoader__.load({
         statusMount: 'MCP 挂载',
         statusMounted: '已挂载',
         statusNotMounted: '未挂载',
+        statusDesktopSuppressed: '已停用 — AryaCode 内置的 Computer Use 已启用，桌面控制由它负责',
+        builtInCuaChip: '内置 Computer Use 已启用',
+        laneSuppressed: '已停用',
+        builtInCuaRestartNote: '内置 Computer Use 已启用，桌面通道处于停用状态，无需重启。',
+        builtInCuaDesktopNotice: 'AryaCode 内置的 Computer Use 已启用：它已覆盖桌面应用控制，因此本插件的桌面通道暂时停用，两套桌面控制不会同时运行。下面的设置仍会保存，并在内置 Computer Use 关闭后自动生效。浏览器通道、密码库和接管控制不受影响。',
         statusTakeover: '接管',
         statusTakeoverRunning: '正在接管',
         statusTakeoverPaused: '已暂停',
@@ -921,6 +926,11 @@ window.__ModuleLoader__.load({
         statusMount: 'MCP mount',
         statusMounted: 'mounted',
         statusNotMounted: 'not mounted',
+        statusDesktopSuppressed: 'Withdrawn — the built-in Computer Use is enabled and covers desktop control',
+        builtInCuaChip: 'built-in Computer Use on',
+        laneSuppressed: 'withdrawn',
+        builtInCuaRestartNote: 'The desktop lane is withdrawn while the built-in Computer Use is on — nothing to restart.',
+        builtInCuaDesktopNotice: 'AryaCode\'s built-in Computer Use is enabled, so it covers desktop apps and this plugin\'s desktop lane stays withdrawn — the two never drive the desktop at the same time. The settings below still save and apply when the built-in Computer Use is turned off. The browser lane, password vault and takeover are unaffected.',
         statusTakeover: 'Takeover',
         statusTakeoverRunning: 'driving now',
         statusTakeoverPaused: 'paused',
@@ -1520,6 +1530,9 @@ window.__ModuleLoader__.load({
       const engines = status?.engines || {}, lanes = status?.lanes || {}, takeover = status?.takeover || {}, versions = status?.engines?.versions || {};
       const modeName = (mode) => (mode ? ((tr('statusMode') || {})[String(mode).replace(/-/g, '')] || mode) : tr('statusNone'));
       const browser = lanes.browser, desktop = lanes.desktop;
+      // 3.4.0: the desktop lane is withdrawn while DSH's built-in Computer Use
+      // is enabled; its stale facts file must not read as a running lane.
+      const desktopSuppressed = Boolean(status && status.mcp && status.mcp.desktopSuppressed);
       const chip = (tone, text) => h(P.Tag, { tone }, text);
       const fact = (key, labelKey, value) => h('div', { key, style: { display: 'flex', gap: '12px', justifyContent: 'space-between', alignItems: 'baseline', padding: '4px 0' } },
         h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary,#61666b)' } }, tr(labelKey)),
@@ -1538,11 +1551,15 @@ window.__ModuleLoader__.load({
               browser ? fact('f-profile', 'factProfile', (browser.toolsProfile || '?') + (browser.toolCount != null ? ' · ' + toolWords(browser.toolCount, vaultToolsOf(browser), hostToolsOf(browser)) : '')) : null,
               browser ? fact('f-native', 'factNative', modeName(browser.nativeMode)) : null,
             ]),
-            statCard('lane-desktop', desktop && desktop.nativeMode !== 'shim' && engines.elevated !== false ? 'done' : 'warning', 'statusLaneDesktop', [
-              fact('f-engine', 'factEngine', 'agent-desktop ' + (versions['agent-desktop'] || '?')),
-              desktop ? fact('f-tools', 'factTools', (desktop.toolCount != null ? desktop.toolCount + ' / ' + (desktop.toolsTotal != null ? desktop.toolsTotal : '?') : '?') + (desktop.via ? ' · ' + desktop.via : '') + (desktop.pixelTools === false ? ' · ' + tr('pixelToolsFactOff') : '')) : null,
-            ], [engines.elevated === true ? chip('success', tr('elevatedYes')) : engines.elevated === false ? chip('danger', tr('elevatedNo')) : chip('quiet', tr('elevatedUnknown')),
-              engines.lease ? (engines.lease.present ? chip('quiet', tr('leaseYes')) : chip('danger', tr('leaseNo'))) : null].filter(Boolean)),
+            statCard('lane-desktop', desktopSuppressed ? 'idle' : desktop && desktop.nativeMode !== 'shim' && engines.elevated !== false ? 'done' : 'warning', 'statusLaneDesktop',
+              desktopSuppressed
+                ? [fact('f-suppressed', 'statusDesktopSuppressed', '')]
+                : [
+                    fact('f-engine', 'factEngine', 'agent-desktop ' + (versions['agent-desktop'] || '?')),
+                    desktop ? fact('f-tools', 'factTools', (desktop.toolCount != null ? desktop.toolCount + ' / ' + (desktop.toolsTotal != null ? desktop.toolsTotal : '?') : '?') + (desktop.via ? ' · ' + desktop.via : '') + (desktop.pixelTools === false ? ' · ' + tr('pixelToolsFactOff') : '')) : null,
+                  ],
+              desktopSuppressed ? [chip('quiet', tr('builtInCuaChip'))] : [engines.elevated === true ? chip('success', tr('elevatedYes')) : engines.elevated === false ? chip('danger', tr('elevatedNo')) : chip('quiet', tr('elevatedUnknown')),
+                engines.lease ? (engines.lease.present ? chip('quiet', tr('leaseYes')) : chip('danger', tr('leaseNo'))) : null].filter(Boolean)),
             statCard('lane-session', takeover.running ? 'ongoing' : takeover.paused ? 'warning' : 'idle', 'statusLaneSession', [
               fact('f-state', 'factState', tr(takeover.running ? 'statusTakeoverRunning' : takeover.paused ? 'statusTakeoverPaused' : 'statusTakeoverIdle')),
             ], null, takeover.paused ? h('div', { style: { ...controlsStyle, marginTop: '6px' } },
@@ -2567,6 +2584,13 @@ window.__ModuleLoader__.load({
       // ---- 3.0 header: live lane status + paused chip, always visible above the tabs.
       const laneChip = (id, labelKey) => {
         const info = status && status.lanes ? status.lanes[id] : null;
+        // 3.4.0: the desktop lane is withdrawn while the built-in Computer Use
+        // is enabled — say so instead of reporting a failed lane.
+        if (id === 'desktop' && Boolean(status && status.mcp && status.mcp.desktopSuppressed)) {
+          return h('span', { key: id, className: 'arya-chip', 'data-arya-lane-status': 'desktop:suppressed' },
+            h(P.StateDot, { state: 'idle' }),
+            h('span', null, tr(labelKey) + ' — ' + tr('laneSuppressed')));
+        }
         const ready = id === 'browser' ? Boolean(info && info.native) : Boolean(info && info.nativeMode && info.nativeMode !== 'shim');
         const degraded = ready && id === 'desktop' && Boolean(status && status.engines && status.engines.elevated === false);
         const tools = info && info.toolCount != null ? info.toolCount : null;
@@ -2588,6 +2612,9 @@ window.__ModuleLoader__.load({
       const profileNow = fieldText('browserTools') || 'core,debug,tabs';
       const statusVaultTools = vaultToolsOf(status && status.lanes ? status.lanes.browser : null);
       const statusHostTools = hostToolsOf(status && status.lanes ? status.lanes.browser : null);
+      // 3.4.0: the built-in Computer Use back-off — when it is on, our desktop
+      // lane is withdrawn and the desktop tab explains why.
+      const desktopSuppressed = Boolean(status && status.mcp && status.mcp.desktopSuppressed);
       const glance = (labelKey, valueKey) => h('span', { key: labelKey, className: 'arya-chip' }, tr(labelKey) + ': ' + tr(valueKey));
       const glanceCard = card('glance', 'cardAtGlance', [
         h('div', { key: 'glance', className: 'arya-span arya-summary', 'data-arya-glance': true },
@@ -2620,10 +2647,13 @@ window.__ModuleLoader__.load({
         { id: 'webmcp', short: 'webmcp · 4', label: tr('toolsPresetWebmcp') + ' — 4 ' + tr('toolsUnit') + ' · webmcp' },
       ];
       const canRestart = Boolean(status && status.lanesControl && status.lanesControl.canRestart);
-      const restartRow = (lane, labelKey) => h('div', { key: 'restart-' + lane, className: 'arya-span arya-restart', 'data-arya-restart-row': lane },
-        h(P.Button, { variant: 'outline', size: 'sm', 'data-arya-restart': lane, disabled: !canRestart, onClick: () => restartLane(lane) }, tr(labelKey)),
-        h('span', { className: 'arya-caption' }, tr(canRestart ? 'restartHint' : 'restartFallbackNote')),
-        restartNotice ? h('span', { className: 'arya-caption', role: 'status', 'aria-live': 'polite' }, restartNotice) : null);
+      const restartRow = (lane, labelKey) => {
+        const suppressed = lane === 'desktop' && desktopSuppressed;
+        return h('div', { key: 'restart-' + lane, className: 'arya-span arya-restart', 'data-arya-restart-row': lane },
+          h(P.Button, { variant: 'outline', size: 'sm', 'data-arya-restart': lane, disabled: !canRestart || suppressed, onClick: () => restartLane(lane) }, tr(labelKey)),
+          h('span', { className: 'arya-caption' }, suppressed ? tr('builtInCuaRestartNote') : tr(canRestart ? 'restartHint' : 'restartFallbackNote')),
+          restartNotice ? h('span', { className: 'arya-caption', role: 'status', 'aria-live': 'polite' }, restartNotice) : null);
+      };
       // Save bar: sticky at the bottom of the viewport, so a switch changed at
       // the top of a long tab is always one click from being saved.
       const dirtyNow = Boolean(shell.dirty);
@@ -2653,6 +2683,7 @@ window.__ModuleLoader__.load({
             tabs.map(([id, titleKey]) => h('button', { key: id, type: 'button', role: 'tab', 'data-arya-tab': id, 'aria-selected': tab === id ? 'true' : 'false', style: tabStyle(tab === id), onClick: () => setTab(id) }, tr(titleKey)))),
           glanceCard,
           tab === 'desktop' ? h('div', { role: 'tabpanel', 'data-arya-desktop-settings': true },
+            desktopSuppressed ? h('p', { key: 'built-in-cua-notice', 'data-arya-built-in-cua-notice': true, style: { ...descStyle, margin: '0 0 10px' } }, tr('builtInCuaDesktopNotice')) : null,
             card('engine-session', 'cardDesktopBehavior', [
               switchRow('headedDefault', 'headedDefault', 'headedDefaultHint', { art: arts.keyboard(on('headedDefault')), caption: tr('headedDefaultCaption') }),
               switchRow('overlayDefault', 'overlayDefault', 'overlayDefaultHint', { art: arts.cursor(on('overlayDefault')) }),
@@ -2741,7 +2772,7 @@ window.__ModuleLoader__.load({
           tab === 'status' ? h('div', { role: 'tabpanel', 'data-arya-status-tab': true },
             h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', margin: '0 0 10px', flexWrap: 'wrap' } },
               h(P.Button, { variant: 'outline', size: 'sm', 'data-arya-restart': 'browser', disabled: !canRestart, onClick: () => restartLane('browser') }, tr('restartBrowser')),
-              h(P.Button, { variant: 'outline', size: 'sm', 'data-arya-restart': 'desktop', disabled: !canRestart, onClick: () => restartLane('desktop') }, tr('restartDesktop')),
+              h(P.Button, { variant: 'outline', size: 'sm', 'data-arya-restart': 'desktop', disabled: !canRestart || desktopSuppressed, onClick: () => restartLane('desktop') }, tr('restartDesktop')),
               h(P.Button, { variant: 'ghost', size: 'sm', icon: h(P.IconRefreshOutlineRegular, { size: 14 }), onClick: load }, tr('statusRefresh'))),
             restartNotice ? h('p', { role: 'status', 'aria-live': 'polite', style: descStyle }, restartNotice) : null,
             h(StatusSection, { status, statusError, writable, load, onResume: () => runAction({ resumeToken: Date.now() }, 'resumed') })) : null,

@@ -150,6 +150,11 @@ The live card is quiet (3.1.0 rework #6): one picture, one state pill, one prima
 - **Settings page.** Status and options live at **Settings -> Plugins -> Computer Use**.
 - **No vendored engines.** `agent-desktop` 1.4.1 and `agent-browser` 0.45.1 are pinned npm
   dependencies, installed with the plugin.
+- **Yields to the built-in Computer Use (3.4.0).** DSH 0.4+'s built-in Computer Use (the `cua`
+  tool) covers desktop apps only. When it is enabled, this plugin withdraws its desktop lane so
+  the two never drive the desktop at the same time — and brings it back when the built-in is
+  turned off, live, without a restart. The browser lane, password vault and takeover never back
+  off: the built-in has no browser control.
 
 ## Screenshots
 
@@ -191,7 +196,7 @@ A walkthrough with screenshots is in [docs/vault.md](docs/vault.md). Sharing a l
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-computer-use` (default branch), or pin a release tag with
-   `github:KonnectSuite/dsh-arya-computer-use#v2.4.3` (the newest tagged release; 3.0.0 is not released yet).
+   `github:KonnectSuite/dsh-arya-computer-use#v3.4.0` (the newest tagged release).
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm

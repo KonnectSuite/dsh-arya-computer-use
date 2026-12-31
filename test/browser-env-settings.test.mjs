@@ -117,10 +117,10 @@ test('2.4.3 tool profiles: comma-combined profiles are accepted and canonical (c
   assert.equal(sloppy.value.browserTools, 'debug,core');
   assert.deepEqual(sloppy.repaired, []);
   // the page and the host schema offer the combined option too
-  const client = readFileSync('C:\\Tools\\_arya\\plugins-030\\dsh-arya-computer-use\\client.js', 'utf8');
+  const client = read('client.js');
   assert.ok(client.includes("id: 'core,debug,tabs', short: 'core,debug,tabs · 80'"), 'the settings menu lists the everyday preset (core,debug,tabs, 80 tools)');
   assert.ok(client.includes("id: 'core,debug', short: 'core,debug · 76'"), 'the settings menu lists core,debug (76 tools measured)');
   assert.ok(client.includes("id: 'all', short: 'all · 161'"), 'the settings menu lists everything (161 tools)');
-  const index = readFileSync('C:\\Tools\\_arya\\plugins-030\\dsh-arya-computer-use\\index.js', 'utf8');
+  const index = read('index.js');
   assert.ok(index.includes('or several joined with commas'), 'the schema description says profiles can be combined');
 });

@@ -1,5 +1,51 @@
 # Arya Computer Use — Handoff Notes (2026-11-29 release 1.0.17)
 
+## 3.4.0 — yield to the built-in Computer Use (2026-12-31, released as `v3.4.0`)
+
+Released 2026-12-31 as `v3.4.0`: worktree branch `dsh-2427ea15-308e` on top of `4ddae08`,
+ff-merged to `main`; the release tree adds the version bump and the regenerated `index.json`.
+
+- Conflict: DSH 0.4+ ships `@deepseek-ai/dsh-cua` (profile row `ui-cua`, GUI "Computer use" →
+  switch "Enable computer use"; installed here 0.4.0-rc.2). It drives desktop apps only — **no
+  browser control** (its exports carry no browser capability; verified, not assumed). Overlap =
+  desktop control only: our 75 `desktop_*` tools vs the built-in `cua` / `cua_run_code` tools.
+- Back-off: `index.js` injects the `cuaEnabled` service (dsh-cua provides it as a value-constant-
+  true whose availability check is `() => config.enabled.get()`); while the probe is available,
+  `syncDesktopLane` withdraws the `arya_desktop` registration from the MCP manager and the
+  mount-pass filter skips it; the pure decision is `mcp/lane-backoff.mjs`
+  (`desktopLaneSuppressed(builtInEnabled)`). Browser lane, vault, settings, takeover and the live
+  hub are never gated. Detection is by injection only — `reflect.get('cuaEnabled')` returns the
+  value regardless of the check; it feeds only the status route's `builtInCua.present`.
+- Live, both directions, no restart: enabling the built-in withdraws the desktop lane; disabling
+  re-registers it.
+- Status route: new `builtInCua {present, enabled}` + `mcp.desktopSuppressed`. Settings client:
+  header chip "Desktop apps — withdrawn", desktop stats card `idle` + reason, Desktop tab shows
+  the withdrawal notice, restart-desktop disabled while suppressed (en + zh).
+- Tests: `test/built-in-cua.test.mjs` (14 cases) — decision matrix, withdrawal/restoration, status
+  fields, client rendering; `npm test` 325 tests (324 pass, 1 env-guard skip); `npm run check`
+  22 files; `verify:package` ok (56 files). Three existing test pins repaired for this change
+  (client.js statCard string; two files with machine-specific paths / CRLF panel pins — see
+  CHANGELOG).
+- Evidence (2026-12-31, Dev AryaCode desktop profile, host http://127.0.0.1:54003): the worktree
+  tarball was deployed over the installed copy (backup
+  `%TEMP%\arya-cu-installed-backup-20261231-012128`) and the row remounted through the plugin
+  manager (`include:arya-computer-use` off/on). Baseline `builtInCua {present:true, enabled:false}`,
+  `desktopSuppressed false`, servers `[arya_desktop, arya_browser]`. Enabling the built-in via the
+  GUI switch: `builtInCua {present:true, enabled:true}`, `desktopSuppressed true`, servers
+  `[arya_browser]`, `arya_desktop` gone from the agent's MCP server list while the built-in's
+  `computer-use` skill + `cua_run_code` appeared; browser lane unaffected — `vault_list` returned
+  7 entries during suppression; settings page showed "Desktop apps — withdrawn" / "Browser —
+  Ready · 82 browser + 4 vault = 86 tools" / desktop card "built-in Computer Use on — Withdrawn".
+  Disabling again: `desktopSuppressed false`, servers `[arya_desktop, arya_browser]`, `arya_desktop`
+  back in the MCP list, `computer-use` skill gone. No app restart at any point.
+- Installed-copy caveat: the profile `package.json` still pins
+  `github:KonnectSuite/dsh-arya-computer-use#2d840903…`; the installed copy now holds the worktree
+  bytes, so any `pnpm install` / market update reverts the back-off until v3.4.0 is tagged and the
+  pin / market updated.
+- Release: `npm run release -- 3.4.0` from `main` — version bump, tag `v3.4.0`, `index.json`
+  listing commit, GitHub release with tarball + sha256. The installed-copy pin goes through the
+  market card once the tag lands (the running copy already holds these bytes).
+
 ## 2.2.0 — vault entries that introduce themselves (2026-12-17, staged on branch `update/2.2.0-vault-metadata`)
 
 Not released: a local commit on `update/2.2.0-vault-metadata` (from `origin/main` 1471fff); nothing

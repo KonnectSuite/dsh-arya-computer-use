@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.4.0 — the built-in Computer Use owns the desktop when it is on; the browser lane never backs off
+
+**What changed for the person.**
+
+- **The plugin now yields to DSH's built-in Computer Use.** DSH 0.4+ ships `@deepseek-ai/dsh-cua` (the `cua` tool, profile row `ui-cua`), which covers desktop apps only — it has **no browser control**. When that built-in is enabled, this plugin withdraws its desktop lane on its own: the `mcp__arya_desktop__*` tools leave the model's tool list, so exactly one desktop driver runs at a time and the two never fight over the screen or the driver lock.
+- **Toggling works live, in both directions.** The withdrawal follows the built-in's enabled setting through cordis's service-availability mechanism (`cuaEnabled`): enable it and the desktop lane unregisters within the same session; disable it and the lane registers again — no AryaCode restart either way. If the restore ever cannot happen (no MCP path reachable), the settings page says a restart is needed instead of failing silently.
+- **The browser lane, password vault and takeover never back off.** `mcp__arya_browser__agent_browser_*`, `vault_list` / `vault_get` / `vault_fill` / `vault_request_login`, the live view, the overlay and the driver lock keep working exactly as before while the built-in is on — the built-in provides none of that.
+- **The settings page tells the truth.** While withdrawn, the desktop header chip reads "Desktop lane — withdrawn" instead of a failure, the Status card shows the built-in as the reason, the Desktop tab explains that the settings below still save and apply when the built-in is turned off, and the desktop restart buttons are disabled (there is nothing to restart).
+- **Older DSH is unaffected.** No `cuaEnabled` service (DSH < 0.4, the row removed, or `dsh-cua` failed to mount) leaves the probe inert: the plugin behaves exactly as before.
+
+**Files:** `mcp/lane-backoff.mjs` (new — the pure mount decision), `index.js` (`cuaEnabled` probe fiber, per-lane mount handles + disposers, mount-pass lane filter, `syncDesktopLane`, `restartLane` suppressed guard, status route `builtInCua` + `mcp.desktopSuppressed`), `client.js` (withdrawn-state rendering in the header chip, Status card, Desktop tab and restart controls; en + zh copy), `skills/arya-desktop/SKILL.md` (new section), `test/built-in-cua.test.mjs` (new).
+
+**Tests:** `test/built-in-cua.test.mjs` — the pure decision table (startup gate, both transitions, both no-ops), the probe wiring (inject/activate/dispose both ways), the mount-pass filter, the restart guard, per-lane handle recording + disposal, the status payload, the client strings in both locales and the withdrawn-state rendering, and the skill section.
+
 ## 3.3.0 — the vault holds credentials only; every browser lane keeps its own persistent Chrome profile
 
 **What changed for the person.**
